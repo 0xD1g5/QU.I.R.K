@@ -9,7 +9,7 @@ Every total below is computed by the generator at generation time from the live 
 ## Totals
 
 - Total case headings: 1723
-- Disposition counts: DEFERRED 50, FAIL 5, GAP 54, OBSOLETE 2, PASS 1533, SKIP_OTHER 79
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 54, OBSOLETE 2, PASS 1534, SKIP_OTHER 79
 - Open GAP (drainable) cases: 67
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84

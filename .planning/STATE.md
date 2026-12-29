@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v5.35
 milestone_name: Detection Truth
 status: executing
-last_updated: "2026-12-29T15:00:00.000Z"
-last_activity: "2026-12-29 -- PR #144 (Phases 276-279) merged as 6fd8f1d9; 36 ledger rows and umbrella 999.131 closed; Phase 280 Release 5.35.0 in progress on v535-release"
+last_updated: "2026-12-29T19:00:00.000Z"
+last_activity: "2026-12-29 -- 5.35.0 published (tag v5.35.0 on PR #145 merge af03b7ab); Phase 280 closed on branch v535-close; v5.35 ready for milestone audit"
 progress:
   total_phases: 5
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 41
   completed_plans: 41
-  percent: 80
+  percent: 100
 ---
 
 # Project State
@@ -519,7 +519,7 @@ See: .planning/PROJECT.md (updated 2026-12-27)
 
 **Core value:** Complete, defensible cryptographic inventory with CBOM deliverable and quantum-readiness score — handed to a client in under two hours — now with continuous hardware lifecycle monitoring (drift detection, EOL tracking, sensor-fleet coverage, lightweight check-in re-probes, and catalog-level vendor PQC trend tracking) layered on top of the v5.7–v5.10 agentless hardware PQC fingerprinting foundation.
 
-**Current focus:** v5.35 Detection Truth (opened 2026-12-27, Phases 276–280), roadmap approved. Scope from `.planning/research/v5.35-PM-REVIEW.md`. Phases 276, 277 and 278 closed 2026-12-28 and Phase 279 closed 2026-12-29; next is Phase 280 Release 5.35.0, not started, waiting for the operator. Deadline: `hw_cve` goes stale after 2027-01-26. *Superseded:* None — between milestones. **v5.34 Operator Surfaces Truth is closed and archived (2026-12-27)**, shipped as 5.34.0 and 5.34.1. Next is `/gsd-new-milestone`, after a PM review of `.planning/LEDGER.md`. *Superseded:* v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
+**Current focus:** v5.35 Detection Truth (opened 2026-12-27, Phases 276–280), roadmap approved. Scope from `.planning/research/v5.35-PM-REVIEW.md`. Phases 276, 277 and 278 closed 2026-12-28 and Phase 279 closed 2026-12-29; Phase 280 closed 2026-12-29 with 5.35.0 published; next is `/gsd-audit-milestone v5.35`. `hw_cve` goes stale after 2027-01-28. *Superseded:* None — between milestones. **v5.34 Operator Surfaces Truth is closed and archived (2026-12-27)**, shipped as 5.34.0 and 5.34.1. Next is `/gsd-new-milestone`, after a PM review of `.planning/LEDGER.md`. *Superseded:* v5.34 Operator Surfaces Truth (opened 2026-12-24, Phases 268–274), defining requirements. Scope from `.planning/research/v5.34-PM-REVIEW.md` (every in-scope row re-checked at `851d00b6`). Next: `/gsd-discuss-phase 268` Export & Compare Truth. Deadline: `hw_cve` stale 2027-01-22. *Superseded:* None — between milestones. **v5.33 Evidence Truth is closed and archived (2026-12-23)**, shipped as 5.33.0; audit `tech_debt` accepted by the operator. Next is `/gsd-new-milestone`, after the PM review of `.planning/LEDGER.md`; Scope B "Operator Surfaces Truth" (`.planning/research/v5.33-PM-REVIEW.md`) is the standing v5.34 candidate, the new P2 `261223-fuzz-http-creds-row-has-no-rendered-finding-title` is owed a home, and `hw_cve` must be re-checked by about 2027-01-22. *Superseded:* v5.33 Evidence Truth (opened 2026-12-21, Phases 262–267). Next: `/gsd-discuss-phase 262` Hardware Scan Scoping (`261209-scan-report-lists-hardware-from-other-scans` with W-3 `261221-merged-cbom-drops-hardware-cve-ids`). Deadline: `hw_cve` stale 2027-01-09.
 
 *Superseded:* None — **v5.26 is closed and archived (2026-10-02).** Next is `/gsd-new-milestone`, after the PM review of HORIZON + backlog the operator asks for at every boundary. Committed for v5.27 already: the claim-by-claim review of every user-facing doc that gates the social launch (HORIZON 2026-09-30 row). Live owners carried in: `999.118`, `999.119`, `999.120` (P1, operator-reserved).
 
@@ -1677,9 +1677,9 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 
 ## Current Position
 
-Phase: 280 of 276–280 (Release 5.35.0), not started; the run stops here for the operator
-Plan: not planned
-Status: Phase 279 CLOSED 2026-12-29: verified 15/15 with branch CI green at `15b96a9a` (Python CI run 52482268166, Dashboard Quality run 52482271911). Phase 278 CLOSED 2026-12-28: verified 5/5 with branch CI green at `27b327da` (Python CI run 52431750466, Dashboard Quality run 52431753570). Phase 277 CLOSED 2026-12-28: verified 5/5 with branch CI green at `edc2491c` (Python CI run 52282258057, Dashboard Quality run 52282262053). Phase 276 CLOSED 2026-12-28: verified 10/10 with branch CI green at `148c91e1` (Python CI run 52222934182, Dashboard Quality run 52222937403). The ledger rows of all four stay OPEN until the milestone PR reaches `main` (ledger rule 3).
+Phase: 280 of 276–280 (Release 5.35.0): CLOSED. All 5 phases (276–280) are CLOSED.
+Plan: — (inline)
+Status: Milestone v5.35 ready for audit (`/gsd-audit-milestone v5.35`, with the operator). 5.35.0 published 2026-12-29: tag `v5.35.0` on PR #145 merge af03b7ab, release run 52581101357, both PyPI attestations OK, UAT-1-02 PASS on the published wheel, main CI green at af03b7ab. The Phase 280 close is the first commit on `v535-close`. *Earlier:* Phase 279 CLOSED 2026-12-29: verified 15/15 with branch CI green at `15b96a9a` (Python CI run 52482268166, Dashboard Quality run 52482271911). Phase 278 CLOSED 2026-12-28: verified 5/5 with branch CI green at `27b327da` (Python CI run 52431750466, Dashboard Quality run 52431753570). Phase 277 CLOSED 2026-12-28: verified 5/5 with branch CI green at `edc2491c` (Python CI run 52282258057, Dashboard Quality run 52282262053). Phase 276 CLOSED 2026-12-28: verified 10/10 with branch CI green at `148c91e1` (Python CI run 52222934182, Dashboard Quality run 52222937403). The ledger rows of all four stay OPEN until the milestone PR reaches `main` (ledger rule 3).
 Last activity: 2026-12-29. *Earlier:* 2026-12-27 — Milestone v5.35 Detection Truth started on branch `v535-open` (from `origin/main` `245a732e`). PROJECT.md, STATE.md, REQUIREMENTS.md and ROADMAP.md written by hand from pre-images; no `state.*`, `milestone.*`, `requirements` or roadmap write verb was used.
 
 ## v5.34 Close Record — superseded as Current Position 2026-12-27 (v5.35 opened)

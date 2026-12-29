@@ -124,7 +124,7 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 - [x] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
 - [x] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
 - [x] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
-- [ ] **Phase 280: Release 5.35.0** - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
+- [x] **Phase 280: Release 5.35.0** (completed 2026-12-29) - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
 
 ## Phase Details
 
@@ -232,7 +232,7 @@ Plans:
   1. `hw_cve` is re-verified before 2027-01-26 in a standalone `chore:` commit, every other catalog due within 30 days of the tag is re-verified, the staleness gates are green at the release commit, and the CBOM guidance check is recorded.
   2. `999.131`, `999.132`, `999.134` and `999.136` are each closed or list their remaining members by id.
   3. `v5.35.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.3 change and its measured movement in both directions.
-**Plans**: TBD
+**Plans**: none; release prep, publish and post-publish checks run inline (280-SUMMARY.md)
 
 ### Progress
 
@@ -242,7 +242,7 @@ Plans:
 | 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
 | 279. Identity Cards, Findings Filters & QRAMM Print | 11/11 | Complete | 2026-12-29 |
-| 280. Release 5.35.0 | 0/TBD | Not started | - |
+| 280. Release 5.35.0 | inline | Complete | 2026-12-29 |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
 

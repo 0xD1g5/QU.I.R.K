@@ -112,12 +112,12 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### Release 5.35.0 (REL)
 
-- [ ] **REL-31**: `hw_cve` is re-verified against its sources before 2027-01-26 in a standalone `chore:` commit
+- [x] **REL-31**: `hw_cve` is re-verified against its sources before 2027-01-26 in a standalone `chore:` commit
   (never a bare date bump), every other catalog due within 30 days of the tag is re-verified, and the CBOM
   minimum-elements watch is re-checked.
-- [ ] **REL-32**: The umbrella ledger rows `999.131`, `999.132`, `999.134` and `999.136` are recounted against
+- [x] **REL-32**: The umbrella ledger rows `999.131`, `999.132`, `999.134` and `999.136` are recounted against
   their members and closed, or narrowed to named remaining members, with evidence.
-- [ ] **REL-33**: 5.35.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
+- [x] **REL-33**: 5.35.0 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
   passes on the published wheel in a fresh venv.
 
 ## Future Requirements (v5.36+ candidates)
@@ -169,8 +169,8 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 | DASH-18 | Phase 279 | Complete |
 | DASH-19 | Phase 279 | Complete |
 | QRAMM-23 | Phase 279 | Complete |
-| REL-31 | Phase 280 | Pending |
-| REL-32 | Phase 280 | Pending |
-| REL-33 | Phase 280 | Pending |
+| REL-31 | Phase 280 | Complete |
+| REL-32 | Phase 280 | Complete |
+| REL-33 | Phase 280 | Complete |
 
 **Coverage:** 27 requirements, 27 mapped, 0 unmapped.
