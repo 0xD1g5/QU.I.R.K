@@ -244,14 +244,21 @@ _EMAIL_VERSION_OF = {a: v for a, v, _ in _EMAIL_PROTO_MAP + _EMAIL_LEGACY_MAP}
 # peer that stalls costs one timeout per handshake sslyze tries. The whole check of a port, from the
 # start of ``scan_one_email`` to the returned row, now takes at most EMAIL_PORT_DEADLINE_SECONDS.
 #
-# Measured on loopback (tests/test_email_suite_check_278.py, 278-evidence/email-connections.txt): step
-# one (certificate, TLS 1.2, TLS 1.3) is about 169 connections and step two (TLS 1.0 and 1.1) about 246,
-# 415 in all, two at a time (per_server_concurrent_connections_limit=2). On a link with a 100 ms round
+# Measured on loopback, by version of sslyze (review part A, A-IN-02: the figure depends on the version). With
+# sslyze 6.3.1 step one (certificate, TLS 1.2, TLS 1.3) is about 170 connections, a clean server about 413 in all
+# (step two, TLS 1.0 and 1.1, about 245), two at a time (per_server_concurrent_connections_limit=2). With
+# sslyze 7.1.0, which sends up to 40 suites in one handshake, a server whose first step finds a weak suite costs
+# 15, a clean one 33 and one that accepts nearly everything 76. On a link with a 100 ms round
 # trip a STARTTLS connection costs about five round trips (TCP, EHLO, STARTTLS, a two-round-trip
-# handshake) = 0.5 s, an implicit-TLS one three = 0.3 s. So a normal server needs about
-# 169 * 0.5 / 2 = 42 s for step one and 415 * 0.5 / 2 = 104 s for both steps. 240 s is more than
-# twice that, and bounds a stalling server: a link at 250 ms (415 * 1.25 / 2 = 259 s) still gets step one
-# but not always step two (verdict NULL, never wrong).
+# handshake) = 0.5 s, an implicit-TLS one three = 0.3 s. So on sslyze 6 a normal server needs about
+# 170 * 0.5 / 2 = 42 s for step one and 413 * 0.5 / 2 = 103 s for both steps, on sslyze 7 a few seconds. 240 s is
+# more than twice the sslyze 6 figure, and bounds a stalling server: a link at 250 ms on sslyze 6 (413 * 1.25 / 2 =
+# 258 s) still gets step one but not always step two (verdict NULL, never wrong).
+#
+# D-64: the 240 s run from the grant of the port's sslyze worker, not from the start of its task. A host has seven
+# ports and three workers, so a port may first wait for one (at most twice the deadline). The worst case of one
+# port is that wait plus 240 s, and of one host whose ports all stall about 240 s plus the fallback reserve, as the
+# workers of a stalling host are abandoned and its waiting ports are refused at once.
 #
 # D-46: the stdlib fallback is ONE handshake plus the STARTTLS dialogue. Its time, EMAIL_FALLBACK_RESERVE_
 # SECONDS, is kept back: step one is stopped at deadline - reserve, so a server that stalls sslyze but
