@@ -112,7 +112,7 @@ SAMPLES = {
     "saml_targets": lambda p: [f"http://127.0.0.1:{p}/metadata.xml"],
     "kerberos_targets": lambda p: [f"127.0.0.1:{p}"],
     "smime_targets": lambda p: [f"ldap://127.0.0.1:{p}"],
-    "adcs_targets": lambda p: [f"ldap://127.0.0.1:{p}"],
+    "adcs_targets": lambda p: [f"ldaps://127.0.0.1:{p}"],
     "codesign_targets": lambda p: [f"ldap://127.0.0.1:{p}"],
     "vault_addr": lambda p: f"http://127.0.0.1:{p}",
     "vault_token": lambda p: "x",

@@ -31,9 +31,19 @@ from quirk.models import CryptoEndpoint
 from quirk.util.weak_crypto import is_weak_cipher
 from quirk.util.safe_exc import safe_str
 from quirk.util.target_trust import AmbiguousTargetError, SHAPE_LDAP, parse_target
+from quirk.scanner.ldap_transport import (
+    CAUSE_CERT_NOT_VERIFIED,
+    CAUSE_INSECURE_TRANSPORT,
+    LdapTransportRefused,
+    is_certificate_failure,
+    make_tls,
+    target_uses_tls,
+)
 from quirk.scanner.target_outcome import (
     OUTCOME_AUTH_FAILED,
+    OUTCOME_INVALID_CONFIG,
     OUTCOME_MISSING_CREDENTIALS,
+    OUTCOME_UNEXPECTED_RESPONSE,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
     redact_target,
@@ -263,18 +273,35 @@ def _bind_and_query(
     *,
     user: "str | None" = None,
     password: "str | None" = None,
+    use_ssl: bool = False,
+    ca_file: "str | None" = None,
+    allow_insecure_password: bool = False,
 ):
     """SIMPLE-or-ANONYMOUS LDAP bind. Returns (Connection, config_base_dn).
     Raises ``ldap3.core.exceptions.LDAPBindError`` on bind failure so the
     caller converts to an ADCS-UNREACH coverage gap.
+
+    Phase 280.1: a password is sent only over TLS to a server whose certificate
+    verifies, unless ``allow_insecure_password``. Otherwise
+    ``LdapTransportRefused`` is raised before any connection is opened.
     """
+    with_password = bool(user and password)
+    if with_password and not use_ssl and not allow_insecure_password:
+        raise LdapTransportRefused(
+            CAUSE_INSECURE_TRANSPORT,
+            "password not sent: the target does not use TLS (use ldaps://)",
+        )
+    tls = make_tls(
+        ldap3, host, verify=with_password and not allow_insecure_password,
+        ca_file=ca_file,
+    ) if use_ssl else None
     # Phase 239 TRUST-02: follow no referral. ldap3 defaults to following one to any host and
     # re-binding there, and the trusted-targets gate never checked that host.
     server = ldap3.Server(
         host, port=port, get_info=ldap3.ALL, connect_timeout=timeout,
-        allowed_referral_hosts=[],
+        allowed_referral_hosts=[], use_ssl=use_ssl, tls=tls,
     )
-    if user and password:
+    if with_password:
         conn = ldap3.Connection(
             server, user=user, password=password,
             authentication=ldap3.SIMPLE, receive_timeout=timeout,
@@ -458,6 +485,8 @@ def scan_adcs_targets(
     search_base: "str | None" = None,
     user: "str | None" = None,
     password: "str | None" = None,
+    ca_file: "str | None" = None,
+    allow_insecure_password: bool = False,
     outcomes=None,
 ) -> list:
     """Scan LDAP targets for AD CS configuration. For each target, SIMPLE
@@ -470,6 +499,12 @@ def scan_adcs_targets(
     - ESC1/ESC2/ESC3/ESC6 template misconfigs → HIGH (per classifier).
     - ESC4/ESC5/ESC7/ESC8 → one LOW ``coverage-gap`` per ESC class per
       target (4 per target — D-80-R8).
+
+    ``ldaps://`` targets use TLS. A password is sent only over TLS to a server
+    whose certificate verifies (system trust store or ``ca_file``), unless
+    ``allow_insecure_password``; otherwise the target gets one ``all`` row with
+    ``cause`` insecure-transport / certificate-not-verified / ca-file-unusable
+    and no anonymous retry (Phase 280.1).
 
     Every check that gave no result is one LOW row whose ``adcs_scan_json``
     carries ``not_assessed`` (Phase 276 ADCS-10/11/12), never a silent gap:
@@ -514,15 +549,49 @@ def scan_adcs_targets(
         t_user = getattr(target, "user", None) or user
         t_pass = getattr(target, "password", None) or password
 
+        if t_user and t_pass and allow_insecure_password:
+            log.warning(
+                "ADCS: adcs_allow_insecure_password is on; the bind password "
+                "for %s:%d is sent without a verified TLS connection",
+                host, port,
+            )
         try:
             conn, config_base = _bind_and_query(
                 host, port, timeout, user=t_user, password=t_pass,
+                use_ssl=target_uses_tls(target), ca_file=ca_file,
+                allow_insecure_password=allow_insecure_password,
             )
         except TargetOutcomeContractError:
             raise
+        except LdapTransportRefused as exc:
+            log.warning("ADCS: %s:%d not contacted: %s", host, port, safe_str(exc))
+            if outcomes is not None:
+                outcomes.record(target, OUTCOME_INVALID_CONFIG, safe_str(exc),
+                                row_emitted=True)
+            results.append(_na_row(
+                host, port, now,
+                detail=f"adcs-unreachable|base={_bounded(base_dn, _BASE_MAX)}",
+                error=safe_str(exc),
+                data={"not_assessed": "all", "cause": exc.cause},
+                category="invalid_input",
+            ))
+            continue
         except Exception as exc:
             log.warning("ADCS: bind failed for %s:%d: %s",
                         host, port, safe_str(exc))
+            if is_certificate_failure(exc):
+                why = f"password not sent: {safe_str(exc)}"
+                if outcomes is not None:
+                    outcomes.record(target, OUTCOME_UNEXPECTED_RESPONSE, why,
+                                    row_emitted=True)
+                results.append(_na_row(
+                    host, port, now,
+                    detail=f"adcs-unreachable|base={_bounded(base_dn, _BASE_MAX)}",
+                    error=why,
+                    data={"not_assessed": "all",
+                          "cause": CAUSE_CERT_NOT_VERIFIED},
+                ))
+                continue
             if outcomes is not None:
                 # _bind_and_query only binds SIMPLE when both are set.
                 kind, why = _ldap_failure_outcome(

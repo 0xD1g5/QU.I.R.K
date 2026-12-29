@@ -5688,6 +5688,12 @@ def main():
             if not getattr(cfg.connectors, "adcs_targets", None):
                 return _recorder.skip("no-eligible-targets", "connectors.adcs_targets is empty")
             from quirk.scanner.adcs_scanner import scan_adcs_targets
+            _insecure_pw = getattr(cfg.connectors, "adcs_allow_insecure_password", False)
+            if not isinstance(_insecure_pw, bool):
+                logger.warning(
+                    "connectors.adcs_allow_insecure_password must be true or false "
+                    "without quotes; it was ignored and stays off"
+                )
             _outcomes = TargetOutcomes(cfg.connectors.adcs_targets)
             eps = scan_adcs_targets(
                 targets=cfg.connectors.adcs_targets,
@@ -5700,6 +5706,8 @@ def main():
                     getattr(cfg.connectors, "adcs_password", None)
                     or os.environ.get("QUIRK_ADCS_PASSWORD", None)
                 ),
+                ca_file=getattr(cfg.connectors, "adcs_ca_file", None),
+                allow_insecure_password=_insecure_pw is True,
                 outcomes=_outcomes,
             )
             logger.info("ADCS scan: %d endpoints from %d targets",

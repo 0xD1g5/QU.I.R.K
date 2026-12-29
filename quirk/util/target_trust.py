@@ -332,6 +332,8 @@ CONNECTOR_NON_HOST_FIELDS: Final[dict] = {
     "smime_search_base": _LDAP_BASE, "adcs_search_base": _LDAP_BASE,
     "codesign_search_base": _LDAP_BASE,
     "smime_timeout": _TIMEOUT, "adcs_timeout": _TIMEOUT, "codesign_timeout": _TIMEOUT,
+    "adcs_ca_file": "CA certificate file used to verify a checked adcs_targets host",
+    "adcs_allow_insecure_password": "password-transport switch for adcs_targets; names no host",
     "adcs_user": _CRED, "adcs_password": _CRED,
     "pg_scanner_user": _CRED, "pg_scanner_password": _CRED,
     "pg_scanner_database": "database name inside a checked pg_targets server; names no host",

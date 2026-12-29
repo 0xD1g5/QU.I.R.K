@@ -4,13 +4,13 @@ milestone: v5.35
 milestone_name: Detection Truth
 status: executing
 last_updated: "2026-12-29T19:00:00.000Z"
-last_activity: "2026-12-29 -- 5.35.0 published (tag v5.35.0 on PR #145 merge af03b7ab); Phase 280 closed on branch v535-close; v5.35 ready for milestone audit"
+last_activity: "2026-12-29 -- 5.35.0 published, Phase 280 closed; Phase 280.1 (Release 5.35.1, inserted) in progress on local branch v535-close"
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 5
   total_plans: 41
   completed_plans: 41
-  percent: 100
+  percent: 83
 ---
 
 # Project State

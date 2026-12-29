@@ -1097,6 +1097,7 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "smime_search_base": str,
     "adcs_search_base": str,
     "adcs_user": str,
+    "adcs_ca_file": str,
     "pg_scanner_user": str,
     "pg_scanner_database": str,
     "mysql_scanner_user": str,
@@ -1116,8 +1117,9 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "smime_timeout": int,
     "adcs_timeout": int,
     "codesign_timeout": int,
-    # bool (1)
+    # bool (2)
     "vault_tls_verify": bool,
+    "adcs_allow_insecure_password": bool,
 }
 
 # gke_clusters / aks_clusters elements are dicts with exactly these string

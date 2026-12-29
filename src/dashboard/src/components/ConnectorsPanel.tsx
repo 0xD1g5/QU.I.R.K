@@ -106,6 +106,8 @@ interface DetailFieldSpec {
   // pairlist only — which second half of the `name@X` pair this field
   // parses to (GKE: location, AKS: resource_group).
   pairKey?: "location" | "resource_group"
+  // boolean only — the ConnectorsCfg default, shown while the key is absent.
+  defaultOn?: boolean
 }
 
 const LIST_HELPER = "Comma or newline-separated. Leave blank to skip."
@@ -135,9 +137,11 @@ const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
     { key: "smime_timeout", label: "S/MIME Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_adcs: [
-    { key: "adcs_targets", label: "AD CS Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
+    { key: "adcs_targets", label: "AD CS Targets", kind: "list", placeholder: "ldaps://dc.corp.example", helper: "Comma or newline-separated. A username and password need ldaps:// targets." },
     { key: "adcs_search_base", label: "AD CS Search Base", kind: "text" },
     { key: "adcs_user", label: "AD CS Username", kind: "text" },
+    { key: "adcs_ca_file", label: "AD CS CA Certificate File", kind: "text", helper: "Path to a PEM file on the QU.I.R.K. server, used to verify an ldaps:// target signed by a private CA. Leave blank to use the system trust store." },
+    { key: "adcs_allow_insecure_password", label: "Send AD CS password without verified TLS", kind: "boolean", helper: "Off by default. When on, the password can be read or intercepted on the network." },
     { key: "adcs_timeout", label: "AD CS Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_aws: [
@@ -194,7 +198,7 @@ const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
   enable_vault: [
     { key: "vault_addr", label: "Vault Address", kind: "text" },
     { key: "vault_transit_mount", label: "Vault Transit Mount", kind: "text" },
-    { key: "vault_tls_verify", label: "Verify Vault TLS certificate", kind: "boolean" },
+    { key: "vault_tls_verify", label: "Verify Vault TLS certificate", kind: "boolean", defaultOn: true },
   ],
   enable_db: [
     { key: "pg_targets", label: "PostgreSQL Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
@@ -503,11 +507,14 @@ export function ConnectorsPanel(props: ConnectorsPanelProps) {
       )
     }
     if (field.kind === "boolean") {
-      // Pitfall 6: vault_tls_verify defaults to True in ConnectorsCfg —
-      // absent-from-state must render CHECKED, never unchecked-by-default.
-      const checked = connectors[field.key] === undefined ? true : connectors[field.key] === true
+      // Pitfall 6: absent-from-state renders the ConnectorsCfg default, which
+      // is on for vault_tls_verify and off for adcs_allow_insecure_password.
+      const checked = connectors[field.key] === undefined
+        ? field.defaultOn === true
+        : connectors[field.key] === true
       return (
-        <div key={field.key} className="flex items-center gap-2">
+        <div key={field.key}>
+        <div className="flex items-center gap-2">
           <Switch
             id={inputId}
             checked={checked}
@@ -516,6 +523,10 @@ export function ConnectorsPanel(props: ConnectorsPanelProps) {
           />
           <span className="text-sm">{field.label}</span>
           {renderDetailSetBadge(field.key)}
+        </div>
+        {field.helper && (
+          <p className="text-xs text-[var(--ds-medium)] mt-1">{field.helper}</p>
+        )}
         </div>
       )
     }

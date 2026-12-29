@@ -121,7 +121,9 @@ connectors:
   # adcs_targets: []
   # adcs_search_base: null
   # adcs_user: null
-  # adcs_password: null
+  # adcs_password: null           # sent only over ldaps:// with a verified certificate
+  # adcs_ca_file: null            # PEM file of your private CA, to verify the ldaps:// certificate
+  # adcs_allow_insecure_password: false  # true sends the password over plain LDAP or to an unverified server
   # adcs_timeout: 10
   # -- Code-signing certificate inventory (YAML key or --inventory-code-signing) --
   enable_codesign: false  # off: requires-targets - runs the code-signing inventory from YAML (codesign_targets for the LDAP leg); an explicit --inventory-code-signing also enables it

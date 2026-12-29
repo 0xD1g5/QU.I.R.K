@@ -85,6 +85,9 @@ CREDENTIAL_NAME_SAFE_FIELDS: frozenset[str] = frozenset(
         "adcs_user",
         "pg_scanner_user",
         "mysql_scanner_user",
+        # An on/off switch about the password, not the password: a reviewer
+        # must be able to see that it is on (Phase 280.1).
+        "adcs_allow_insecure_password",
         # Container/map fields themselves (their VALUES are dataclasses
         # walked separately via _CREDENTIAL_MAP_FIELDS) — the field NAME
         # matches the "credential" token but the field is never redacted as

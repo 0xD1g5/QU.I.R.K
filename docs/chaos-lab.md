@@ -411,7 +411,7 @@ scan:
 
 **Code-signing inventory scan against the ldaps fixture:**
 
-> **Host reachability limit.** The code-signing scanner opens a plaintext, anonymous LDAP connection (it never sets `use_ssl`), but the `ldaps` profile publishes only the TLS port 636 to the host, so there is no host port the example below can reach (host port 389 is published only by the `kerberos` profile, which is a different directory). Run the scan from a container attached to the lab network, or treat the example as the target shape until the lab publishes the plaintext port.
+> Needs release 5.35.1 or later. Earlier releases opened a plaintext connection for an `ldaps://` target and skipped a certificate the server returned as `userCertificate;binary`, so this example found nothing.
 
 ```yaml
 # config-lab-ldaps-codesign.yaml
@@ -426,7 +426,7 @@ scan:
   ports_tls: [443, 8443, 9443, 10443, 11443, 12443, 8444, 8000, 2222, 5555, 636]
 connectors:
   codesign_targets:
-    - "ldap://ldaps:389"   # reachable only from inside the lab network
+    - "ldaps://localhost:636"
   codesign_search_base: "dc=chaos,dc=local"
   codesign_timeout: 10
 ```
@@ -1180,8 +1180,8 @@ The `adcs` profile ships an OpenLDAP instance (`adcs-openldap`) seeded by an ide
 (`adcs-seed`) with a deliberately misconfigured AD CS Configuration partition: an RSA-1024/SHA-1
 CA signing cert (`QuirkLabCA`) plus three certificate templates (`BadTemplate-ESC1`,
 `BadTemplate-ESC4`, `SafeTemplate`). Plain LDAP only on host port **38910** (chosen to avoid
-`smime`'s 38900, `ldaps`'s 636, and `kerberos`'s 389). Authenticated SIMPLE bind is supported for
-real-AD parity; anonymous bind is permitted inside the lab.
+`smime`'s 38900, `ldaps`'s 636, and `kerberos`'s 389). Anonymous bind is permitted inside the
+lab. The profile has no TLS, so a scan with a login is refused unless `adcs_allow_insecure_password` is `true`.
 
 | Port  | Service       | Image                                   | Expected Finding                          | Severity |
 |-------|---------------|------------------------------------------|--------------------------------------------|----------|

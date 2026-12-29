@@ -326,6 +326,11 @@ class ConnectorsCfg:
     adcs_search_base: Optional[str] = None
     adcs_user: Optional[str] = None
     adcs_password: Optional[str] = None
+    # Phase 280.1: the bind password is sent only over TLS to a server whose
+    # certificate verifies. adcs_ca_file adds a private CA (PEM); the switch
+    # accepts plain LDAP or an unverified certificate.
+    adcs_ca_file: Optional[str] = None
+    adcs_allow_insecure_password: bool = False
     adcs_timeout: int = 10
     # Phase 95 CSIGN-01: Code-signing certificate inventory via LDAP userCertificate
     # filtered to CodeSigning EKU (OID 1.3.6.1.5.5.7.3.3). Opt-in via CLI flag.

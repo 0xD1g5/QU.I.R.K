@@ -202,6 +202,7 @@ _CONNECTOR_TOGGLES = (
     "enable_smime", "enable_snmp", "enable_source", "enable_vault",
 )  # fmt: skip
 _CONNECTOR_DETAIL = (
+    "adcs_allow_insecure_password", "adcs_ca_file",
     "adcs_search_base", "adcs_targets", "adcs_timeout", "adcs_user",
     "aks_clusters", "aws_endpoint_url", "aws_profile", "aws_region",
     "azure_keyvault_urls", "azure_subscription_id", "broker_azure_namespaces",

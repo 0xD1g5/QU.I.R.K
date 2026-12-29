@@ -35,6 +35,8 @@ from quirk.util.weak_crypto import is_weak_cipher
 from quirk.util.log_text import strip_control_chars
 from quirk.util.safe_exc import safe_str
 from quirk.util.target_trust import AmbiguousTargetError, SHAPE_LDAP, parse_target
+from quirk.scanner.adcs_scanner import _read_attr
+from quirk.scanner.ldap_transport import make_tls, target_uses_tls
 from quirk.scanner.target_outcome import (
     OUTCOME_AUTH_FAILED,
     OUTCOME_MISSING_CREDENTIALS,
@@ -174,7 +176,9 @@ class _BindRejected(Exception):
         self.result_code = result_code
 
 
-def _bind_and_search(host: str, port: int, base_dn: str, timeout: int):
+def _bind_and_search(
+    host: str, port: int, base_dn: str, timeout: int, *, use_ssl: bool = False,
+):
     """Anonymous LDAP bind + paged search. Returns a generator of entry
     dicts or an empty list on failure. All ldap3 exceptions are caught
     at the caller; this helper raises so the caller can attach
@@ -184,7 +188,9 @@ def _bind_and_search(host: str, port: int, base_dn: str, timeout: int):
     # re-binding there, and the trusted-targets gate never checked that host.
     server = ldap3.Server(
         host, port=port, get_info=ldap3.ALL, connect_timeout=timeout,
-        allowed_referral_hosts=[],
+        allowed_referral_hosts=[], use_ssl=use_ssl,
+        # Anonymous bind: no secret is sent, so the certificate is not verified.
+        tls=make_tls(ldap3, host, verify=False) if use_ssl else None,
     )
     conn = ldap3.Connection(
         server,
@@ -287,7 +293,9 @@ def scan_smime_targets(
             continue
 
         try:
-            entries = _bind_and_search(host, port, base_dn, timeout)
+            entries = _bind_and_search(
+                host, port, base_dn, timeout, use_ssl=target_uses_tls(target),
+            )
         except TargetOutcomeContractError:
             raise
         except _BindRejected as exc:
@@ -326,7 +334,7 @@ def scan_smime_targets(
             user_dn = entry.get("dn") or ""
 
             for attr_name in _SMIME_ATTRS:
-                cert_values = raw.get(attr_name) or []
+                cert_values = _read_attr(raw, attr_name)
                 for cert_bytes in cert_values:
                     if not isinstance(cert_bytes, (bytes, bytearray)):
                         continue
