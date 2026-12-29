@@ -45963,7 +45963,7 @@ cd src/dashboard && npx vitest run src/pages/__tests__/print-openapi-findings-27
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: a peer that answers connections at random can still read clean, which the double confirmation does not rule out)
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
-**Notes:** Stated as a limit in docs/operators-guide.md (Email scanner) and in ledger row 261228-mail-suite-check-random-refusals-can-read-clean. A peer with a fixed connection limit was not seen to read clean.
+**Notes:** Stated as a limit in docs/operators-guide.md (Email scanner) and in ledger row 261228-mail-suite-check-random-refusals-can-read-clean. A peer with a fixed connection limit was not seen to read clean. The limit holds for message brokers too: the broker scanner uses the same suite check and the same double confirmation (docs/operators-guide.md, Email scanner).
 
 ### UAT-278-66: The Data in Motion tab shows HIGH for a broker row with a weak verdict and for a mail row with a version and a weak verdict
 
