@@ -307,7 +307,7 @@ describe("ExecutiveVerdict sentence by class (DASH-19)", () => {
     expect(sentence()).not.toContain("harvest-now")
   })
 
-  it("one finding with the class key (even null) makes the 'No finding is classed' claim true again", () => {
+  it("one finding with the class key, even null, makes the 'No finding is classed' claim true again", () => {
     const base = { finding_key: "1".repeat(64), host: "a", port: 443, severity: "HIGH", title: "x", quantum_risk: "x" }
     const findings = [{ id: 1, ...base, quantum_risk_class: null }, { id: 2, ...base, finding_key: "2".repeat(64) }]
     render(<ExecutiveVerdict data={makeData({ findings })} />)

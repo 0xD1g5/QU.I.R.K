@@ -3561,6 +3561,14 @@ and a protocol row stored with a scan error. One failed target is one check, how
 The AD CS coverage-gap rows and ADVISORY rows never count. A card whose phase was refused for its
 configuration stays Skipped with its reason, even if refused entries were stored.
 
+**A phase refused for a policy or input reason that also left other targets without a result reads Incomplete,
+not Skipped.** When the phase's recorded detail says that other targets were tried and gave no result (for
+example one SAML target refused by the internal-target guard while another did not answer), the card reads
+Incomplete and the note gives the reason, then "; 1 other target gave no result" or "; {n} other targets gave
+no result". A phase refused as a whole (every target refused for the same reason) and a phase whose only
+entries were refused as invalid configuration (never probed) stay Skipped. The other-targets count never
+includes entries refused as invalid configuration.
+
 A healthy AD CS card reads Info only with one finding: the scanner records the INFO finding "AD CS
 escalation checks not observable over LDAP" (see §5) for classes LDAP cannot show, so the card counts one
 finding and none above INFO.
@@ -3593,8 +3601,10 @@ emit from the code and fails when one has no option. The options are always list
 
 Other catches a finding whose protocol is blank, missing or not in the list, so no finding is reachable
 only under All Protocols. An option with no rows gives the normal empty state: "No findings match the
-filters. A protocol with no findings may not have been scanned." A screen reader hears "{n} findings match
-the filters." (or "1 finding matches the filters.") when a filter, severity or search is set.
+filters." When a protocol is selected the row adds a second sentence: "A protocol with no findings may not
+have been scanned." With only a search text, a severity or a segment set, the row has the first sentence
+alone, because the second is about a protocol. A screen reader hears "{n} findings match the filters." (or
+"1 finding matches the filters.") when a filter, severity or search is set.
 
 **Scan notices** holds the rows whose protocol is ADVISORY or ERROR. That includes the failed SAML and JWT
 targets, and the finding "JWKS fetched with TLS certificate verification disabled" (stored as an ADVISORY
@@ -3606,17 +3616,24 @@ The KUBERNETES option and source word is shared by two connectors; the row does 
 
 Every finding has `quantum_risk_class`: Vulnerable, At Risk, or null. The server sets it in the same
 statement as the `quantum_risk` sentence, so the badge never depends on matching text. Vulnerable is an RSA,
-elliptic-curve, Diffie-Hellman or DSA finding. At Risk is a broken or weak primitive that is a risk today:
+elliptic-curve (ECDSA, Ed25519, Ed448 or bare EC), Diffie-Hellman or DSA finding. At Risk is a broken or weak primitive that is a risk today:
 a weak signature hash (MD5, SHA-1), broken or export-grade ciphers (RC4, DES, 3DES) and weak key exchange.
 A finding has no class when its text says it is not a quantum risk (a NULL or anonymous cipher suite, an
 expiring code-signing certificate), for a finding about checks that were not completed, and for findings
-that use the fallback sentence. The Quantum Risk column then shows a dash with the hidden words "No class".
+that use the fallback sentence. The one exception is the certificate-key finding "TLS certificate uses
+quantum-vulnerable {algorithm} key": its builder has already decided the key is quantum-vulnerable, so an
+Ed25519, Ed448, DSA or bare EC key finding carries the class Vulnerable although an Ed25519, Ed448 or EC
+finding keeps the fallback sentence as its text. The sentence, recommendation, severity, keys and score are
+unchanged. (The evaluator's LOW finding "TLS certificate uses a weak signature hash" for a self-signed
+certificate has no class in the report data while the dashboard shows At Risk; nothing reads the report
+value.) The Quantum Risk column then shows a dash with the hidden words "No class".
 The page can show a Safe class if a server sends one; no finding carries it today. The column sorts
 Vulnerable, At Risk, Safe, none.
 
 The drawer shows the class word and, under it, the long sentence (the line "Algorithm classified as" is gone).
 `/print` and the HTML report keep showing the sentence as text, so an At Risk finding whose sentence is empty
-shows a dash there although the dashboard badge reads At Risk (tracked in the ledger).
+shows a dash there although the dashboard badge reads At Risk, and the drawer shows only the class word for
+such a finding, with no sentence under it (both tracked in the ledger).
 
 The Source column names the scanner that produced the row, for every finding including rows with a scan error
 and email, broker, code-signing, bearer-token and container findings, which used to show TLS or nothing.
@@ -3632,8 +3649,8 @@ dashboard adapter only, so the file and every key stay byte-identical.
 ### 32.4 Data in Motion tab
 
 The tab agrees with the Findings list for the rows it shares. Each table has a Finding column (the title)
-after Protocol. A broker row's last column is a severity badge, where it used to read OK for anything that
-was not plaintext. Beside each broker family title a pill reads "Worst: HIGH" (or the worst severity of its
+after Protocol. A broker row's severity badge sits in the Protocol column, where the row used to read OK
+for anything that was not plaintext; the last column is still Status (the PLAINTEXT and cloud markers). Beside each broker family title a pill reads "Worst: HIGH" (or the worst severity of its
 rows), and rows are sorted by severity. The old pills "OK" and "AT RISK" are gone.
 
 - A weak-suite verdict is HIGH on the tab as in Findings, for a broker row and for a mail row, also on port
@@ -3649,7 +3666,8 @@ rows), and rows are sorted by severity. The old pills "OK" and "AT RISK" are gon
 - Rows left out, as before: a mail probe nobody answered and a broker row marked as a failed sslyze call
   with no TLS version, unless a weak verdict is stored.
 - The Cipher Suite column shows the suite the server negotiated, which can be a strong one on a weak-suite
-  row; the weak suites are named in the row's description.
+  row; the weak suites are named in the row's description. A suite name wraps only after an underscore
+  (`TLS_RSA_WITH_` then `AES_128_CBC_SHA`), never inside a word, and it still copies as one name.
 
 ### 32.5 QRAMM: state per practice area
 
@@ -3683,16 +3701,18 @@ fixture families (191 findings on the dashboard):
 | | harvest-now | at risk | findings |
 |---|---|---|---|
 | before | 61 | 5 | 191 |
-| after | 64 | 18 | 191 |
+| after | 67 | 18 | 191 |
 
-25 of the 171 families change a count. DSA findings are now counted as harvest-now (+3). NULL and anonymous
+28 of the 171 families change a count. DSA findings are now counted as harvest-now (+3), and so are the
+certificate-key findings for Ed25519, Ed448 and bare EC keys (+3). NULL and anonymous
 suites and code-signing expiry, whose text contains the word "risk" but which are not a quantum risk, are no
 longer counted as at risk, and weak hashes, broken ciphers and Kerberos weak encryption types (SHA-1, MD5,
 RC4, DES, 3DES) are counted as at risk, which the old word match missed. The sentence reads, for example,
 "2 of your 4 findings are harvest-now risks, protected by classical crypto that a quantum computer could
 break later. Another 1 is at risk: it uses a hash, cipher or key exchange that is already weak today." and,
 with no harvest-now finding, "2 of your 3 findings are at risk: ... No finding is classed as a harvest-now
-risk."
+risk." When no finding in the data carries the class field at all (a response from a server older than this
+version), the page says only "{n} findings across the inventory." and does not claim that nothing is classed.
 
 **After the upgrade, the Executive counts, the badges and the Data in Motion severities can change with no
 change in the estate. No score moved:** every readiness score, subscore, driver, finding key, ticket

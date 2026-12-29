@@ -907,7 +907,7 @@ alert names both calibrations and the like-for-like delta, and the server log re
 
 **Identity page.** The Identity page now shows six protocol cards in this order: Kerberos,
 SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS (one column on a narrow window, a grid at medium widths,
-a wider grid on a wide window). Since Phase 279 the Findings page protocol filter lists 28 options in six groups (§3.1.9a).
+a wider grid on a wide window). Since Phase 279 the Findings page protocol filter lists 27 options in six groups plus All Protocols (§3.1.9a).
 S/MIME and AD CS findings, and the Kerberos and DNSSEC findings, now appear on both the report and the
 dashboard: "Kerberos weak etype: *name*", "DNSSEC: *condition*", "S/MIME certificate uses a weak
 signature hash", "S/MIME certificate uses undersized RSA key", "S/MIME certificate expired", the AD CS
@@ -945,32 +945,37 @@ outcome code; the raw reason slug appears only in the Scan Coverage detail table
 **Upgrade note.** After the upgrade the Executive counts, the badges and the Data in Motion severities can
 change with no change in the estate. No score moved: scores, subscores, finding keys, ticket fingerprints,
 closure keys and the findings JSON file are identical. The Executive sentence now counts findings by their
-`quantum_risk_class`; on the 171 fixture families harvest-now findings went from 61 to 64 and at-risk findings
+`quantum_risk_class`; on the 171 fixture families harvest-now findings went from 61 to 67 and at-risk findings
 from 5 to 18, with 191 findings before and after (the table and the reasons are in `docs/report-interpretation.md`
 §32.6).
 
 **Identity cards.** The word "Clean" is gone. A card reads Critical, At Risk (HIGH), Needs Review (MEDIUM),
 Low Risk (LOW) or, with only INFO findings, Info only. With no finding above INFO it reads Incomplete when a check
 did not finish (a failed SAML or JWT target, a failed AD CS enumeration, a Kerberos check with no usable answer)
-or when the phase tried and got no result, Failed when the scanner stopped with an error, Skipped when the
+or when the phase tried and got no result (also when a phase refused for a policy reason, such as an internal-target
+refusal, left another target without a result: the note then reads, for example, "internal targets refused by server
+policy; 1 other target gave no result"), Failed when the scanner stopped with an error, Skipped when the
 phase was not run for a configuration reason, Ran, or Not Scanned. Under the label a note says "1 check was not
 completed" or "{n} checks were not completed" whenever a check did not finish, also beside a severity label.
 A directory with AD CS and no other finding still reads Info only with one finding, the INFO "AD CS escalation
 checks not observable over LDAP". With `?segment=` the findings and the unfinished-check counts follow the segment,
 but the phase record (Ran, Skipped, Failed) is scan-wide.
 
-**Findings page.** The protocol filter lists, in groups, TLS, SSH, HTTP, Unknown service; Kerberos, SAML/OIDC,
+**Findings page.** The protocol filter lists All Protocols and 27 options in six groups, TLS, SSH, HTTP, Unknown service; Kerberos, SAML/OIDC,
 JWT/JWKS, Bearer tokens, DNSSEC, S/MIME, AD CS; Email, Brokers; API specification, REST fuzzing, Containers,
 Source code, Code signing; AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage; and Scan notices and
-Other. Failed SAML and JWT targets, and the finding "JWKS fetched with TLS certificate verification disabled", are
+Other. When a filter leaves no row the table says "No findings match the filters."; a selected protocol adds "A protocol
+with no findings may not have been scanned.", a search or severity alone does not. Failed SAML and JWT targets, and the finding "JWKS fetched with TLS certificate verification disabled", are
 listed under **Scan notices**, not under their protocol. Other catches any finding whose protocol the list does
-not know. The Quantum Risk column shows the class the server sets (Vulnerable, At Risk, or a dash for no class); the
+not know. The Quantum Risk column shows the class the server sets (Vulnerable, At Risk, or a dash for no class; a quantum-vulnerable
+Ed25519, Ed448, DSA or bare EC certificate key is Vulnerable); the
 Source column names the scanner that wrote the row, or "Not recorded" for a blank source. `/print` and the HTML
 report still show the sentence, so an At Risk finding with an empty sentence shows a dash there.
 
 **Data in Motion tab.** A broker or mail row with a weak-suite verdict is HIGH on the tab as in Findings, non-PFS mail
 is MEDIUM, and a row with no TLS version reads INFO "TLS not confirmed". Broker tables carry a Finding column and a
-severity badge instead of OK, and a "Worst: {severity}" pill sits beside each family. The tab still lists clean TLS
+severity badge (in the Protocol column) instead of OK, and a "Worst: {severity}" pill sits beside each family. A cipher
+suite name wraps only after an underscore. The tab still lists clean TLS
 endpoints (LOW) and a broker on TLS 1.0 or 1.1 (HIGH) that Findings does not list, and a mail server on TLS 1.0
 or 1.1 with sound suites is LOW on the tab and has no finding.
 
