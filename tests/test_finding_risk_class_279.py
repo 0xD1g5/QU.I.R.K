@@ -133,10 +133,17 @@ def _all_report_findings():
 _NAMED_EMPTY_TEXT = {"TLS certificate uses a weak signature hash", "Weak cipher suites enabled"}
 
 
+def _is_cert_key_title(title):
+    # D-34: the one builder that sets "Vulnerable" beside the fallback sentence (Ed25519, Ed448, EC).
+    return title.startswith("TLS certificate uses quantum-vulnerable ") and title.endswith(" key")
+
+
 def _check_text_and_class(where, text, cls):
     assert cls in (VULNERABLE, AT_RISK, None), (where, cls)
     text = text or ""
-    if (not text or text == FALLBACK_QUANTUM_RISK) and where[-1] not in _NAMED_EMPTY_TEXT:
+    if _is_cert_key_title(where[-1]):
+        assert cls == VULNERABLE, (where, cls)
+    elif (not text or text == FALLBACK_QUANTUM_RISK) and where[-1] not in _NAMED_EMPTY_TEXT:
         assert cls is None, (where, "no statement, no class", cls)
     if "Shor's algorithm" in text:
         assert cls == VULNERABLE, (where, text, cls)
@@ -156,6 +163,53 @@ def test_every_report_finding_has_the_key_and_class_agrees_with_text():
         _check_text_and_class((name, f["title"]), f.get("quantum_risk"), f["quantum_risk_class"])
         seen.add(f["quantum_risk_class"])
     assert VULNERABLE in seen and AT_RISK in seen and None in seen
+
+
+# Phase 279 review WR-02 (D-34): cert_key_quantum_findings has already decided the key is
+# quantum-vulnerable, so every finding it builds carries the class "Vulnerable" set where it is
+# built. Nothing else about the finding moves (D-34): sentence, recommendation, severity.
+_CERT_KEY_ROWS = [("Ed25519", 256), ("Ed448", 456), ("DSA", 2048), ("EC", 256), ("ECDSA", 256), ("RSA", 2048)]
+
+
+def _cert_key_row(alg, size):
+    return SimpleNamespace(host="h.example", port=443, cert_pubkey_alg=alg, cert_pubkey_size=size)
+
+
+@pytest.mark.parametrize("alg,size", _CERT_KEY_ROWS)
+def test_cert_key_finding_is_vulnerable_where_it_is_built(alg, size):
+    from quirk.engine.findings_evaluator import cert_key_quantum_findings
+
+    found = cert_key_quantum_findings(_cert_key_row(alg, size))
+    assert len(found) == 1
+    f = found[0]
+    assert f["severity"] == "MEDIUM"
+    assert "quantum-vulnerable" in f["title"]
+    assert f["quantum_risk_class"] == VULNERABLE, (alg, f["quantum_risk"])
+
+
+def test_cert_key_class_leaves_the_sentence_untouched():
+    """D-34: Ed25519, Ed448 and EC keep the fallback sentence, DSA and ECDSA keep their own."""
+    from quirk.engine.findings_evaluator import cert_key_quantum_findings
+
+    for alg, size in (("Ed25519", 256), ("Ed448", 456), ("EC", 256)):
+        assert cert_key_quantum_findings(_cert_key_row(alg, size))[0]["quantum_risk"] == FALLBACK_QUANTUM_RISK
+    dsa = cert_key_quantum_findings(_cert_key_row("DSA", 2048))[0]
+    assert dsa["quantum_risk"] == ALGO_IMPACT_MAP["DSA"][2]
+    ecdsa = cert_key_quantum_findings(_cert_key_row("ECDSA", 256))[0]
+    assert ecdsa["quantum_risk"] == ALGO_IMPACT_MAP["ECC"][2] or ecdsa["quantum_risk"] == ALGO_IMPACT_MAP["ECDSA"][2]
+
+
+def test_the_class_survives_every_surface_for_an_ed25519_row():
+    """The report dict, the dashboard item and the findings JSON bytes (which never carry the key)."""
+    from quirk.models import CryptoEndpoint
+
+    row = CryptoEndpoint(host="h.example", port=443, protocol="TLS", tls_version="TLSv1.2",
+                         cert_pubkey_alg="Ed25519", cert_pubkey_size=256)
+    report = [f for f in derive_report_findings([row]) if "Ed25519" in f["title"]]
+    assert report and report[0]["quantum_risk_class"] == VULNERABLE
+    items = [i for i in derive_dashboard_finding_items([row]) if "Ed25519" in i.title]
+    assert items and items[0].quantum_risk_class == VULNERABLE
+    assert items[0].quantum_risk == FALLBACK_QUANTUM_RISK
 
 
 def test_openapi_and_not_completed_findings_have_no_class():

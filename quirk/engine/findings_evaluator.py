@@ -1349,7 +1349,7 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
             ),
             quantum_vulnerable=True,
         )]
-    return [_build_finding(
+    finding = _build_finding(
         severity="MEDIUM",
         host=host,
         port=port,
@@ -1364,7 +1364,13 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
             "for signatures."
         ),
         quantum_vulnerable=True,
-    )]
+    )
+    # Phase 279 D-34: is_quantum_vulnerable_cert_key has decided this key is quantum-vulnerable and
+    # the title says so, but the Ed25519, Ed448 and bare EC names are not in the keyword map, so the
+    # builder gave the fallback sentence and no class. The class is set here, where the finding is
+    # built, and nowhere else: the sentence, recommendation and score do not change.
+    finding["quantum_risk_class"] = "Vulnerable"
+    return [finding]
 
 
 def scan_error_is_terminal(e) -> bool:
