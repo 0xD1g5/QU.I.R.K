@@ -2160,13 +2160,18 @@ dependency.
 complete suite check as brokers, in two steps, so that a mail server that throttles noisy clients is not
 asked more than it needs to be:
 
-| Case | Connections per port | Measured time per port (loopback) |
-|------|---------------------|-----------------------------------|
-| The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | 0.2 to 0.4 s |
-| Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | 0.4 to 0.5 s |
-| A server that resets instead of sending an alert | 413 plus 4 (two confirmations and one control handshake) | about 1 s |
-| STARTTLS not offered | 2 | 0.1 s |
-| TLS 1.0 or 1.1 only | about 417 | 0.4 s |
+| Case | Connections per port, sslyze 6.3.1 | Connections per port, sslyze 7.1.0 |
+|------|---------------------|---------------------|
+| The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | about 15 |
+| Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | about 33 |
+| A server that accepts nearly every suite | about 169 | about 76 |
+| A server that resets instead of sending an alert | the clean figure plus 4 (two confirmations and one control handshake) | the clean figure plus 4 |
+| STARTTLS not offered | 2 | 2 |
+| TLS 1.0 or 1.1 only | about 421 | about 33 |
+
+The numbers depend on the installed sslyze, because sslyze 7 sends up to 40 cipher suites in one handshake and
+sslyze 6 sends one suite per handshake. Measured on loopback, they are the same for a mail server on a STARTTLS or
+an implicit-TLS port. The time on loopback is 0.2 to 0.5 s per port on sslyze 6 and under a second on sslyze 7.
 
 The second step runs only when the first step finished and found no weak suite, and after the other
 work on that port. A step that stalls or is refused gives an empty verdict and no second step. Each
@@ -2174,14 +2179,21 @@ port has a deadline of **240 seconds** (`EMAIL_PORT_DEADLINE_SECONDS` in `quirk/
 for the whole check; the first step is stopped at 220 so that **20 seconds** (`EMAIL_FALLBACK_RESERVE_SECONDS`)
 remain for one plain handshake, which means a slow server never loses its negotiated version, suite or
 certificate fields: it gets an empty verdict only. On a link with 100 ms round trips both steps take
-about 100 seconds per port; at 250 ms they need about 258 seconds, so the second step is cut and the
-verdict stays empty. **A mail server may throttle or log the connections** (Postfix logs "Connection rate
+about 100 seconds per port on sslyze 6 (a few seconds on sslyze 7); at 250 ms sslyze 6 needs about 258
+seconds, so the second step is cut and the verdict stays empty. **A mail server may throttle or log the connections** (Postfix logs "Connection rate
 limit exceeded"; Dovecot logs dropped logins); if you see that, scan fewer hosts at once or allow-list
 the scanner. Per host, at most 3 sslyze workers, 7 built-in-check workers and 2 confirmation workers are
 used at a time, and at most 64, 64 and 32 across the scan, so a few stalling mail servers cannot take all of
 them. A port that finds no worker free for sslyze reads `sslyze_fallback = no_sslyze_slot`; one that finds
 none for the built-in check either reads `tls_blocker_reason = NOT_ASSESSED`, and the scan prints one
-warning naming the count and the ports. A mail server that accepts the connection and then limits it
+warning naming the count and the ports. The 240 seconds start when the port's sslyze worker is granted, not when
+its task starts, and the wait for a worker is itself bounded at twice the deadline (480 seconds); a port that waited
+that long without a worker says so in the warning (the host's other ports kept its workers busy) instead of blaming
+a stalling host. One mail host whose ports all stall costs about 260 seconds. A broker port runs its sslyze check on
+the same kind of bounded worker (600 seconds, 32 workers, 3 per host); if no worker is free or the run does not
+finish, and the port listens, the row reads `sslyze_fallback = no_sslyze_slot` or `sslyze_timeout` with a
+`scan_error` saying the cipher suites were not enumerated, is scored like the sslyze API error row (nothing), and
+one warning names the host:port values. A mail server that accepts the connection and then limits it
 (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting) gives
 `tls_blocker_reason = NOT_ANSWERED`; if sslyze connected but ended no TLS command it reads
 `sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
@@ -2304,7 +2316,7 @@ answers in plaintext only (the plaintext finding then applies). The verdict is s
   on the chaos lab.
 
 **Cost of the check.** For every TLS broker port the enumeration makes about 400 connections
-(measured 413 on a default Redis port, of which about 405 are failed handshakes), because sslyze tries
+(measured 413 on a default Redis port with sslyze 6.3.1, of which about 405 are failed handshakes; sslyze 7 needs far fewer, about 33), because sslyze tries
 every cipher suite of four protocol versions one by one. On loopback this took 0.01 to 0.25 s per
 port; over a network allow a few seconds per port. A broker phase over eight listed ports on one lab
 host took 222 s on the previous release and 230 s on this one (the same 230 s with and without the

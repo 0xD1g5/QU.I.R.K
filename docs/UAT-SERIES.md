@@ -45394,10 +45394,10 @@ cd src/dashboard && npx vitest run src/pages/__tests__/score-not-computed-278.te
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
 **Notes:** Live, plan 278-09: with a Postfix connection limit in force ports 25 and 587 read an empty verdict and raised no finding, and nothing closed on an empty verdict. The Dovecot limit only dropped connections and never returned an empty verdict. The implicit ports and IMAP and POP3 are shown against loopback peers only, see UAT-278-51.
 
-### UAT-278-36: The suite check costs about 170 connections per mail port when a weak suite is found at once and about 413 otherwise
+### UAT-278-36: The suite check costs fewer connections when a weak suite is found at once than for a clean server, and the numbers depend on the sslyze version
 
 **ID:** UAT-278-36
-**Title:** The suite check costs about 170 connections per mail port when a weak suite is found at once and about 413 otherwise
+**Title:** The suite check costs fewer connections when a weak suite is found at once than for a clean server, and the numbers depend on the sslyze version
 **Maps to:** SCORE-29, D-30, plan 278-11
 
 **What to test:** Step one, the certificate, TLS 1.2 and TLS 1.3, finds a weak suite and no TLS 1.0 or 1.1 hello is sent. A clean server gets the second step, TLS 1.0 and 1.1. STARTTLS not offered costs 2 connections and no second step, and a refused port gives an empty verdict and no second step.
@@ -45411,7 +45411,7 @@ cd src/dashboard && npx vitest run src/pages/__tests__/score-not-computed-278.te
 
 **Result:** - [x] PASS (2026-12-28 6 cited nodes, 14 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_suite_check_278.py::test_weak_first_step_gives_weak_and_the_peer_sees_no_tls10_or_tls11_hello` and `tests/test_email_suite_check_278.py::test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos` and `tests/test_email_suite_check_278.py::test_weak_first_step_does_not_ask_for_tls10_and_tls11` and `tests/test_email_suite_check_278.py::test_starttls_not_offered_gives_a_row_without_a_verdict_and_no_second_step` and `tests/test_email_suite_check_278.py::test_refused_port_gives_null_and_no_second_step` and `tests/test_email_suite_check_278.py::test_starttls_dialogue_modes_give_the_verdicts_of_implicit_tls`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
-**Notes:** Measured live on Postfix and Dovecot: 170 or 169 connections when weak, 413 when clean, 420 with the confirmation. The numbers are in docs/operators-guide.md under Email scanner.
+**Notes:** Measured on loopback in 278-14: sslyze 6.3.1 gives 170 connections when weak at once, 413 when clean and 421 for a TLS 1.0 and 1.1 only server; sslyze 7.1.0 gives 15, 33 and 33, and 76 for a server that accepts nearly every suite. The tests assert that step two happened and that a normal server costs no extra connection, never a fixed number. The table is in docs/operators-guide.md under Email scanner.
 
 ### UAT-278-37: A reset or a close is not a refusal until a confirmation handshake and a control handshake say so
 
@@ -45430,7 +45430,7 @@ cd src/dashboard && npx vitest run src/pages/__tests__/score-not-computed-278.te
 
 **Result:** - [x] PASS (2026-12-28 7 cited nodes, 15 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_suite_doubt_278.py::test_a_server_that_resets_or_closes_every_tls10_and_tls11_hello_is_clean_after_the_confirmation` and `tests/test_suite_doubt_278.py::test_a_server_that_sends_proper_alerts_is_clean_with_no_extra_connection` and `tests/test_suite_doubt_278.py::test_a_throttle_that_resets_flagged_suites_but_accepts_them_in_the_confirmation_is_weak_with_the_name` and `tests/test_suite_doubt_278.py::test_a_throttle_that_still_resets_the_control_gives_null_never_clean` and `tests/test_suite_doubt_278.py::test_a_timeout_on_one_flagged_suite_gives_null` and `tests/test_suite_doubt_278.py::test_a_weak_suite_found_is_kept_whatever_else_failed_and_no_confirmation_is_made` and `tests/test_suite_doubt_278.py::test_the_private_sslyze_api_failing_gives_null_never_clean_and_never_raises`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
-**Notes:** Limit: the check uses private parts of sslyze 6.3.1. sslyze 7.x is unverified and any import error gives an empty verdict.
+**Notes:** The check runs on sslyze 6.x and 7.x through one adapter chosen by feature detection (278-14); a missing name or attribute gives an empty verdict, never a wrong one. A refusal counts only when it is a TLS alert or protocol error of a closed list; a plain-text answer or a transient alert needs two confirmations, each followed by an accepted control handshake.
 
 ### UAT-278-38: Weak suite names are validated and bounded where the text is built
 
