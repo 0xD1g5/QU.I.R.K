@@ -43,7 +43,7 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (455)
+## Open (456)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 | 261227-dnssec-sha1-ds-reported-beside-sha256-ds | OPEN | P3 | scanner | A zone whose parent holds both a SHA-1 and a SHA-256 DS record is still reported HIGH "DNSSEC: SHA1 DS", although RFC 4509 section 3 tells validators to use the SHA-256 digest when both are present | Phase 276 CONTEXT D-11 (deferred judgement call) | quirk/scanner/dnssec_scanner.py reports every SHA-1 DS digest it reads from the parent; tests/test_dnssec_truth_276.py::test_sha1_ds_at_the_parent_is_reported pins today's rule. Decide whether a SHA-1 DS beside a SHA-256 DS is a finding, an INFO, or nothing; the lab weak zone has only a SHA-1 DS |
@@ -502,6 +502,7 @@ the Evidence cell.
 | 261228-run-scan-api-protocols-variable-unused | OPEN | P3 | scanner | run_scan.py defines _api_protocols in the api stage and nothing reads it | Phase 278 plan 11 review, 2026-12-28 | run_scan.py:4849, the only occurrence of the name in quirk/ and run_scan.py (checked 2026-12-28) |
 | 261228-run-scan-session-start-stripped-not-converted | OPEN | P3 | scanner | Some run_scan timestamps drop the timezone with replace(tzinfo=None) instead of converting to UTC first; harmless while the value is already UTC | Phase 278 plan 11 review, 2026-12-28 | 278-09b-SUMMARY.md; run_scan.py:2009, 2392 and 2862 use datetime.now(timezone.utc).replace(tzinfo=None) (UTC, so correct), and line 1758 converts first (D-59, tests/test_scanned_at_naive_utc_278.py) |
 | 261228-openapi-loopback-other-spellings | OPEN | P3 | scanner | A plain-HTTP server whose host is another spelling of the loopback address (for example http://127.1 or http://2130706433) is kept as a name, not read as 127.0.0.1, so it raises the HIGH plaintext finding that a development server on loopback does not | Phase 278 code review part B | quirk/scanner/spec_base_path.py is_spec_loopback accepts localhost, *.localhost, 127.0.0.0/8 written as a dotted address, and ::1; the short and integer spellings parse as host names. The error is on the charging side (a HIGH where INFO is meant). Parsing was reproduced; the finding was not run |
+| 261228-throttled-reset-test-flakes-on-macos | OPEN | P3 | tests | tests/test_email_throttled_row_278.py::test_an_implicit_port_that_starts_limiting_is_not_an_observation (the reset cases) fails at random on macOS with OSError Invalid argument on a reset socket of the test peer | Phase 278 review fixes, 2026-12-28 | Reported by the 278-14 executor: also 3 of 6 runs on the code before the change, so not caused by it; not reproduced on Linux. The confirmation of D-62 repeats twice, so a peer that answers 30 percent of connections at random with a non-refusal can still read clean about 1 time in 240 (2 of 480 measured); a fixed connection limit gave 0 of 240 |
 
 ## Deferred (40)
 

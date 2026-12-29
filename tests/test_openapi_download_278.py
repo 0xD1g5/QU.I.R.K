@@ -9,8 +9,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-pytest.importorskip("httpx")
-
 from quirk.scanner import openapi_scanner as osc
 
 
