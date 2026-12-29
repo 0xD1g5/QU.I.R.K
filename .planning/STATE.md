@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v5.35
 milestone_name: Detection Truth
 status: executing
-last_updated: "2026-12-29T10:00:00.000Z"
-last_activity: "2026-12-29 -- Phase 279 Identity Cards, Findings Filters & QRAMM Print closed (11 plans plus review fixes, verified 15/15, branch CI green at 15b96a9a); stopped before Phase 280 Release 5.35.0, which waits for the operator"
+last_updated: "2026-12-29T15:00:00.000Z"
+last_activity: "2026-12-29 -- PR #144 (Phases 276-279) merged as 6fd8f1d9; 36 ledger rows and umbrella 999.131 closed; Phase 280 Release 5.35.0 in progress on v535-release"
 progress:
   total_phases: 5
   completed_phases: 4
