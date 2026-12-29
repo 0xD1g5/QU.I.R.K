@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { BROKER_PROTOCOLS, matchesProtocolFilter } from "@/pages/findings"
+import { BROKER_PROTOCOLS, matchesProtocolFilter } from "@/lib/finding-protocols"
 
 // Phase 256 D-10 / D-22: S/MIME and AD CS identity cards, and the BROKER protocol filter.
 
@@ -90,6 +90,10 @@ describe("Findings protocol filter — BROKER grouping (Phase 256 D-22)", () => 
     expect(matchesProtocolFilter("SMIME", "SMIME")).toBe(true)
     expect(matchesProtocolFilter("SMIME", "ADCS")).toBe(false)
     expect(matchesProtocolFilter("AMQPS", "TLS")).toBe(false)
+    // Phase 279 D-07: the catch-all takes what no option lists, and nothing else.
+    expect(matchesProtocolFilter(undefined, "OTHER")).toBe(true)
+    expect(matchesProtocolFilter("FOO-NEW", "OTHER")).toBe(true)
+    expect(matchesProtocolFilter("KAFKA-TLS", "OTHER")).toBe(false)
   })
 
   it("choosing BROKER in the page shows broker rows and hides a TLS row", async () => {
@@ -105,7 +109,7 @@ describe("Findings protocol filter — BROKER grouping (Phase 256 D-22)", () => 
     render(<FindingsPage />)
     await user.click(screen.getByRole("combobox", { name: "Filter by protocol" }))
     const opts = await screen.findAllByRole("option")
-    await user.click(opts.find((o) => o.textContent === "BROKER")!)
+    await user.click(opts.find((o) => o.textContent === "Brokers")!)
     expect(screen.getByText("k.example.com")).toBeInTheDocument()
     expect(screen.getByText("a.example.com")).toBeInTheDocument()
     expect(screen.queryByText("t.example.com")).toBeNull()

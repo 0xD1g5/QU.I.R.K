@@ -14,7 +14,7 @@ import type { FindingItem } from "@/types/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -24,6 +24,7 @@ import { Link } from "react-router-dom"
 import { EmptyStateCard } from "@/components/EmptyStateCard"
 import { StorylineSections } from "@/components/FindingStorylineSections"
 import { useFindingStoryline } from "@/hooks/useFindingStoryline"
+import { ALL_OPTION, PROTOCOL_GROUPS, matchesProtocolFilter } from "@/lib/finding-protocols"
 
 const SEVERITY_STYLES: Record<string, string> = {
   CRITICAL: "bg-[hsl(var(--status-critical))] text-white",
@@ -33,28 +34,12 @@ const SEVERITY_STYLES: Record<string, string> = {
   INFO: "bg-[hsl(var(--status-neutral))] text-white",
 }
 
-/**
- * Broker protocol labels emitted by findings_evaluator.evaluate_broker_endpoints
- * (Phase 256 D-22). A pytest drift test (256-12) asserts this equals the evaluator's set.
- */
-// eslint-disable-next-line react-refresh/only-export-components
-export const BROKER_PROTOCOLS = [
-  "KAFKA-TLS",
-  "KAFKA-PLAIN",
-  "AMQPS",
-  "AMQP-PLAIN",
-  "AMQPS/Azure-ServiceBus",
-  "HTTPS/AWS-SQS",
-  "REDIS-TLS",
-  "REDIS-PLAIN",
-] as const
-
-/** BROKER matches every broker label; ALL matches everything; any other filter is exact. */
-// eslint-disable-next-line react-refresh/only-export-components
-export function matchesProtocolFilter(protocol: string | undefined, filter: string): boolean {
-  if (filter === "ALL") return true
-  if (filter === "BROKER") return (BROKER_PROTOCOLS as readonly string[]).includes(protocol ?? "")
-  return protocol === filter
+/** One sentence for a screen reader: how many findings the filters leave (U-04). Empty while nothing filters. */
+function resultAnnouncement(filtered: boolean, count: number): string {
+  if (!filtered) return ""
+  if (count === 0) return "No findings match the filters."
+  if (count === 1) return "1 finding matches the filters."
+  return `${count} findings match the filters.`
 }
 
 export function FindingsPage() {
@@ -62,7 +47,7 @@ export function FindingsPage() {
   const [sorting, setSorting] = useState<SortingState>([{ id: "severity", desc: false }])
   const [globalFilter, setGlobalFilter] = useState("")
   const [severityFilter, setSeverityFilter] = useState("ALL")
-  const [protocolFilter, setProtocolFilter] = useState("ALL")
+  const [protocolFilter, setProtocolFilter] = useState(ALL_OPTION.value)
   const [segmentFilter, setSegmentFilter] = useState("all")
   const [selectedFinding, setSelectedFinding] = useState<FindingItem | null>(null)
 
@@ -125,7 +110,7 @@ export function FindingsPage() {
     if (severityFilter !== "ALL") {
       filtered = filtered.filter((f) => f.severity === severityFilter)
     }
-    if (protocolFilter !== "ALL") {
+    if (protocolFilter !== ALL_OPTION.value) {
       filtered = filtered.filter((f) => matchesProtocolFilter(f.protocol, protocolFilter))
     }
     if (segmentFilter !== "all") {
@@ -224,7 +209,7 @@ export function FindingsPage() {
   return (
     <div className="space-y-4">
       <h1 style={{ fontSize: 20, fontWeight: 600 }}>Findings</h1>
-      <div className="flex gap-3 items-center">
+      <div className="flex flex-wrap gap-3 items-center">
         <Select value={severityFilter} onValueChange={setSeverityFilter}>
           <SelectTrigger className="w-40" aria-label="Filter by severity">
             <SelectValue placeholder="Severity" />
@@ -237,13 +222,18 @@ export function FindingsPage() {
           </SelectContent>
         </Select>
         <Select value={protocolFilter} onValueChange={setProtocolFilter}>
-          <SelectTrigger className="w-40" aria-label="Filter by protocol">
+          <SelectTrigger className="w-52" aria-label="Filter by protocol">
             <SelectValue placeholder="Protocol" />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">All Protocols</SelectItem>
-            {["TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS", "BROKER"].map((p) => (
-              <SelectItem key={p} value={p}>{p}</SelectItem>
+          <SelectContent className="max-h-[min(24rem,var(--radix-select-content-available-height))]">
+            <SelectItem value={ALL_OPTION.value}>{ALL_OPTION.label}</SelectItem>
+            {PROTOCOL_GROUPS.map((group) => (
+              <SelectGroup key={group.heading}>
+                <SelectLabel className="text-xs">{group.heading}</SelectLabel>
+                {group.options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                ))}
+              </SelectGroup>
             ))}
           </SelectContent>
         </Select>
@@ -266,6 +256,13 @@ export function FindingsPage() {
           aria-label="Search findings"
         />
       </div>
+      {/* U-04: the selects change the table without moving focus, so the count is announced. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {resultAnnouncement(
+          severityFilter !== "ALL" || protocolFilter !== ALL_OPTION.value || segmentFilter !== "all" || globalFilter !== "",
+          table.getFilteredRowModel().rows.length,
+        )}
+      </p>
 
       <div className="rounded-md border border-border">
         <Table>
@@ -287,6 +284,13 @@ export function FindingsPage() {
             ))}
           </TableHeader>
           <TableBody>
+            {table.getRowModel().rows.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={columns.length} className="py-6 text-center text-sm text-muted-foreground">
+                  No findings match the filters. A protocol with no findings may not have been scanned.
+                </TableCell>
+              </TableRow>
+            )}
             {table.getRowModel().rows.map((row) => (
               <TableRow
                 key={row.id}
