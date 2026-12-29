@@ -78,21 +78,21 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### OpenAPI findings and scoring 4.3 (SPEC, SCORE)
 
-- [ ] **SPEC-04**: An OpenAPI plaintext server (HIGH) and unauthenticated operations (MEDIUM) are findings with
+- [x] **SPEC-04**: An OpenAPI plaintext server (HIGH) and unauthenticated operations (MEDIUM) are findings with
   documented titles on the CLI, reports, dashboard and /print. Unauthenticated operations are grouped per API
   with their count and paths, and a plaintext server the REST fuzzer also reports appears once
   (`261224-openapi-scanner-rows-reach-no-finding-surface`).
-- [ ] **SPEC-05**: OpenAPI rows store the declared server's host and port separately, with the scheme's default
+- [x] **SPEC-05**: OpenAPI rows store the declared server's host and port separately, with the scheme's default
   port only when none is declared (`261227-openapi-rows-store-wrong-host-port-and-one-row-per-operation`).
-- [ ] **SCORE-29**: One OpenAPI or REST fuzz fact costs points once, and a stored fuzz row that raises no finding
+- [x] **SCORE-29**: One OpenAPI or REST fuzz fact costs points once, and a stored fuzz row that raises no finding
   costs none (`261224-fuzz-agility-term-double-charges-findings`,
   `261224-fuzz-finding-count-counts-unmarked-stored-rows`).
-- [ ] **SCORE-30**: Identity evidence counters match the findings they back: one S/MIME certificate counts once,
+- [x] **SCORE-30**: Identity evidence counters match the findings they back: one S/MIME certificate counts once,
   and weak CA keys, NSEC and DS-mismatch rows are counted
   (`261207-identity-evidence-counters-disagree-with-findings`).
-- [ ] **SCORE-31**: When scoring or evidence building raises, `/api/scan/latest`, Executive and /print say "not
+- [x] **SCORE-31**: When scoring or evidence building raises, `/api/scan/latest`, Executive and /print say "not
   computed" with a reason, never 0 / POOR (`261221-scan-latest-score-fallback-reports-zero`).
-- [ ] **SCORE-32**: `SCORING_VERSION` is 4.3, with the movement measured before and after on the fixture corpus,
+- [x] **SCORE-32**: `SCORING_VERSION` is 4.3, with the movement measured before and after on the fixture corpus,
   goldens regenerated once, and both directions of movement named in the 5.35.0 release notes.
 
 ### Identity cards, Findings filters and QRAMM (DASH, QRAMM)
@@ -159,12 +159,12 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 | DETECT-17 | Phase 277 | Complete |
 | DETECT-18 | Phase 277 | Complete |
 | FUZZ-12 | Phase 277 | Complete |
-| SPEC-04 | Phase 278 | Pending |
-| SPEC-05 | Phase 278 | Pending |
-| SCORE-29 | Phase 278 | Pending |
-| SCORE-30 | Phase 278 | Pending |
-| SCORE-31 | Phase 278 | Pending |
-| SCORE-32 | Phase 278 | Pending |
+| SPEC-04 | Phase 278 | Complete |
+| SPEC-05 | Phase 278 | Complete |
+| SCORE-29 | Phase 278 | Complete |
+| SCORE-30 | Phase 278 | Complete |
+| SCORE-31 | Phase 278 | Complete |
+| SCORE-32 | Phase 278 | Complete |
 | DASH-17 | Phase 279 | Pending |
 | DASH-18 | Phase 279 | Pending |
 | DASH-19 | Phase 279 | Pending |

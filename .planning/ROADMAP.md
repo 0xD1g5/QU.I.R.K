@@ -122,7 +122,7 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 
 - [x] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
 - [x] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
-- [ ] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
+- [x] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
 - [ ] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
 - [ ] **Phase 280: Release 5.35.0** - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
 
@@ -186,17 +186,17 @@ Plans:
   5. `SCORING_VERSION` is 4.3, the movement table covers rises and falls on the fixture corpus, and `docs/report-interpretation.md` and `docs/configuration.md` match what renders.
 **Plans**: 11 plans (278-01-PLAN.md to 278-11-PLAN.md), one after the other
 
-- [ ] 278-01-PLAN.md (wave 1) — Before state: base extract, family census, score baselines, reproductions
-- [ ] 278-02-PLAN.md (wave 2) — OpenAPI rows: declared host and port, Swagger 2, one reader for old and new rows
-- [ ] 278-03-PLAN.md (wave 3) — OpenAPI findings on both derivers, one plaintext finding per scan
-- [ ] 278-04-PLAN.md (wave 4) — OpenAPI closure rules and every surface
-- [ ] 278-05-PLAN.md (wave 5) — Broker weak suites: verdict with names, one shared rule, finding, counter and closure
-- [ ] 278-06-PLAN.md (wave 6) — Email weak suites: two-step check with a deadline, finding and closure per port
-- [ ] 278-07-PLAN.md (wave 7) — Failed scoring reads "Not computed" in the API, dashboard and /print
-- [ ] 278-08-PLAN.md (wave 8) — One charge per fact, and identity counters that match their findings
-- [ ] 278-09-PLAN.md (wave 9) — Live email and broker lab proof
-- [ ] 278-10-PLAN.md (wave 10) — SCORING_VERSION 4.3, goldens once, score movement table
-- [ ] 278-11-PLAN.md (wave 11) — Docs, UAT Series 278, ledger, vault, full suite
+- [x] 278-01-PLAN.md (wave 1) — Before state: base extract, family census, score baselines, reproductions
+- [x] 278-02-PLAN.md (wave 2) — OpenAPI rows: declared host and port, Swagger 2, one reader for old and new rows
+- [x] 278-03-PLAN.md (wave 3) — OpenAPI findings on both derivers, one plaintext finding per scan
+- [x] 278-04-PLAN.md (wave 4) — OpenAPI closure rules and every surface
+- [x] 278-05-PLAN.md (wave 5) — Broker weak suites: verdict with names, one shared rule, finding, counter and closure
+- [x] 278-06-PLAN.md (wave 6) — Email weak suites: two-step check with a deadline, finding and closure per port
+- [x] 278-07-PLAN.md (wave 7) — Failed scoring reads "Not computed" in the API, dashboard and /print
+- [x] 278-08-PLAN.md (wave 8) — One charge per fact, and identity counters that match their findings
+- [x] 278-09-PLAN.md (wave 9) — Live email and broker lab proof
+- [x] 278-10-PLAN.md (wave 10) — SCORING_VERSION 4.3, goldens once, score movement table
+- [x] 278-11-PLAN.md (wave 11) — Docs, UAT Series 278, ledger, vault, full suite
 
 ### Phase 279: Identity Cards, Findings Filters & QRAMM Print
 **Goal**: The dashboard and /print never reassure an operator about something that has a finding, failed, or was not assessed.
@@ -226,8 +226,8 @@ Plans:
 |-------|----------------|--------|-----------|
 | 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
 | 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
-| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 0/11 | In progress | - |
-| 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Not started | - |
+| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
+| 279. Identity Cards, Findings Filters & QRAMM Print | 0/TBD | Planning | - |
 | 280. Release 5.35.0 | 0/TBD | Not started | - |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
