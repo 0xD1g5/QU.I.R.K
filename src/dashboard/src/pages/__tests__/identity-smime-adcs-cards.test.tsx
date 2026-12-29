@@ -51,7 +51,9 @@ describe("IdentityPage — S/MIME and AD CS cards (Phase 256 D-10)", () => {
     expect(within(smime).getByText("At Risk")).toBeInTheDocument()
     const adcs = cardFor("AD CS")
     expect(within(adcs).getByText("2")).toBeInTheDocument()
-    expect(within(adcs).getByText("Clean")).toBeInTheDocument()
+    // Phase 279 D-02: the worst finding is MEDIUM, so the card reads Needs Review (it read Clean).
+    expect(within(adcs).getByText("Needs Review")).toBeInTheDocument()
+    expect(within(adcs).queryByText("Clean")).not.toBeInTheDocument()
   })
 
   it("reads smime_scanning and adcs_scanning coverage for the empty cards", async () => {

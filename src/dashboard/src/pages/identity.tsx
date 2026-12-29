@@ -10,8 +10,9 @@ import {
   type SortingState,
 } from "@tanstack/react-table"
 import { useScanData } from "@/hooks/useScanData"
-import { emptyStateFor, humanSkipReason, isPhaseError } from "@/lib/coverage-reason"
-import type { IdentityFinding, ScanCoverageResponse } from "@/types/api"
+import { emptyStateFor } from "@/lib/coverage-reason"
+import { identityCardStatus } from "@/lib/identity-status"
+import type { IdentityFinding } from "@/types/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -43,48 +44,17 @@ const PROTOCOL_PHASES: Record<string, string> = {
   ADCS: "adcs_scanning",
 }
 
-/**
- * Card status for a protocol with no findings, read from the same coverage
- * record as the empty state (C-WR-08): Ran for a phase that ran, Skipped /
- * Failed with the recorded reason, Not Scanned only for disabled-by-config or
- * no record at all.
- */
-function noFindingStatus(coverage: ScanCoverageResponse | null | undefined, protocol: string) {
-  const notScanned = { count: 0, worst: null, label: "Not Scanned", note: null as string | null }
-  if (!coverage || !coverage.recorded) return notScanned
-  const p = coverage.phases.find((ph) => ph.phase_name === PROTOCOL_PHASES[protocol])
-  if (!p || (p.status !== "ran" && p.reason === "disabled-by-config")) return notScanned
-  if (p.status === "ran") return { ...notScanned, label: "Ran" }
-  if (isPhaseError(p)) return { ...notScanned, label: "Failed", note: "the scanner stopped with an error" }
-  return {
-    ...notScanned,
-    label: "Skipped",
-    note: p.reason === "failed" ? "no target answered" : humanSkipReason(p.reason),
-  }
-}
-
-function getProtocolStatus(
-  findings: IdentityFinding[],
-  protocol: string,
-  coverage?: ScanCoverageResponse | null,
-) {
-  const pf = findings.filter((f) => f.protocol === protocol)
-  if (pf.length === 0) return noFindingStatus(coverage, protocol)
-  const hasCritical = pf.some((f) => f.severity === "CRITICAL")
-  const hasHigh = pf.some((f) => f.severity === "HIGH")
-  const hasMedium = pf.some((f) => f.severity === "MEDIUM")
-  return {
-    count: pf.length,
-    worst: hasCritical ? "CRITICAL" : hasHigh ? "HIGH" : hasMedium ? "MEDIUM" : "LOW",
-    label: hasCritical ? "Critical" : hasHigh ? "At Risk" : "Clean",
-    note: null as string | null,
-  }
-}
-
+// The label and note rules live in lib/identity-status.ts (Phase 279 DASH-17). The label is
+// always text, so colour is never the only signal: Needs Review and Incomplete share the warning
+// pair and differ by word and note. No opacity on a label (UI-SPEC S1). Typed Record<string, string>
+// on purpose: tests/a11y/badge-map-extractor.mjs discovers badge maps by that declaration.
 const STATUS_BADGE_STYLES: Record<string, string> = {
   "Critical": "bg-[hsl(var(--status-critical))] text-white",
   "At Risk": "bg-[hsl(var(--risk-badge-high))] text-[hsl(var(--risk-badge-high-foreground))]",
-  "Clean": "bg-[hsl(var(--qs-node-safe))] text-[hsl(var(--qs-node-safe-foreground))]",
+  "Needs Review": "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
+  "Low Risk": "bg-[hsl(var(--chart-tls))] text-[hsl(var(--chart-tls-foreground))]",
+  "Incomplete": "bg-[hsl(var(--status-warning))] text-[hsl(var(--status-warning-foreground))]",
+  "Info only": "bg-[hsl(var(--status-neutral))] text-white",
   "Not Scanned": "bg-[hsl(var(--status-neutral))] text-white",
   "Ran": "bg-[hsl(var(--status-neutral))] text-white",
   "Skipped": "bg-[hsl(var(--status-neutral))] text-white",
@@ -147,14 +117,31 @@ export function IdentityPage() {
   if (loading) return <IdentitySkeleton />
   if (error) return <p className="text-muted-foreground text-sm">{error}</p>
 
+  // Phase 279 D-17: a missing field (an older payload) is read as an empty list.
+  const identityChecks = data?.identity_checks ?? []
+  const cards = PROTOCOLS.map((proto) => {
+    const phase = data?.coverage?.recorded
+      ? data.coverage.phases.find((ph) => ph.phase_name === PROTOCOL_PHASES[proto])
+      : undefined
+    const incomplete = identityChecks
+      .filter((c) => c.protocol === proto)
+      .reduce((n, c) => n + c.incomplete_count, 0)
+    const severities = identityFindings.filter((f) => f.protocol === proto).map((f) => f.severity)
+    return { proto, status: identityCardStatus(severities, incomplete, phase) }
+  })
+  // U-03: with no findings, name the cards that read Incomplete before the phase text.
+  const incompleteTitles = cards.filter((c) => c.status.label === "Incomplete").map((c) => PROTOCOL_LABELS[c.proto])
+  const emptyPrefix = incompleteTitles.length > 0
+    ? `Some checks were not completed (${incompleteTitles.join(", ")}), so their result is not known. `
+    : ""
+
   return (
     <div className="space-y-6">
       <h1 style={{ fontSize: 20, fontWeight: 600 }}>Identity Protocols</h1>
 
       {/* Per-protocol summary cards (D-10; six cards since Phase 256 D-10) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-        {PROTOCOLS.map((proto) => {
-          const status = getProtocolStatus(identityFindings, proto, data?.coverage)
+        {cards.map(({ proto, status }) => {
           return (
             <Card key={proto}>
               <CardHeader className="pb-2">
@@ -183,7 +170,7 @@ export function IdentityPage() {
 
       {/* Identity findings table (D-11) */}
       {identityFindings.length === 0 ? (
-        <EmptyStateCard emptyFor="scan-latest" message={emptyStateFor(data?.coverage, ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning", "smime_scanning", "adcs_scanning"], "No identity protocol findings in this scan — enable Kerberos, SAML, JWT, DNSSEC, S/MIME or AD CS scanners in config.yaml and run a scan.")} />
+        <EmptyStateCard emptyFor="scan-latest" message={emptyPrefix + emptyStateFor(data?.coverage, ["kerberos_scanning", "saml_scanning", "jwt_scanning", "dnssec_scanning", "smime_scanning", "adcs_scanning"], "No identity protocol findings in this scan — enable Kerberos, SAML, JWT, DNSSEC, S/MIME or AD CS scanners in config.yaml and run a scan.")} />
       ) : (
         <>
           <div className="flex gap-3 items-center">
