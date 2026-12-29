@@ -224,6 +224,17 @@ describe("IdentityPage cards: phase reason groups (no findings, nothing recorded
     expectCard(card, "Incomplete", "warning", note, 0)
   })
 
+  it("a policy-refused phase that left another target without a result reads Incomplete, a phase refused as a whole stays Skipped", async () => {
+    const mixed = await renderCard(dataFor([], "ok", 0, { status: "skipped", reason: "internal-target-refused", detail: MIXED(1) }))
+    expectCard(mixed, "Incomplete", "warning", "internal targets refused by server policy; 1 other target gave no result", 0)
+    cleanup()
+    const whole = await renderCard(dataFor([], "ok", 0, {
+      status: "skipped", reason: "internal-target-refused",
+      detail: "2 of 2 targets were refused by the internal-target guard: a (refused), b (refused)",
+    }))
+    expectCard(whole, "Skipped", "neutral", "internal targets refused by server policy", 0)
+  })
+
   it("missing credentials with another target that gave no result also reads Incomplete", async () => {
     const detail = "1 of 2 targets had no usable credentials (1 more did not answer for other reasons): a (missing_credentials), b (unreachable)"
     const card = await renderCard(dataFor([], "ok", 0, { status: "skipped", reason: "missing-credentials", detail }))
