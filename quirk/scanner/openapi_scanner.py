@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import os
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -75,6 +76,8 @@ _REF_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,15}(?=:)")
 
 # Hard limit: reject specs over 10 MB before parse (SPEC-03 DoS guard, T-94-07).
 MAX_SPEC_BYTES = 10 * 1024 * 1024  # 10 MB
+# Longest time one spec download may take in total.
+SPEC_FETCH_SECONDS = 60.0
 
 # Hard limits on the document's size once YAML aliases are expanded, measured on the composed
 # node graph BEFORE any Python object is built from it. A document without aliases that passes
@@ -239,6 +242,32 @@ def _load_spec_bytes_from_file(path: str) -> bytes:
     return raw
 
 
+class _SpecTooLarge(Exception):
+    """Internal: the response body passed the size limit while it was being read."""
+
+
+def _get_bounded(url: str, headers: dict) -> Any:
+    """One GET without redirects whose body is read only up to ``MAX_SPEC_BYTES``.
+
+    The body is counted as it arrives (after content decoding), so neither its size nor the
+    time it takes is up to the server. Only a 200-range body is read; the others are not used.
+    """
+    import httpx
+
+    deadline = time.monotonic() + SPEC_FETCH_SECONDS
+    body = bytearray()
+    with httpx.stream("GET", url, timeout=15, follow_redirects=False, headers=headers) as resp:
+        if resp.is_success:
+            for chunk in resp.iter_bytes():
+                body += chunk
+                if len(body) > MAX_SPEC_BYTES:
+                    raise _SpecTooLarge()
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("the spec was not received in time")
+        kept = [(k, v) for k, v in resp.headers.items() if k.lower() == "location"]
+        return httpx.Response(resp.status_code, headers=kept, content=bytes(body), request=resp.request)
+
+
 def _fetch_spec_bytes_from_url(
     url: str,
     cfg_targets: list,
@@ -257,7 +286,7 @@ def _fetch_spec_bytes_from_url(
     Then validate_external_url() (SSRF guard): blocks metadata IPs always,
     blocks private/loopback unless allow_internal. Raises SpecParsingError on not-ok.
 
-    Finally fetches with httpx and applies the 10 MB gate on response content.
+    Finally fetches with httpx, reading the response only up to the 10 MB gate.
 
     235.3 D-05: when ``outcomes`` is given, the outcome is recorded against
     ``outcome_target`` BEFORE the SpecParsingError is raised (guard refusal ->
@@ -311,11 +340,16 @@ def _fetch_spec_bytes_from_url(
     try:
         resp = fetch_validated(
             url,
-            fetch=lambda u, h: httpx.get(u, timeout=15, follow_redirects=False, headers=h),
+            fetch=_get_bounded,
             allow_internal=allow_internal,
             extra_check=_in_scope,
         )
         resp.raise_for_status()
+        if len(resp.content) > MAX_SPEC_BYTES:
+            raise _SpecTooLarge()
+    except _SpecTooLarge:
+        _rec(OUTCOME_UNREACHABLE, "fetched spec content exceeds 10 MB limit")
+        raise SpecParsingError("Fetched spec content exceeds 10 MB limit.") from None
     except (SpecParsingError, TargetOutcomeContractError):
         raise
     except OutboundFetchRejected as exc:
@@ -347,11 +381,7 @@ def _fetch_spec_bytes_from_url(
             f"Failed to fetch OpenAPI spec URL ({detail}): {_redact_url_preview(url)!r}"
         ) from exc
 
-    content = resp.content
-    if len(content) > MAX_SPEC_BYTES:
-        _rec(OUTCOME_UNREACHABLE, "fetched spec content exceeds 10 MB limit")
-        raise SpecParsingError("Fetched spec content exceeds 10 MB limit.")
-    return content
+    return resp.content
 
 
 def _parse_spec_dict(raw_bytes: bytes) -> dict:
@@ -362,8 +392,9 @@ def _parse_spec_dict(raw_bytes: bytes) -> dict:
     are Python objects built from it. Raises SpecParsingError on parse failure, an
     oversized expansion, a self-referring alias or nesting too deep to read.
     """
-    loader = yaml.SafeLoader(raw_bytes)
+    loader = None
     try:
+        loader = yaml.SafeLoader(raw_bytes)  # reads the first bytes: bad text fails here
         node = loader.get_single_node()
         if node is not None:
             _assert_node_graph_bounded(node)
@@ -386,7 +417,8 @@ def _parse_spec_dict(raw_bytes: bytes) -> dict:
             f"Spec YAML/JSON parse error: {type(exc).__name__}{where}"
         ) from None
     finally:
-        loader.dispose()
+        if loader is not None:
+            loader.dispose()
     if not isinstance(result, dict):
         raise SpecParsingError(
             f"Spec did not parse as a dict (got {type(result).__name__!r})."
