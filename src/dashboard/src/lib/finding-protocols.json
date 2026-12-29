@@ -1,0 +1,101 @@
+{
+  "_comment": "The one definition of the Findings protocol filter (Phase 279 D-05, D-06, D-07, D-20). Read by findings.tsx and by tests/test_finding_protocol_options_279.py. Matching is exact and case-sensitive on the stored protocol. Every protocol the code can store and that gives a finding is listed in exactly one option; 'Other' lists none and catches the rest.",
+  "all": { "value": "ALL", "label": "All Protocols" },
+  "groups": [
+    {
+      "heading": "Network",
+      "options": [
+        { "value": "TLS", "label": "TLS", "protocols": ["TLS"] },
+        { "value": "SSH", "label": "SSH", "protocols": ["SSH"] },
+        { "value": "HTTP", "label": "HTTP", "protocols": ["HTTP"] },
+        { "value": "UNKNOWN", "label": "Unknown service", "protocols": ["UNKNOWN"] }
+      ]
+    },
+    {
+      "heading": "Identity",
+      "options": [
+        { "value": "KERBEROS", "label": "Kerberos", "protocols": ["KERBEROS"] },
+        { "value": "SAML", "label": "SAML/OIDC", "protocols": ["SAML"] },
+        { "value": "JWT", "label": "JWT/JWKS", "protocols": ["JWT"] },
+        { "value": "BEARER_TOKEN", "label": "Bearer tokens", "protocols": ["BEARER_TOKEN"] },
+        { "value": "DNSSEC", "label": "DNSSEC", "protocols": ["DNSSEC"] },
+        { "value": "SMIME", "label": "S/MIME", "protocols": ["SMIME"] },
+        { "value": "ADCS", "label": "AD CS", "protocols": ["ADCS"] }
+      ]
+    },
+    {
+      "heading": "Messaging",
+      "options": [
+        {
+          "value": "EMAIL",
+          "label": "Email",
+          "protocols": ["SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS", "POP3-STARTTLS", "POP3S"]
+        },
+        {
+          "value": "BROKER",
+          "label": "Brokers",
+          "protocols": [
+            "KAFKA-TLS", "KAFKA-PLAIN", "AMQPS", "AMQP-PLAIN", "AMQPS/Azure-ServiceBus",
+            "HTTPS/AWS-SQS", "REDIS-TLS", "REDIS-PLAIN"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Applications",
+      "options": [
+        { "value": "OPENAPI", "label": "API specification", "protocols": ["OPENAPI"] },
+        { "value": "REST_FUZZ", "label": "REST fuzzing", "protocols": ["REST_FUZZ"] },
+        { "value": "CONTAINER", "label": "Containers", "protocols": ["CONTAINER"] },
+        { "value": "SOURCE", "label": "Source code", "protocols": ["SOURCE"] },
+        { "value": "CODE_SIGNING", "label": "Code signing", "protocols": ["CODE_SIGNING"] }
+      ]
+    },
+    {
+      "heading": "Cloud and data",
+      "options": [
+        { "value": "AWS", "label": "AWS", "protocols": ["AWS"] },
+        { "value": "AZURE", "label": "Azure", "protocols": ["AZURE"] },
+        { "value": "GCP", "label": "Google Cloud", "protocols": ["GCP"] },
+        { "value": "KUBERNETES", "label": "Kubernetes", "protocols": ["KUBERNETES"] },
+        { "value": "VAULT", "label": "Vault", "protocols": ["VAULT"] },
+        { "value": "DATABASE", "label": "Databases", "protocols": ["POSTGRESQL", "MYSQL", "RDS", "CLOUD_SQL"] },
+        { "value": "STORAGE", "label": "Object storage", "protocols": ["S3", "AZURE_BLOB"] }
+      ]
+    },
+    {
+      "heading": "Scan",
+      "options": [
+        { "value": "NOTICE", "label": "Scan notices", "protocols": ["ADVISORY", "ERROR"] },
+        { "value": "OTHER", "label": "Other", "protocols": [], "catch_all": true }
+      ]
+    }
+  ],
+  "sources": {
+    "tls": "TLS",
+    "ssh": "SSH",
+    "service": "Service detection",
+    "kerberos": "Kerberos",
+    "saml": "SAML/OIDC",
+    "jwt": "JWT/JWKS",
+    "dnssec": "DNSSEC",
+    "smime": "S/MIME",
+    "adcs": "AD CS",
+    "bearer_token": "Bearer tokens",
+    "email": "Email",
+    "broker": "Brokers",
+    "openapi": "API specification",
+    "rest_fuzz": "REST fuzzing",
+    "container": "Containers",
+    "source": "Source code",
+    "codesign": "Code signing",
+    "aws": "AWS",
+    "azure": "Azure",
+    "gcp": "Google Cloud",
+    "kubernetes": "Kubernetes",
+    "vault": "Vault",
+    "database": "Databases",
+    "storage": "Object storage",
+    "scan": "Scan run"
+  }
+}

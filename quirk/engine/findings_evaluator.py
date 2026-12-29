@@ -2521,8 +2521,8 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     return pairs
 
 
-# Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
-# src/dashboard/src/pages/findings.tsx (tests/test_broker_duplicate_256.py).
+# Phase 256 D-22: the eight broker protocol labels. Must equal the BROKER option of
+# src/dashboard/src/lib/finding-protocols.json (tests/test_broker_duplicate_256.py; 279 D-05).
 BROKER_TLS_PROTOCOLS = frozenset({
     "KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS",
 })

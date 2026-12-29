@@ -346,13 +346,31 @@ def test_evidence_counts_weak_cipher_broker_once_per_host_port():
 
 
 def test_broker_protocols_python_equals_typescript():
+    """Phase 279 D-05: the page no longer holds its own list; the BROKER option of the one definition
+    file (read by the page and by pytest) must equal the evaluator's set. The name is kept (cited in
+    UAT-SERIES)."""
+    import json
+
     from quirk.engine.findings_evaluator import BROKER_PROTOCOLS
 
-    src = (ROOT / "src/dashboard/src/pages/findings.tsx").read_text(encoding="utf-8")
-    block = re.search(r"export const BROKER_PROTOCOLS = \[(.*?)\] as const", src, re.S)
-    assert block, "BROKER_PROTOCOLS not found in findings.tsx"
-    ts = set(re.findall(r'"([^"]+)"', block.group(1)))
+    spec = json.loads((ROOT / "src/dashboard/src/lib/finding-protocols.json").read_text(encoding="utf-8"))
+    options = {o["value"]: o for g in spec["groups"] for o in g["options"]}
+    assert "BROKER" in options, "BROKER option not found in finding-protocols.json"
+    ts = set(options["BROKER"]["protocols"])
     assert ts and ts == set(BROKER_PROTOCOLS)
+
+
+def test_email_protocols_python_equals_filter_option():
+    """Phase 279 D-05: the same check for the Email option and ``EMAIL_PROTOCOLS``."""
+    import json
+
+    from quirk.engine.findings_evaluator import EMAIL_PROTOCOLS
+
+    spec = json.loads((ROOT / "src/dashboard/src/lib/finding-protocols.json").read_text(encoding="utf-8"))
+    options = {o["value"]: o for g in spec["groups"] for o in g["options"]}
+    assert "EMAIL" in options, "EMAIL option not found in finding-protocols.json"
+    got = set(options["EMAIL"]["protocols"])
+    assert got and got == set(EMAIL_PROTOCOLS)
 
 
 # -------------------------------------------------------------- API boundary
