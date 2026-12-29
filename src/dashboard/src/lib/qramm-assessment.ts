@@ -91,6 +91,25 @@ export function dimensionStateFromAnswered(
     : "self-assessed"
 }
 
+// Phase 279 plan 07 (D-12): a dimension's display state from ALL of its compliance rows. Rows of
+// one dimension may differ since the state is per practice area (an unanswered area reads Not
+// assessed beside answered ones), so the first row says nothing about the dimension. Any stale
+// row gives stale; else the first assessed state (scanner-measured or self-assessed); else
+// not-assessed, which is also the answer when the dimension has no rows at all.
+export function dimensionStateFromRows(
+  rows: ReadonlyArray<{ dimension: string; coverage_status?: QRAMMRowCoverageStatus | null }>,
+  dimension: string,
+): AssessmentState {
+  let assessed: AssessmentState | null = null
+  for (const row of rows) {
+    if (row.dimension !== dimension) continue
+    const state = stateFromCoverageStatus(row.coverage_status)
+    if (state === "stale") return "stale"
+    if (assessed === null && state !== "not-assessed") assessed = state
+  }
+  return assessed ?? "not-assessed"
+}
+
 export const ASSESSMENT_LABEL: Record<AssessmentState, string> = {
   "scanner-measured": "Scanner-measured",
   "self-assessed": "Self-assessed",

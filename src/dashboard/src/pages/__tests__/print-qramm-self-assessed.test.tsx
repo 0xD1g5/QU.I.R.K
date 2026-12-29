@@ -285,3 +285,28 @@ describe("PrintPage QRAMM radar — not-assessed labels", () => {
   })
 })
 
+
+// Phase 279 plan 07 D-12: /print reads a dimension's state from all its rows, never the first.
+describe("PrintPage QRAMM — a dimension whose first area is unanswered", () => {
+  // SGRM 2.1 unanswered (pending, no score), 2.2 and 2.3 self-assessed: the dimension is Self-assessed.
+  const rows = ROWS.map((r) =>
+    r.practice_area === "2.1" ? { ...r, coverage_status: "pending" as const, relevance_score: null } : r,
+  )
+
+  it("reads Self-assessed in the scorecard and keeps the score", async () => {
+    const section = await renderQramm(rows)
+    const sgrm = scorecardRow(section, "SGRM")
+    expectChip(sgrm.cells[1], "self-assessed")
+    expect(sgrm.cells[2].textContent).toBe("2.0")
+    expect(sgrm.cells[3].textContent).toBe("2.00")
+  })
+
+  it("has no (not assessed) line on the radar label of that dimension", async () => {
+    const section = await renderQramm(rows)
+    const svg = section.querySelector("svg.qramm-radar")!
+    const label = (dim: string) =>
+      Array.from(svg.querySelectorAll("text")).find((t) => t.querySelector("tspan")?.textContent === dim)
+    expect(label("SGRM")!.querySelectorAll("tspan")[1]).toBeUndefined()
+    expect(label("ITR")!.querySelectorAll("tspan")[1].textContent).toBe("(not assessed)")
+  })
+})

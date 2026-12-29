@@ -14,6 +14,7 @@ import {
   ASSESSMENT_PRINT_CLASS,
   QRAMM_COVERAGE_SENTENCE,
   dimensionsAssessedLabel,
+  dimensionStateFromRows,
   overallDisplayState,
   overallMaturityLabel,
   suppressedOverallLabel,
@@ -444,12 +445,12 @@ function PrintQRAMM({
   const itrPt  = [cx - (itrScore  / 4) * r, cy] as const
   const polygon = [cviPt, sgrmPt, dpePt, itrPt].map(([x, y]) => `${x},${y}`).join(" ")
 
-  // Phase 231 D-21b: a dimension's state comes from its rows' coverage_status (all rows of a
-  // dimension share it); a dimension with no rows at all is Not assessed.
+  // Phase 231 D-21b, Phase 279 D-12: a dimension's state comes from ALL its rows' coverage_status
+  // (rows of one dimension can differ, an unanswered practice area reads pending beside answered
+  // ones); a dimension with no rows at all is Not assessed.
   const dimensionState: Record<string, AssessmentState> = {}
   for (const d of QRAMM_DIMS) {
-    const first = complianceRows.find((row) => row.dimension === d)
-    dimensionState[d] = first ? stateFromCoverageStatus(first.coverage_status) : "not-assessed"
+    dimensionState[d] = dimensionStateFromRows(complianceRows, d)
   }
 
   const naCvi = dimensionState["CVI"] === "not-assessed"

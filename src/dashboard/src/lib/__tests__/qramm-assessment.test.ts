@@ -14,6 +14,7 @@ import {
   SCANNER_MEASURED_DIMENSIONS,
   STALE_OVERALL_LABEL,
   dimensionStateFromAnswered,
+  dimensionStateFromRows,
   dimensionsAssessedLabel,
   isDimensionAssessed,
   notAssessedCountLabel,
@@ -259,5 +260,39 @@ describe("dimensionStateFromAnswered — answer values (Phase 257 D-26)", () => 
     expect(dimensionStateFromAnswered("SGRM", 1, 1, true, { "31": 2 }, { "31": 2 })).toBe("self-assessed")
     expect(dimensionStateFromAnswered("CVI", 1, 1, true, { "1": 3 }, { "1": 3 })).toBe("scanner-measured")
     expect(dimensionStateFromAnswered("ITR", 0, 0, true, { "91": 4 }, {})).toBe("not-assessed")
+  })
+})
+
+// Phase 279 plan 07 D-12: a dimension's state from ALL its rows, never the first. Rows of one
+// dimension may now differ (an unanswered area reads pending beside answered ones).
+describe("dimensionStateFromRows", () => {
+  const row = (dimension: string, coverage_status: string) => ({
+    dimension,
+    coverage_status: coverage_status as "covered",
+  })
+
+  it("reads not-assessed when the dimension has no rows", () => {
+    expect(dimensionStateFromRows([row("CVI", "covered")], "SGRM")).toBe("not-assessed")
+    expect(dimensionStateFromRows([], "SGRM")).toBe("not-assessed")
+  })
+
+  it("skips a pending first area and takes the first assessed state", () => {
+    const rows = [row("SGRM", "pending"), row("SGRM", "self-assessed"), row("SGRM", "self-assessed")]
+    expect(dimensionStateFromRows(rows, "SGRM")).toBe("self-assessed")
+    expect(dimensionStateFromRows([row("CVI", "pending"), row("CVI", "covered")], "CVI")).toBe("scanner-measured")
+  })
+
+  it("lets any stale row win over assessed and pending rows", () => {
+    const rows = [row("ITR", "pending"), row("ITR", "self-assessed"), row("ITR", "stale")]
+    expect(dimensionStateFromRows(rows, "ITR")).toBe("stale")
+  })
+
+  it("reads not-assessed when every row is pending or n/a", () => {
+    expect(dimensionStateFromRows([row("ITR", "pending"), row("ITR", "n/a")], "ITR")).toBe("not-assessed")
+  })
+
+  it("ignores rows of other dimensions", () => {
+    const rows = [row("CVI", "stale"), row("SGRM", "self-assessed")]
+    expect(dimensionStateFromRows(rows, "SGRM")).toBe("self-assessed")
   })
 })
