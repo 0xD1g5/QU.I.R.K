@@ -328,3 +328,71 @@ def test_row_coverage_status_pending_is_decided_before_stale() -> None:
     ) == "pending"
     # ... and an area with an answer in the same dimension is stale.
     assert row_coverage_status("ITR", 10, 0, area_answered=10) == "stale"
+
+
+# ---------- Phase 279 plan 08 (D-22, D-25): why a dimension score is 0 ----------
+
+
+def _score_with_answers(answers: list) -> dict:
+    """Seed ``answers`` into a fresh session and return the real score response."""
+    import uuid
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.dashboard.api.app import create_app
+    from quirk.dashboard.api.deps import get_db
+    from quirk.models import Base
+
+    engine = create_engine(
+        f"sqlite:///file:test_qramm_{uuid.uuid4().hex}?mode=memory&cache=shared&uri=true",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override_get_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _override_get_db
+    client = TestClient(app, headers={"X-Quirk-Request": "1"})
+    sid = client.post("/api/qramm/sessions", json={}).json()["session_id"]
+    resp = client.post(f"/api/qramm/sessions/{sid}/answers", json={"answers": answers})
+    assert resp.status_code == 200, resp.text
+    resp = client.post(f"/api/qramm/sessions/{sid}/score")
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _qns_of_area(area: str) -> list:
+    return sorted(q["question_number"] for q in QRAMM_QUESTIONS if q["practice_area"] == area)
+
+
+def test_one_unanswered_area_sets_its_dimension_score_to_exactly_zero() -> None:
+    """D-22: the sentence "set their dimension's score to 0" is true only if
+    ONE unanswered area gives exactly 0.0 whatever the other areas hold, so
+    check it with the real score route, for every area, with the best answers
+    elsewhere. An answered area scores at least 1 (answers are 1-4), so an
+    assessed dimension scores 0.0 only through an unanswered area."""
+    from quirk.qramm.assessment_state import practice_areas
+
+    dim_of_area = {q["practice_area"]: q["dimension"] for q in QRAMM_QUESTIONS}
+    for missing in practice_areas():
+        dim = dim_of_area[missing]
+        answers = [
+            {"question_number": qn, "answer_value": 4}
+            for area in practice_areas()
+            if area != missing and dim_of_area[area] == dim
+            for qn in _qns_of_area(area)
+        ]
+        body = _score_with_answers(answers)
+        assert body["dimensions"][dim]["score"] == 0.0, (missing, body["dimensions"][dim])
+    # Control: with no area missing the same dimension is not 0.
+    full = [{"question_number": qn, "answer_value": 1} for qn in _qns("CVI")]
+    assert _score_with_answers(full)["dimensions"]["CVI"]["score"] == 1.0

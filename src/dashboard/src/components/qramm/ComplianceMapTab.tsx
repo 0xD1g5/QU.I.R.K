@@ -14,6 +14,8 @@ import {
   ASSESSMENT_BADGE_VARIANT,
   ASSESSMENT_LABEL,
   QRAMM_COVERAGE_SENTENCE,
+  unansweredAreasFromRows,
+  unansweredAreasSentence,
   stateFromCoverageStatus,
 } from "@/lib/qramm-assessment"
 import type { AssessmentState } from "@/lib/qramm-assessment"
@@ -188,6 +190,8 @@ export function ComplianceMapTab() {
   }, [ctx.sessionId, reloadKey])
 
   const grouped = groupRows(rows)
+  // Phase 279 D-22/D-25/U-06: why a dimension score reads 0, only while the rows carry scores.
+  const unansweredSentence = unansweredAreasSentence(unansweredAreasFromRows(rows))
   const isUnscored = rows.length === 0 || rows.every(
     (r) => r.relevance_score === null
   )
@@ -311,6 +315,14 @@ export function ComplianceMapTab() {
                 <p className="text-xs text-muted-foreground mt-4">
                   {QRAMM_COVERAGE_SENTENCE}
                 </p>
+                {unansweredSentence != null && (
+                  <p
+                    className="text-xs text-muted-foreground mt-2"
+                    data-testid="qramm-unanswered-areas"
+                  >
+                    {unansweredSentence}
+                  </p>
+                )}
               </>
             )}
           </CardContent>

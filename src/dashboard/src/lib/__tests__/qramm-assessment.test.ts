@@ -22,6 +22,9 @@ import {
   overallMaturityLabel,
   stateFromCoverageStatus,
   suppressedOverallLabel,
+  unansweredAreasFromRows,
+  unansweredAreasInAssessedDimensions,
+  unansweredAreasSentence,
 } from "@/lib/qramm-assessment"
 
 describe("isDimensionAssessed", () => {
@@ -294,5 +297,75 @@ describe("dimensionStateFromRows", () => {
   it("ignores rows of other dimensions", () => {
     const rows = [row("CVI", "stale"), row("SGRM", "self-assessed")]
     expect(dimensionStateFromRows(rows, "SGRM")).toBe("self-assessed")
+  })
+})
+
+describe("unansweredAreasSentence (Phase 279 D-22, D-25)", () => {
+  it("returns null for no area", () => {
+    expect(unansweredAreasSentence([])).toBeNull()
+  })
+
+  it("names one area with the same wording", () => {
+    expect(unansweredAreasSentence(["2.2"])).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 2.2.",
+    )
+  })
+
+  it("lists areas in numeric order, once each, joined by a comma and a space", () => {
+    expect(unansweredAreasSentence(["2.3", "1.2", "2.2", "1.2"])).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 2.2, 2.3.",
+    )
+    expect(unansweredAreasSentence(["1.10", "1.2"])).toContain(": 1.2, 1.10.")
+  })
+})
+
+describe("unansweredAreasInAssessedDimensions", () => {
+  const areas = [
+    { dimension: "CVI", area: "1.1", answered: true },
+    { dimension: "CVI", area: "1.2", answered: false },
+    { dimension: "SGRM", area: "2.1", answered: false },
+    { dimension: "DPE", area: "3.1", answered: false },
+    { dimension: "ITR", area: "4.1", answered: false },
+  ]
+
+  it("lists unanswered areas of assessed dimensions only", () => {
+    const states = {
+      CVI: "scanner-measured",
+      SGRM: "stale",
+      DPE: "not-assessed",
+      ITR: "self-assessed",
+    } as const
+    expect(unansweredAreasInAssessedDimensions(areas, states)).toEqual(["1.2", "4.1"])
+  })
+
+  it("is empty when no dimension is assessed", () => {
+    const none = { CVI: "not-assessed", SGRM: "not-assessed", DPE: "not-assessed", ITR: "not-assessed" } as const
+    expect(unansweredAreasInAssessedDimensions(areas, none)).toEqual([])
+  })
+})
+
+describe("unansweredAreasFromRows", () => {
+  const mk = (dimension: string, area: string, status: string, score: number | null = 0.5) =>
+    ({
+      practice_number: `${area}-NIST_PQC`, practice_area: area, dimension, framework: "NIST_PQC",
+      static_weight: 1, relevance_score: score, scanner_informed: false, coverage_status: status,
+    }) as Parameters<typeof unansweredAreasFromRows>[0][number]
+
+  it("reads pending rows of an assessed, not stale dimension, once per area", () => {
+    const rows = [
+      mk("CVI", "1.1", "covered"), mk("CVI", "1.2", "pending", null), { ...mk("CVI", "1.2", "pending", null), framework: "NSM10" },
+      mk("ITR", "4.1", "pending", null), mk("ITR", "4.2", "pending", null),
+    ]
+    expect(unansweredAreasFromRows(rows)).toEqual(["1.2"])
+  })
+
+  it("leaves out the pending areas of a stale dimension", () => {
+    const rows = [mk("ITR", "4.1", "stale", null), mk("ITR", "4.2", "pending", null), mk("CVI", "1.1", "covered")]
+    expect(unansweredAreasFromRows(rows)).toEqual([])
+  })
+
+  it("is empty when no row carries a score (unscored session)", () => {
+    const rows = [mk("CVI", "1.1", "covered", null), mk("CVI", "1.2", "pending", null)]
+    expect(unansweredAreasFromRows(rows)).toEqual([])
   })
 })

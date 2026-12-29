@@ -780,3 +780,180 @@ describe("QRAMM assessed-state parity — Phase 279 D-10 (state per practice are
     }
   })
 })
+
+// ---------------------------------------------------------------------------
+// Phase 279 plan 08 (D-22, D-25, U-06): why a dimension score is 0. One sentence on the Scorecard,
+// /print and the Compliance Map, naming the unanswered areas of the dimensions whose score it
+// explains (assessed, not stale, an area with no answer), and shown nowhere else.
+// ---------------------------------------------------------------------------
+const ZERO_PREFIX = "Unanswered practice areas count as 0 and set their dimension's score to 0: "
+const zeroSentence = (areas: string) => `${ZERO_PREFIX}${areas}.`
+
+const ALL_ANSWERED: Record<string, QRAMMRowCoverageStatus> = {
+  "1.1": "covered", "1.2": "covered", "1.3": "covered",
+  "2.1": "self-assessed", "2.2": "self-assessed", "2.3": "self-assessed",
+  "3.1": "self-assessed", "3.2": "self-assessed", "3.3": "self-assessed",
+  "4.1": "self-assessed", "4.2": "self-assessed", "4.3": "self-assessed",
+}
+const withStatus = (over: Record<string, QRAMMRowCoverageStatus>) => ({ ...ALL_ANSWERED, ...over })
+const ALL_PENDING = Object.fromEntries(AREAS.map((a) => [a, "pending"])) as Record<string, QRAMMRowCoverageStatus>
+
+/** Live answers that make every area not pending answered (one value 3 per question). */
+function answersForAreas(status: Record<string, string>): Map<number, AnswerState> {
+  const qa = contract.question_practice_areas as Record<string, string>
+  const list = Object.entries(qa)
+    .filter(([, area]) => status[area] !== "pending")
+    .map(([qn]) => ({ question_number: Number(qn), answer_value: 3 }))
+  return contractAnswers(list)
+}
+
+function scorecardSentences(): string[] {
+  return screen.queryAllByTestId("qramm-unanswered-areas").map((e) => e.textContent ?? "")
+}
+
+/** What each surface says for one session: the sentence text, or null when it is not shown. */
+async function zeroSentenceOnSurfaces(opts: {
+  status: Record<string, QRAMMRowCoverageStatus>
+  score?: ScoreResult | null
+  scoredAnswers?: Map<number, AnswerState>
+  liveAnswers?: Map<number, AnswerState>
+  rows?: QRAMMComplianceMapRow[]
+  questionsError?: boolean
+  scoreStale?: boolean
+}): Promise<{ scorecard: string | null; map: string | null; print: string | null }> {
+  const rows = opts.rows ?? rowsWithAreaStatus(opts.status)
+  const live = opts.liveAnswers ?? answersForAreas(opts.status)
+  const scored = opts.scoredAnswers ?? live
+  const base = opts.score === undefined ? SCORE : opts.score
+  const catalog = contractCatalog()
+  const score =
+    base == null
+      ? null
+      : {
+          ...base,
+          answered_by_dimension: Object.fromEntries(
+            DIMS.map((d) => [d, [...scored].filter(([qn]) => catalog.get(qn) === d).length]),
+          ),
+        }
+  const one = (list: string[]) => {
+    expect(list.length).toBeLessThanOrEqual(1)
+    return list[0] ?? null
+  }
+  render(
+    <QRAMMContext.Provider value={buildCtx(score, live)}>
+      <ScorecardTab
+        qnToDim={catalog}
+        qnToArea={new Map(Object.entries(contract.question_practice_areas).map(([q, a]) => [Number(q), a as string]))}
+        questionsError={opts.questionsError}
+      />
+    </QRAMMContext.Provider>,
+  )
+  const scorecard = one(scorecardSentences())
+  cleanup()
+
+  mapRows = rows
+  render(
+    <QRAMMContext.Provider value={buildCtx(null)}>
+      <ComplianceMapTab />
+    </QRAMMContext.Provider>,
+  )
+  await screen.findByText("Executive Leadership")
+  const map = one(scorecardSentences())
+  cleanup()
+
+  let print: string | null = null
+  if (score != null) {
+    const section = await renderPrintSection(score, rows, opts.scoreStale ?? false, "current")
+    print = one(Array.from(section.querySelectorAll('[data-testid="qramm-unanswered-areas"]')).map((e) => e.textContent ?? ""))
+    cleanup()
+  }
+  return { scorecard, map, print }
+}
+
+describe("QRAMM why a score is 0 — Phase 279 D-22/D-25 (one sentence, three surfaces)", () => {
+  it("the contract scenario names 1.2, 1.3, 3.2, 3.3 on all three surfaces", async () => {
+    const got = await zeroSentenceOnSurfaces({ status: contract.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>, rows: ROWS })
+    const want = zeroSentence("1.2, 1.3, 3.2, 3.3")
+    expect(got).toEqual({ scorecard: want, map: want, print: want })
+  })
+
+  it("lists areas of several dimensions in numeric order (first_area_unanswered_case)", async () => {
+    const status = contract.first_area_unanswered_case.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    const want = zeroSentence("1.1, 1.3, 2.1")
+    expect(await zeroSentenceOnSurfaces({ status })).toEqual({ scorecard: want, map: want, print: want })
+  })
+
+  it("one unanswered area gives the same sentence for one area", async () => {
+    const want = zeroSentence("2.2")
+    expect(await zeroSentenceOnSurfaces({ status: withStatus({ "2.2": "pending" }) })).toEqual({
+      scorecard: want, map: want, print: want,
+    })
+  })
+
+  it("several areas of one dimension are joined by a comma and a space", async () => {
+    const want = zeroSentence("2.2, 2.3")
+    expect(await zeroSentenceOnSurfaces({ status: withStatus({ "2.2": "pending", "2.3": "pending" }) })).toEqual({
+      scorecard: want, map: want, print: want,
+    })
+  })
+
+  it("names only the areas of dimensions whose score it explains: a stale dimension's pending areas are left out (stale_area_case)", async () => {
+    const sa = contract.stale_area_case
+    const status = sa.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    const live = contractAnswers([...sa.answers_before_score, ...sa.answers_after_score])
+    const scored = contractAnswers(sa.answers_before_score)
+    const want = zeroSentence("1.2, 1.3, 3.2, 3.3")
+    expect(await zeroSentenceOnSurfaces({ status, liveAnswers: live, scoredAnswers: scored, scoreStale: true })).toEqual({
+      scorecard: want, map: want, print: want,
+    })
+  })
+
+  it("is hidden when every area is answered", async () => {
+    expect(await zeroSentenceOnSurfaces({ status: ALL_ANSWERED })).toEqual({ scorecard: null, map: null, print: null })
+  })
+
+  it("is hidden when only a wholly unanswered dimension has unanswered areas", async () => {
+    const status = withStatus({ "4.1": "pending", "4.2": "pending", "4.3": "pending" })
+    expect(await zeroSentenceOnSurfaces({ status })).toEqual({ scorecard: null, map: null, print: null })
+  })
+
+  it("does not blame an unanswered area when the zero comes from the answers", async () => {
+    // Every area answered, every dimension scored 0 (a score the answers alone produced): no area to name.
+    const zeroScore: ScoreResult = {
+      ...SCORE,
+      dimensions: Object.fromEntries(DIMS.map((d) => [d, { score: 0, weighted: 0 }])),
+    }
+    expect(await zeroSentenceOnSurfaces({ status: ALL_ANSWERED, score: zeroScore })).toEqual({
+      scorecard: null, map: null, print: null,
+    })
+    // ... and with one dimension unanswered in one area, only that area is named, never the others.
+    const want = zeroSentence("3.3")
+    expect(await zeroSentenceOnSurfaces({ status: withStatus({ "3.3": "pending" }), score: zeroScore })).toEqual({
+      scorecard: want, map: want, print: want,
+    })
+  })
+
+  it("is hidden for an unscored session", async () => {
+    const status = contract.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    const unscoredRows = rowsWithAreaStatus(status).map((r) => ({ ...r, relevance_score: null }))
+    expect(await zeroSentenceOnSurfaces({ status, score: null, rows: unscoredRows })).toEqual({
+      scorecard: null, map: null, print: null,
+    })
+  })
+
+  it("is hidden when nothing is answered", async () => {
+    const rows = rowsWithAreaStatus(ALL_PENDING)
+    expect(await zeroSentenceOnSurfaces({ status: ALL_PENDING, score: null, rows })).toEqual({
+      scorecard: null, map: null, print: null,
+    })
+    // Even with a score object in hand, no dimension is assessed.
+    expect(await zeroSentenceOnSurfaces({ status: ALL_PENDING })).toEqual({ scorecard: null, map: null, print: null })
+  })
+
+  it("is hidden on the Scorecard when the catalog failed to load", async () => {
+    const status = contract.expected_area_coverage_status as Record<string, QRAMMRowCoverageStatus>
+    const got = await zeroSentenceOnSurfaces({ status, rows: ROWS, questionsError: true })
+    expect(got.scorecard).toBeNull()
+    expect(got.map).toBe(zeroSentence("1.2, 1.3, 3.2, 3.3"))
+  })
+})

@@ -15,6 +15,8 @@ import {
   QRAMM_COVERAGE_SENTENCE,
   dimensionsAssessedLabel,
   dimensionStateFromRows,
+  unansweredAreasFromRows,
+  unansweredAreasSentence,
   overallDisplayState,
   overallMaturityLabel,
   suppressedOverallLabel,
@@ -453,6 +455,9 @@ function PrintQRAMM({
     dimensionState[d] = dimensionStateFromRows(complianceRows, d)
   }
 
+  // Phase 279 D-22/D-25: why a dimension score reads 0, from the same rows.
+  const unansweredSentence = unansweredAreasSentence(unansweredAreasFromRows(complianceRows))
+
   const naCvi = dimensionState["CVI"] === "not-assessed"
   const naSgrm = dimensionState["SGRM"] === "not-assessed"
   const naDpe = dimensionState["DPE"] === "not-assessed"
@@ -571,6 +576,9 @@ function PrintQRAMM({
           </tr>
         </tbody>
       </table>
+      {unansweredSentence != null && (
+        <p className="meta" data-testid="qramm-unanswered-areas">{unansweredSentence}</p>
+      )}
       {scoreStale && (
         <p className="meta" data-testid="qramm-print-score-stale">
           {ASSESSMENT_LABEL.stale}: answers changed after this score was saved.

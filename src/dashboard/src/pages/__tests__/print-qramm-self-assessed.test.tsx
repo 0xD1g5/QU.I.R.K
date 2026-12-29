@@ -321,3 +321,25 @@ describe("PrintPage QRAMM — a dimension whose first area is unanswered", () =>
     expect(label("ITR")!.querySelectorAll("tspan")[1].textContent).toBe("(not assessed)")
   })
 })
+
+// Phase 279 D-22/D-25: the "why a score is 0" sentence on /print.
+describe("PrintQRAMM — Phase 279 unanswered-areas sentence", () => {
+  it("sits under the Dimension Scorecard table as a .meta line", async () => {
+    const section = await renderQramm()
+    const el = section.querySelector('[data-testid="qramm-unanswered-areas"]')
+    expect(el).not.toBeNull()
+    expect(el!.textContent).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3.",
+    )
+    expect(el!.classList.contains("meta")).toBe(true)
+    expect(el!.previousElementSibling).toBe(tableAfter(section, "Dimension Scorecard"))
+  })
+
+  it("is hidden when no row is pending in an assessed dimension", async () => {
+    const rows = ROWS.map((r) =>
+      r.coverage_status === "pending" && r.dimension !== "ITR" ? { ...r, coverage_status: "self-assessed" as const } : r,
+    )
+    const section = await renderQramm(rows)
+    expect(section.querySelector('[data-testid="qramm-unanswered-areas"]')).toBeNull()
+  })
+})

@@ -197,3 +197,22 @@ describe("ComplianceMapTab — Phase 231 QRAMM-19 assessment states", () => {
     expect(headers).toHaveLength(11)
   })
 })
+
+// Phase 279 D-22/D-25/U-06: the "why a score is 0" sentence under the coverage sentence.
+describe("ComplianceMapTab — Phase 279 unanswered-areas sentence", () => {
+  it("sits right under the coverage sentence with the UI-SPEC classes", async () => {
+    await renderTab()
+    const el = screen.getByTestId("qramm-unanswered-areas")
+    expect(el.textContent).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3.",
+    )
+    expect(el.className).toBe("text-xs text-muted-foreground mt-2")
+    expect(el.previousElementSibling?.textContent).toBe(QRAMM_COVERAGE_SENTENCE)
+  })
+
+  it("is hidden while the rows carry no score", async () => {
+    serveRows(CONTRACT_ROWS.map((r) => ({ ...r, relevance_score: null })))
+    await renderTab()
+    expect(screen.queryByTestId("qramm-unanswered-areas")).toBeNull()
+  })
+})

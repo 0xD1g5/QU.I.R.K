@@ -33,6 +33,8 @@ import {
   overallDisplayState,
   overallMaturityLabel,
   suppressedOverallLabel,
+  unansweredAreasInAssessedDimensions,
+  unansweredAreasSentence,
   type AssessmentState,
 } from "@/lib/qramm-assessment"
 import type { QRAMMScoreResponse } from "@/types/api"
@@ -40,11 +42,13 @@ import type { QRAMMScoreResponse } from "@/types/api"
 interface ScorecardTabProps {
   /** Lookup map from question number to dimension string, derived from the catalog. */
   qnToDim: Map<number, string>
+  /** Phase 279 D-22: question number to practice area ("1.2"), from the same catalog. Without it the unanswered-areas sentence is not shown. */
+  qnToArea?: Map<number, string>
   /** D-15: the question catalog failed to load, so per-dimension progress cannot be derived. */
   questionsError?: boolean
 }
 
-export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabProps) {
+export function ScorecardTab({ qnToDim, qnToArea, questionsError = false }: ScorecardTabProps) {
   const ctx = useContext(QRAMMContext)
   const [calculating, setCalculating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -128,6 +132,22 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
     scoredAnswerMaps,
     liveAnswersByDim,
   ])
+  // Phase 279 D-22/D-25: why a dimension score reads 0. Areas from the catalog and the live answers;
+  // only for a saved score, and only the unanswered areas of dimensions that are assessed and not
+  // stale. Never under a catalog error (no catalog, no areas).
+  const unansweredSentence = useMemo(() => {
+    if (ctx.scoreResult == null || questionsError || qnToArea == null) return null
+    const answeredAreas = new Set<string>()
+    const areas = new Map<string, { dimension: string; area: string; answered: boolean }>()
+    for (const [qn, dim] of qnToDim) {
+      const area = qnToArea.get(qn)
+      if (area === undefined) continue
+      if (ctx.answers.get(qn)?.answer_value != null) answeredAreas.add(area)
+      areas.set(area, { dimension: dim, area, answered: false })
+    }
+    const list = [...areas.values()].map((a) => ({ ...a, answered: answeredAreas.has(a.area) }))
+    return unansweredAreasSentence(unansweredAreasInAssessedDimensions(list, stateByDim))
+  }, [ctx.scoreResult, ctx.answers, qnToDim, qnToArea, questionsError, stateByDim])
   const staleByDim = useMemo(
     () =>
       Object.fromEntries(
@@ -484,6 +504,14 @@ export function ScorecardTab({ qnToDim, questionsError = false }: ScorecardTabPr
               })}
             </TableBody>
           </Table>
+          )}
+          {unansweredSentence != null && (
+            <p
+              className="text-xs text-muted-foreground mt-2"
+              data-testid="qramm-unanswered-areas"
+            >
+              {unansweredSentence}
+            </p>
           )}
         </CardContent>
       </Card>
