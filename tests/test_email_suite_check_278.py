@@ -82,7 +82,17 @@ def test_weak_first_step_gives_weak_and_the_peer_sees_no_tls10_or_tls11_hello(mo
 
 
 @pytest.mark.parametrize("mode", sorted(MODES))
-def test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos(mode):
+def test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos(mode, monkeypatch):
+    """The number of connections is not a constant: sslyze 6 probes one suite per connection (about 413 for both
+    steps), sslyze 7 offers batches (about 33). What matters is that step two happened and cost connections, so
+    the same server is also scanned with step two switched off, and the real run must be the larger one (D-63)."""
+    with monkeypatch.context() as m:
+        m.setattr(es, "_enumerate_legacy_versions", lambda *a, **k: ({}, None))
+        with EmailPeer(mode) as reference_peer:
+            reference = scan(reference_peer, mode)
+            step_one_only = reference_peer.accepted
+            assert reference_peer.hellos("1.0") == 0 and reference_peer.hellos("1.1") == 0
+    assert reference.tls_suite_check is None  # without step two there is no verdict
     with EmailPeer(mode) as peer:
         ep = scan(peer, mode)
         seen = peer.summary()
@@ -90,7 +100,7 @@ def test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos(mode):
     assert ep.tls_weak_suites is None
     assert ep.tls_version == "TLSv1.3"
     assert peer.hellos("1.0") > 0 and peer.hellos("1.1") > 0, seen
-    assert 300 < seen["accepted"] < 600, seen  # about 413: both steps
+    assert seen["accepted"] > step_one_only, (seen, step_one_only)  # step two cost connections
 
 
 def test_weak_suite_offered_only_on_tls10_and_tls11_is_found_in_step_two_with_no_version():
@@ -319,7 +329,10 @@ def test_stalled_one_tls_command_gives_the_row_of_head_and_verdict_null(short_de
     and suite are those of TLS 1.2, as before; the verdict is NULL (never clean) and no second step runs."""
 
     def stall(phase, hello, index):
-        return phase == "hello" and hello is not None and hello["max"] == "1.3-only" and hello["ciphers"] <= 2
+        # Every TLS 1.3-only hello after the two of sslyze's connectivity test. sslyze 6 probes TLS 1.3 one
+        # suite per hello and sslyze 7 in batches, so the size of the hello says nothing about which version
+        # is being enumerated (D-63); its place in the sequence does.
+        return phase == "hello" and hello is not None and hello["max"] == "1.3-only" and index > 2
 
     with EmailPeer("smtp", stall=stall) as peer:
         ep = scan(peer, "smtp", timeout=1)

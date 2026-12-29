@@ -241,12 +241,27 @@ def test_starttls_not_offered_is_unchanged():
     assert ep.sslyze_fallback != FALLBACK_NOT_CONCLUSIVE
 
 
-def test_a_normal_server_costs_no_extra_connection_and_records_no_fallback():
+def test_a_normal_server_costs_no_extra_connection_and_records_no_fallback(monkeypatch):
+    """No count is hard-coded (sslyze 6 needs about 413 connections for both steps, sslyze 7 about 33, D-63).
+    The same server is scanned once with the confirmation switched off and the built-in check forbidden: that
+    is a run with nothing extra in it. A normal server must cost exactly as many connections."""
+    def forbidden(*a, **k):
+        raise AssertionError("the built-in check must not run for a normal server")
+
+    with monkeypatch.context() as m:
+        m.setattr(es, "settle_doubts", lambda *a, **k: {})
+        m.setattr(es, "_fallback_before_deadline", forbidden)
+        with EmailPeer("smtp") as reference_peer:
+            reference = scan(reference_peer, "smtp")
+            reference_accepted = reference_peer.accepted
+    assert reference.tls_suite_check == "clean"
     with EmailPeer("smtp") as peer:
         ep = scan(peer, "smtp")
         accepted = peer.accepted
+        step_two_seen = peer.hellos("1.0") > 0 and peer.hellos("1.1") > 0
     assert ep.sslyze_fallback is None and ep.tls_suite_check == "clean"
-    assert 300 < accepted < 600, accepted  # both steps, as before (about 413), and no fallback handshake
+    assert step_two_seen  # both steps ran
+    assert accepted == reference_accepted, (accepted, reference_accepted)
 
 
 # ----------------------------------------------------------------------------- inside the port deadline

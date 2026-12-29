@@ -97,33 +97,63 @@ def judge_suite_commands(
 
 
 # ---------------------------------------------------------------------------
-# Phase 278 D-56: what a rejected suite proves
+# Phase 278 D-56/D-62: what a rejected suite proves
 # ---------------------------------------------------------------------------
-# sslyze 6 records a suite as rejected also when the probe timed out, or the connection was reset,
-# closed or interrupted, and still marks the command COMPLETED. These are the messages it uses
-# (sslyze/connection_helpers/tls_connection.py); everything else, a timeout above all, proves nothing.
+# sslyze records a suite as rejected also when the probe timed out, or the connection was reset, closed or
+# interrupted, and still marks the command COMPLETED. It also words a plain-text answer ("421 too many
+# connections") as ``TLS error: wrong version number`` and a transient ``internal_error`` alert as
+# ``TLS alert: Internal error``: OpenSSL reports both as TLS errors, and neither says the server refuses the
+# suite (A-CR-01). So the class of a message is an ALLOWLIST, not "starts with tls error / tls alert":
+#
+# * CONCLUSIVE: only the answers that mean "no shared suite or version". They settle a refusal at once.
+# * CONFIRM: every other answer a server gives (and a reset or close). A refusal of this kind settles only
+#   when it happens twice in the confirmation, each time followed by an accepted control handshake.
+# * INCONCLUSIVE: record-layer garbage, messages only some servers use, a timeout, a client-side error, an
+#   unknown or empty message. The verdict can only stay NULL. A message a future sslyze adds lands here.
+#
+# The class of every message of sslyze 6.3.1 and 7.1.0 (``_HANDSHAKE_REJECTED_TLS_ERRORS``, and the texts
+# sslyze raises from a socket error) is fixed in tests/test_suite_classes_278.py.
 CONCLUSIVE = "conclusive"
 CONFIRM = "confirm"
 INCONCLUSIVE = "inconclusive"
+_CONCLUSIVE_MESSAGES = frozenset({
+    "tls alert: handshake failure",
+    "tls alert: protocol version",
+    "tls error: insufficient security",
+    "tls error: unsupported protocol",
+    "tls error: peer error no cipher",
+    "server returned wrong certificate type",
+})
 _CONFIRM_MESSAGES = frozenset({
+    "tls error: wrong version number",
+    "tls alert: internal error",
+    "tls error: no cipher match",
+    "tls error: no ciphers list",
+    "tls error: wrong ssl version",
+    "tls alert: decrypt error",
+    "tls alert: decode error",
+    "tls alert: illegal parameter",
+    "tls alert: certificate unknown",
     "server rejected the connection",  # a ConnectionError: reset or closed
     "server interrupted the tls handshake",
     "server closed the connection during the tls handshake",
 })
-_CONCLUSIVE_PREFIXES = ("tls alert", "tls error")
-_CONCLUSIVE_MESSAGES = frozenset({"server returned wrong certificate type"})
 _logger = logging.getLogger(__name__)
 
 
 def classify_rejection(message: object) -> str:
-    """``CONCLUSIVE`` for a TLS alert or protocol error (the server answered no), ``CONFIRM`` for a
-    reset, close or interrupted handshake (conclusive only once confirmed), ``INCONCLUSIVE`` for a
-    timeout, an unknown message or no message."""
-    text = str(message or "").strip().lower()
+    """``CONCLUSIVE`` for an answer that means "no shared suite or version", ``CONFIRM`` for any other
+    answer of a server, a reset, a close or an interrupted handshake (settled only by a twice-repeated
+    confirmation, D-62), ``INCONCLUSIVE`` for everything else: a timeout, a message nobody classified, no
+    message. Never raises."""
+    try:
+        text = str(message or "").strip().lower()
+    except Exception:
+        return INCONCLUSIVE
+    if text in _CONCLUSIVE_MESSAGES:
+        return CONCLUSIVE
     if text in _CONFIRM_MESSAGES:
         return CONFIRM
-    if text.startswith(_CONCLUSIVE_PREFIXES) or text in _CONCLUSIVE_MESSAGES:
-        return CONCLUSIVE
     return INCONCLUSIVE
 
 
@@ -146,6 +176,9 @@ class SuiteReading:
     doubtful: tuple
     inconclusive: bool
     unconfirmed: bool = False
+    # ``(openssl name, marker)`` pairs for the suites above: the OpenSSL build sslyze 7 says supports each
+    # suite (``supported_by_openssl_version``). Empty on sslyze 6, which has no such attribute (D-63).
+    openssl_versions: tuple = ()
 
 
 def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteReading]:
@@ -163,9 +196,12 @@ def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteRea
             return None
         result = attempt.result
         names, accepted = [], []
+        markers: Dict[str, Any] = {}
         for s in result.accepted_cipher_suites:
             names.append(s.cipher_suite.name)
-            accepted.append((s.cipher_suite.name, str(getattr(s.cipher_suite, "openssl_name", "") or "")))
+            openssl = str(getattr(s.cipher_suite, "openssl_name", "") or "")
+            accepted.append((s.cipher_suite.name, openssl))
+            _remember_marker(markers, openssl, s.cipher_suite)
     except Exception:
         return None
     doubtful: List[tuple] = []
@@ -174,7 +210,7 @@ def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteRea
     try:
         rejected = list(result.rejected_cipher_suites)
     except Exception:
-        return SuiteReading(tuple(names), tuple(accepted), (), True)
+        return SuiteReading(tuple(names), tuple(accepted), (), True, False, tuple(markers.items()))
     for r in rejected:
         try:
             kind = classify_rejection(getattr(r, "error_message", None))
@@ -186,13 +222,23 @@ def read_suite_command(attempt: Any, completed: Any = None) -> Optional[SuiteRea
             if kind == CONFIRM and isinstance(name, str) and isinstance(openssl, str) and openssl:
                 if is_weak_tls_suite(name):
                     doubtful.append((name, openssl))
+                    _remember_marker(markers, openssl, suite)
                 else:
                     unconfirmed = True  # cannot hide a weak suite: no doubt for the verdict
                 continue
             inconclusive = True
         except Exception:
             inconclusive = True
-    return SuiteReading(tuple(names), tuple(accepted), tuple(doubtful), inconclusive, unconfirmed)
+    return SuiteReading(
+        tuple(names), tuple(accepted), tuple(doubtful), inconclusive, unconfirmed, tuple(markers.items())
+    )
+
+
+def _remember_marker(markers: Dict[str, Any], openssl: str, suite: Any) -> None:
+    """Keep the OpenSSL build sslyze 7 attaches to a suite (``supported_by_openssl_version``), if there is one."""
+    marker = getattr(suite, "supported_by_openssl_version", None)
+    if openssl and marker is not None and not callable(marker):
+        markers.setdefault(openssl, marker)
 
 
 def _tls_version_name(attr: str) -> Optional[str]:
@@ -200,79 +246,187 @@ def _tls_version_name(attr: str) -> Optional[str]:
     return f"TLS_{m.group(1)}_{m.group(2)}" if m else None
 
 
-def _handshake(info: Any, attr: str, openssl_names: Sequence[str], deadline_at: float) -> Tuple[str, Optional[str]]:
-    """One handshake of the version ``attr`` names, offering ``openssl_names`` (one per OpenSSL build).
+# ---------------------------------------------------------------------------
+# The confirming handshake (D-56, D-62, D-63)
+# ---------------------------------------------------------------------------
+# The statuses of one handshake. ``accepted``: the server negotiated one of the suites offered (the second
+# value is the OpenSSL name it picked, or None). ``refused``: a CONCLUSIVE answer, "no shared suite or
+# version". ``doubt``: a refusal of the CONFIRM kind (a reset, a close, "wrong version number", an internal
+# error alert): it proves something only when it repeats. ``unknown``: a timeout, a connection that could not
+# be opened, an unclassified message, no time left, or anything this module cannot do with the installed
+# sslyze. ``unknown`` never turns into a verdict.
+ACCEPTED, REFUSED, DOUBT, UNKNOWN = "accepted", "refused", "doubt", "unknown"
 
-    Returns ``("accepted", negotiated openssl name or None)``, ``("refused", None)`` (the server answered
-    with an alert, an error or a reset) or ``("unknown", None)`` (a timeout, a connection that could not be
-    opened, anything else, no time left). Uses sslyze's own connection (the private-ish
-    ``get_preconfigured_tls_connection``); any failure to use it is the caller's ``unknown``.
-    """
-    from nassl.ssl_client import ClientCertificateRequested, SslClient  # noqa: PLC0415
-    from sslyze.errors import ServerRejectedTlsHandshake, ServerTlsConfigurationNotSupported  # noqa: PLC0415
-    from sslyze.plugins.openssl_cipher_suites._tls12_workaround import (  # noqa: PLC0415
-        WorkaroundForTls12ForCipherSuites,
-    )
-    from sslyze.server_connectivity import TlsVersionEnum  # noqa: PLC0415
 
-    version_name = _tls_version_name(attr)
-    version = getattr(TlsVersionEnum, version_name or "", None)
-    if version is None:
-        return "unknown", None
-    groups: Dict[bool, List[str]] = {}
-    for name in openssl_names:
-        if version == TlsVersionEnum.TLS_1_3:
-            legacy = False
-        elif version == TlsVersionEnum.TLS_1_2:
-            legacy = bool(WorkaroundForTls12ForCipherSuites.requires_legacy_openssl(name))
-        else:
-            legacy = True
-        groups.setdefault(legacy, []).append(name)
-    outcomes: List[Tuple[str, Optional[str]]] = []
-    for legacy, names in groups.items():
-        if time.monotonic() >= deadline_at:
-            outcomes.append(("unknown", None))
-            continue
-        connection = info.get_preconfigured_tls_connection(
-            override_tls_version=version, should_use_legacy_openssl=legacy
+def _first_import(*candidates: Tuple[str, str]) -> Any:
+    """The first ``getattr(import_module(module), name)`` that exists, else None. Feature detection for a
+    name that moved between sslyze/nassl versions; an import that fails is simply not available."""
+    import importlib  # noqa: PLC0415
+
+    for module, name in candidates:
+        try:
+            found = getattr(importlib.import_module(module), name, None)
+        except Exception:
+            found = None
+        if found is not None:
+            return found
+    return None
+
+
+def _connection_style(info: Any) -> Optional[str]:
+    """How the installed sslyze wants an OpenSSL build chosen, read from the signature of
+    ``get_preconfigured_tls_connection``: ``"openssl_version"`` (sslyze 7: an enum value per suite),
+    ``"legacy_flag"`` (sslyze 6: a boolean), or None for a signature this module does not know."""
+    import inspect  # noqa: PLC0415
+
+    try:
+        params = inspect.signature(info.get_preconfigured_tls_connection).parameters
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if "openssl_version" in params:
+        return "openssl_version"
+    if "should_use_legacy_openssl" in params:
+        return "legacy_flag"
+    return None
+
+
+def _group_by_openssl_build(
+    style: str, version: Any, tls_1_3: bool, openssl_names: Sequence[str], markers: Mapping[str, Any]
+) -> Optional[List[Tuple[Dict[str, Any], List[str]]]]:
+    """``[(keyword arguments for get_preconfigured_tls_connection, suite names)]``: the suites that need the
+    same OpenSSL build go in one handshake. None when a suite's build cannot be determined: then nothing is
+    opened (no guess, no wrong verdict)."""
+    groups: Dict[Any, Tuple[Dict[str, Any], List[str]]] = {}
+    if style == "openssl_version":
+        for name in openssl_names:
+            marker = markers.get(name)
+            if marker is None:
+                return None
+            groups.setdefault(marker, ({"openssl_version": marker}, []))[1].append(name)
+    else:
+        workaround = _first_import(
+            ("sslyze.plugins.openssl_cipher_suites._tls12_workaround", "WorkaroundForTls12ForCipherSuites")
         )
+        for name in openssl_names:
+            if tls_1_3:
+                legacy = False
+            elif getattr(version, "name", "") == "TLS_1_2":
+                if workaround is None:
+                    return None
+                legacy = bool(workaround.requires_legacy_openssl(name))
+            else:
+                legacy = True
+            groups.setdefault(legacy, ({"should_use_legacy_openssl": legacy}, []))[1].append(name)
+    return list(groups.values())
+
+
+def _connect_once(open_connection: Any, configure: Any) -> Tuple[str, Optional[str]]:
+    """Open one connection, let ``configure(client)`` choose what it offers (it returns False when it cannot),
+    connect, and return ``(status, negotiated name)``. Never raises; the connection is always closed."""
+    from sslyze.errors import ServerRejectedTlsHandshake, ServerTlsConfigurationNotSupported  # noqa: PLC0415
+
+    client_cert_requested = _first_import(
+        ("nassl.base_ssl_client", "ClientCertificateRequested"), ("nassl.ssl_client", "ClientCertificateRequested")
+    )
+    if client_cert_requested is None:
+        return UNKNOWN, None
+    connection = None
+    try:
+        connection = open_connection()
         client = connection.ssl_client
-        joined = ":".join(names)
-        if isinstance(client, SslClient) and version == TlsVersionEnum.TLS_1_3:
-            client.set_ciphersuites(joined)
-        else:
-            client.set_cipher_list(joined)
-        negotiated: Optional[str] = None
+        if configure is not None and not configure(client):
+            return UNKNOWN, None
         try:
             connection.connect()
-            try:
-                negotiated = client.get_current_cipher_name()
-            except Exception:
-                negotiated = None
-            outcomes.append(("accepted", negotiated))
-        except (ServerTlsConfigurationNotSupported, ClientCertificateRequested):
-            # the server accepted the suite; sslyze refused its DH parameters or no certificate was given
-            try:
-                negotiated = client.get_current_cipher_name()
-            except Exception:
-                negotiated = None
-            outcomes.append(("accepted", negotiated))
-        except ServerRejectedTlsHandshake as exc:
-            kind = classify_rejection(getattr(exc, "error_message", None))
-            outcomes.append(("refused", None) if kind != INCONCLUSIVE else ("unknown", None))
+        except (ServerTlsConfigurationNotSupported, client_cert_requested):
+            pass  # the server accepted the suite; sslyze refused its DH parameters or no certificate was given
+        try:
+            negotiated: Optional[str] = client.get_current_cipher_name()
         except Exception:
-            outcomes.append(("unknown", None))
-        finally:
+            negotiated = None
+        return ACCEPTED, negotiated
+    except ServerRejectedTlsHandshake as exc:
+        kind = classify_rejection(getattr(exc, "error_message", None))
+        return (REFUSED if kind == CONCLUSIVE else DOUBT if kind == CONFIRM else UNKNOWN), None
+    except Exception:
+        return UNKNOWN, None
+    finally:
+        if connection is not None:
             try:
                 connection.close()
             except Exception:
                 pass
+
+
+def _probing_handshake(info: Any, deadline_at: float) -> Tuple[str, Optional[str]]:
+    """The control of last resort: the handshake sslyze's own connectivity test succeeded with (the
+    TLS version and suite it found), which is what ``get_preconfigured_tls_connection()`` gives with no
+    override. Used when the enumeration accepted nothing to take a control from, as for a server that only
+    speaks TLS 1.0 or 1.1."""
+    if time.monotonic() >= deadline_at:
+        return UNKNOWN, None
+    return _connect_once(lambda: info.get_preconfigured_tls_connection(), None)
+
+
+def _handshake(
+    info: Any,
+    attr: str,
+    openssl_names: Sequence[str],
+    deadline_at: float,
+    markers: Optional[Mapping[str, Any]] = None,
+) -> Tuple[str, Optional[str]]:
+    """One handshake of the version ``attr`` names, offering ``openssl_names`` (one handshake per OpenSSL build).
+
+    Returns ``(status, negotiated openssl name or None)``, the status one of ``ACCEPTED``, ``REFUSED``,
+    ``DOUBT`` or ``UNKNOWN`` (see above). ``markers`` maps an OpenSSL suite name to the build sslyze 7 says
+    supports it. Uses sslyze's own connection (``get_preconfigured_tls_connection``), chosen by feature
+    detection in this one function: the signature decides how the OpenSSL build is named, the names that
+    exist decide which exceptions and which client calls are used. A name or attribute that is missing means
+    ``UNKNOWN``.
+    """
+    from sslyze.server_connectivity import TlsVersionEnum  # noqa: PLC0415
+
+    style = _connection_style(info)
+    version_name = _tls_version_name(attr)
+    version = getattr(TlsVersionEnum, version_name or "", None)
+    if version is None or style is None:
+        return UNKNOWN, None
+    tls_1_3 = version == TlsVersionEnum.TLS_1_3
+    groups = _group_by_openssl_build(style, version, tls_1_3, openssl_names, markers or {})
+    if groups is None:
+        return UNKNOWN, None
+    outcomes: List[Tuple[str, Optional[str]]] = []
+    for kwargs, names in groups:
+        if time.monotonic() >= deadline_at:
+            outcomes.append((UNKNOWN, None))
+            continue
+        joined = ":".join(names)
+
+        def configure(client: Any, joined: str = joined) -> bool:
+            if tls_1_3:
+                set_suites = getattr(client, "set_ciphersuites", None)
+                if not callable(set_suites):
+                    return False
+                set_suites(joined)
+            else:
+                client.set_cipher_list(joined)
+            return True
+
+        outcomes.append(
+            _connect_once(
+                lambda kwargs=kwargs: info.get_preconfigured_tls_connection(override_tls_version=version, **kwargs),
+                configure,
+            )
+        )
     for status, negotiated in outcomes:
-        if status == "accepted":
-            return "accepted", negotiated
-    if outcomes and all(status == "refused" for status, _ in outcomes):
-        return "refused", None
-    return "unknown", None
+        if status == ACCEPTED:
+            return ACCEPTED, negotiated
+    statuses = {status for status, _ in outcomes}
+    if outcomes and statuses == {REFUSED}:
+        return REFUSED, None
+    if outcomes and statuses <= {REFUSED, DOUBT}:
+        return DOUBT, None
+    return UNKNOWN, None
 
 
 def _server_connectivity_info(server_result: Any) -> Any:
@@ -285,16 +439,53 @@ def _server_connectivity_info(server_result: Any) -> Any:
     )
 
 
-def _pick_control(readings: Mapping[str, Optional[SuiteReading]]) -> Optional[Tuple[str, str]]:
-    """A ``(command attr, openssl name)`` of a suite known to be accepted, TLS 1.2 before 1.3."""
+# The control is either ``("suite", attr, openssl name, markers)``, a suite the enumeration found accepted,
+# or ``("probing",)``: the handshake of sslyze's connectivity test.
+_Control = Tuple[Any, ...]
+
+
+def _pick_control(readings: Mapping[str, Optional[SuiteReading]]) -> _Control:
+    """A suite known to be accepted, TLS 1.2 before 1.3; when the enumeration accepted none, the handshake
+    sslyze's connectivity test succeeded with (a server that speaks only TLS 1.0 or 1.1 has no other)."""
     for attr in sorted(readings, key=lambda a: (a != "tls_1_2_cipher_suites", a)):
         rd = readings[attr]
         if rd is None or _tls_version_name(attr) in (None, "TLS_1_0", "TLS_1_1"):
             continue
         for _, openssl in rd.accepted:
             if openssl:
-                return attr, openssl
-    return None
+                return "suite", attr, openssl, dict(rd.openssl_versions)
+    return ("probing",)
+
+
+def _control_handshake(info: Any, control: _Control, deadline_at: float) -> str:
+    """The status of one control handshake."""
+    if control[0] == "suite":
+        _, c_attr, c_name, c_markers = control
+        return _handshake(info, c_attr, [c_name], deadline_at, c_markers)[0]
+    return _probing_handshake(info, deadline_at)[0]
+
+
+# D-62: a refusal of the CONFIRM kind settles a suite as refused only when it happens this many times, each
+# time followed by an accepted control handshake.
+CONFIRM_ROUNDS = 2
+
+
+def _settle_one(info: Any, attr: str, rd: SuiteReading, control: _Control, deadline_at: float) -> Optional[tuple]:
+    """The confirmation of one command's flagged suites in doubt (D-56, D-62): ``(rfc name,)`` when the server
+    accepted one of them (a weak suite found), ``()`` when the refusal is settled, None when it is not."""
+    names_by_openssl = {o: r for r, o in rd.doubtful}
+    markers = dict(rd.openssl_versions)
+    for _ in range(CONFIRM_ROUNDS):
+        status, negotiated = _handshake(info, attr, list(names_by_openssl), deadline_at, markers)
+        if status == ACCEPTED:
+            return (names_by_openssl.get(negotiated or "") or rd.doubtful[0][0],)
+        if status == REFUSED:
+            return ()  # a conclusive refusal settles at once
+        if status != DOUBT:
+            return None
+        if _control_handshake(info, control, deadline_at) != ACCEPTED:
+            return None  # the server is not answering reliably: the refusal proves nothing
+    return ()
 
 
 def settle_doubts(
@@ -304,14 +495,15 @@ def settle_doubts(
     deadline_at: float,
     control_from: Optional[Mapping[str, Optional[SuiteReading]]] = None,
 ) -> Dict[str, Optional[tuple]]:
-    """The confirmation of D-56 for every command whose reading has flagged suites in doubt.
+    """The confirmation of D-56 and D-62 for every command whose reading has flagged suites in doubt.
 
     Per such version: one handshake offering all of them. Accepted: ``(negotiated rfc name,)``, a weak
-    suite found. Refused again: one control handshake with a suite known to be accepted; if the control
-    is accepted the refusal was real and the result is ``()``. Anything else, or any failure of the
-    sslyze API, is ``None``: the command stays unfinished and the verdict can only be NULL (or weak).
-    Never raises. ``control_from`` are the readings to pick the control from (default ``readings``);
-    the second step of email asks with the first step's.
+    suite found. A conclusive refusal ("no shared suite") settles at once, result ``()``. A refusal of the
+    CONFIRM kind settles only when it happens twice, each time followed by a control handshake with a suite
+    known to be accepted that is accepted. Anything else, or any failure of the sslyze API, is ``None``: the
+    command stays unfinished and the verdict can only be NULL (or weak). Never raises. ``control_from`` are
+    the readings to pick the control from (default ``readings``); the second step of email asks with the
+    first step's.
     """
     out: Dict[str, Optional[tuple]] = {}
     pending = {a: r for a, r in readings.items() if r is not None and r.doubtful}
@@ -327,17 +519,7 @@ def settle_doubts(
         return {a: None for a in pending}
     for attr, rd in pending.items():
         try:
-            names_by_openssl = {o: r for r, o in rd.doubtful}
-            status, negotiated = _handshake(info, attr, list(names_by_openssl), deadline_at)
-            if status == "accepted":
-                rfc = names_by_openssl.get(negotiated or "") or rd.doubtful[0][0]
-                out[attr] = (rfc,)
-            elif status == "refused" and control is not None:
-                c_attr, c_name = control
-                c_status, _ = _handshake(info, c_attr, [c_name], deadline_at)
-                out[attr] = () if c_status == "accepted" else None
-            else:
-                out[attr] = None
+            out[attr] = _settle_one(info, attr, rd, control, deadline_at)
         except Exception as exc:
             _logger.debug("suite confirmation failed (%s): verdict stays NULL", type(exc).__name__)
             out[attr] = None

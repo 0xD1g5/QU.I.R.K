@@ -12,7 +12,7 @@ server received and not by a mock call count:
   ``stalled`` (the peer held it without answering) and ``accepted_at`` (monotonic seconds).
 - ``accepted``, ``peak_live`` (most connections open at one moment) and ``hellos(version)``.
 
-``react`` is a callable ``react(hello, index) -> None | 'reset' | 'close' | 'alert'``, asked for every
+``react`` is a callable ``react(hello, index) -> None | 'reset' | 'close' | 'alert' | 'internal_error' | 'text'``, asked for every
 ClientHello (``hello`` has ``max``, ``ciphers`` and ``ids``, the suite ids offered).
 
 ``stall`` is a callable ``stall(phase, hello, index) -> bool`` (``hello`` is None before the ClientHello,
@@ -264,9 +264,16 @@ class EmailPeer:
 
     def _react(self, conn, action: str) -> None:
         """What a server that does not like a ClientHello does: ``reset`` (TCP RST), ``close`` (a plain FIN
-        with no alert) or ``alert`` (a fatal handshake_failure alert, as a proper TLS server sends)."""
+        with no alert) or ``alert`` (a fatal handshake_failure alert, as a proper TLS server sends), ``internal_error`` (a fatal
+        internal_error alert) or ``text`` (a plain-text 421 line, then a close: no TLS record at all)."""
         if action == "alert":
             conn.sendall(b"\x15\x03\x03\x00\x02\x02\x28")
+        elif action in ("internal_error", "text"):
+            conn.recv(16384)  # consume the hello first, so the answer is read before any reset
+            if action == "internal_error":  # a fatal internal_error alert (80): what a server under load can send
+                conn.sendall(b"\x15\x03\x03\x00\x02\x02\x50")
+            else:  # a plain-text line, as a mail server over its connection limit writes it
+                conn.sendall(b"421 Too many concurrent SMTP connections from this IP address; try again later\r\n")
         elif action == "reset":
             conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         try:
