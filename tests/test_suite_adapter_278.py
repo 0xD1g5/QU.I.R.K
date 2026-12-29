@@ -200,9 +200,14 @@ def test_a_suite_without_an_openssl_version_on_sslyze7_is_unknown_never_a_verdic
 
 
 def test_the_sslyze6_signature_groups_by_the_legacy_flag():
-    pytest.importorskip("sslyze.plugins.openssl_cipher_suites._tls12_workaround")
     info = Info6(Conn(), Conn())
     status, _ = hs(info, ATTR, ["AES128-SHA", "ECDHE-RSA-CHACHA20-POLY1305"])  # the second exists only in the modern build
+    try:
+        import sslyze.plugins.openssl_cipher_suites._tls12_workaround  # noqa: F401
+    except ImportError:
+        # sslyze 7 has no such module: a 6.x-shaped client then reads "unknown", never a guessed verdict
+        assert status == "unknown" and info.calls == []
+        return
     assert status == "accepted"
     assert {c["legacy"] for c in info.calls} == {True, False}
 

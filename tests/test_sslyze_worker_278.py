@@ -169,7 +169,7 @@ def test_a_hanging_sslyze_run_cannot_block_a_broker_scan(monkeypatch):
     t.join(15)
     try:
         assert not t.is_alive(), "the broker scan is still blocked by a sslyze run that never returns"
-        assert box["ep"] is None and box["out"].reason == "no_connectivity"
+        assert box["ep"] is None and box["out"].reason == "sslyze_timeout"
     finally:
         _HangingScanner.release.set()
 

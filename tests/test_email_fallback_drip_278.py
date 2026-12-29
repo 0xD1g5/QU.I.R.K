@@ -265,7 +265,7 @@ def test_only_the_fallback_slots_exhausted_with_an_sslyze_timeout_gives_a_warnin
     with EmailPeer("implicit", stall=lambda ph, h, i: ph == "hello" and h is not None and h["ciphers"] <= 2,
                    stall_cap=30.0) as peer:
         row = es.scan_one_email("127.0.0.1", peer.port, "SMTPS", None, 30)
-    assert row.sslyze_fallback == "no_connectivity" and row.tls_blocker_reason == es.NOT_ASSESSED
+    assert row.sslyze_fallback == "sslyze_timeout" and row.tls_blocker_reason == es.NOT_ASSESSED
     log = SimpleNamespace(msgs=[], warning=lambda m: log.msgs.append(m))
     es._report_no_slot([row], log)
     assert len(log.msgs) == 1 and f"127.0.0.1:{peer.port}" in log.msgs[0]
