@@ -67,6 +67,8 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
     expect(within(card).queryByText("Not Scanned")).not.toBeInTheDocument()
   })
 
+  // Phase 279 U-02: the title is cited by docs/UAT-SERIES.md and stays; the card now reads Incomplete
+  // (a phase that tried and got a wrong document), with the same human-text note as before.
   it("shows the unexpected-response skip on the JWT/JWKS card as human text", async () => {
     const phases = [
       ran("kerberos_scanning"),

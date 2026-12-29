@@ -39,6 +39,8 @@ describe("IdentityPage — S/MIME and AD CS cards (Phase 256 D-10)", () => {
     expect(titles).toEqual(["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC", "S/MIME", "AD CS"])
   })
 
+  // Phase 279 D-01/D-02: the title is cited by docs/UAT-SERIES.md and stays, but the status rule is
+  // no longer "unchanged": a MEDIUM card reads Needs Review, not Clean (identity-card-labels-279 owns the rules).
   it("counts SMIME and ADCS findings on their own cards with the unchanged status rule", async () => {
     scanDataReturn = {
       data: { identity_findings: [finding("SMIME", "HIGH"), finding("ADCS", "MEDIUM"), finding("ADCS", "INFO")] },
