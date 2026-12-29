@@ -1,0 +1,17 @@
+$ORIGIN chaos.local.
+$TTL 300
+@ IN SOA ns1.chaos.local. admin.chaos.local. ( 2026122701 3600 900 604800 300 )
+@ IN NS ns1.chaos.local.
+ns1 IN A 127.0.0.1
+www IN A 127.0.0.1
+weak IN NS ns1.weak.chaos.local.
+ns1.weak IN A 127.0.0.1
+safe IN NS ns1.safe.chaos.local.
+ns1.safe IN A 127.0.0.1
+broken IN NS ns1.broken.chaos.local.
+ns1.broken IN A 127.0.0.1
+unsigned IN NS ns1.unsigned.chaos.local.
+ns1.unsigned IN A 127.0.0.1
+weak.chaos.local. IN DS 29882 5 1 81F907954789C64D12DD2F83B4D63E39AF239ED7
+safe.chaos.local. IN DS 17991 13 2 EC9232A402907CE59F58353505797190FB6D4CFEBC6F3CD0F1711035BA1E89CD
+broken.chaos.local. IN DS 65297 13 2 E4CFE16CFE829D42388B3F85836017DA04C80AD8606CC5BF3A2972CF11CA7281

@@ -14,6 +14,8 @@ import {
   ASSESSMENT_BADGE_VARIANT,
   ASSESSMENT_LABEL,
   QRAMM_COVERAGE_SENTENCE,
+  unansweredAreasFromRows,
+  unansweredAreasSentence,
   stateFromCoverageStatus,
 } from "@/lib/qramm-assessment"
 import type { AssessmentState } from "@/lib/qramm-assessment"
@@ -73,8 +75,8 @@ const TIER_LEGEND: Array<{ state: AssessmentState; description: string }> = [
   {
     state: "not-assessed",
     description:
-      "No question in this dimension has been answered yet, so its practice " +
-      "areas have no score.",
+      "No question in this practice area has been answered yet, so no score " +
+      "is shown for it.",
   },
 ]
 
@@ -188,6 +190,8 @@ export function ComplianceMapTab() {
   }, [ctx.sessionId, reloadKey])
 
   const grouped = groupRows(rows)
+  // Phase 279 D-22/D-25/U-06: why a dimension score reads 0, only while the rows carry scores.
+  const unansweredSentence = unansweredAreasSentence(unansweredAreasFromRows(rows))
   const isUnscored = rows.length === 0 || rows.every(
     (r) => r.relevance_score === null
   )
@@ -291,8 +295,8 @@ export function ComplianceMapTab() {
                           <TableCell className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
                             {row.dimension}
                           </TableCell>
-                          <TableCell>
-                            <Badge variant={ASSESSMENT_BADGE_VARIANT[state]}>
+                          <TableCell className="whitespace-nowrap">
+                            <Badge variant={ASSESSMENT_BADGE_VARIANT[state]} className="whitespace-nowrap">
                               {ASSESSMENT_LABEL[state]}
                             </Badge>
                           </TableCell>
@@ -311,6 +315,14 @@ export function ComplianceMapTab() {
                 <p className="text-xs text-muted-foreground mt-4">
                   {QRAMM_COVERAGE_SENTENCE}
                 </p>
+                {unansweredSentence != null && (
+                  <p
+                    className="text-xs text-muted-foreground mt-2"
+                    data-testid="qramm-unanswered-areas"
+                  >
+                    {unansweredSentence}
+                  </p>
+                )}
               </>
             )}
           </CardContent>
@@ -329,6 +341,7 @@ export function ComplianceMapTab() {
                   <Badge
                     variant={ASSESSMENT_BADGE_VARIANT[state]}
                     title={ASSESSMENT_LABEL[state]}
+                    className="whitespace-nowrap shrink-0"
                   >
                     {ASSESSMENT_LABEL[state]}
                   </Badge>

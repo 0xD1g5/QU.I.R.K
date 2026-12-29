@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from quirk.engine.findings_evaluator import _saml_cert_serial
+from quirk.engine.findings_evaluator import (
+    _saml_cert_serial,
+    adcs_row_fact,
+    dnssec_weak_fact,
+    smime_representatives,
+    smime_row_fact,
+)
 from quirk.scanner.target_outcome import (
     ADVISORY_ONLY_ERROR_CATEGORIES,  # noqa: F401 - read via evidence.ADVISORY_ONLY_ERROR_CATEGORIES
     is_advisory_only_error_row,
@@ -15,8 +22,10 @@ from quirk.util.weak_crypto import (
     is_weak_bearer_alg,
     is_weak_cipher,
     is_weak_saml_key,
+    has_weak_tls_suite,
     kerberos_weak_etype,
 )
+from quirk.util.openapi_rows import read_openapi_rows
 from quirk.util.tls_rows import is_pqc_probe_row
 
 # Phase 211-02 (DENOM-04 residual / 17-vs-18 divergence leg 1) — SECOND
@@ -41,7 +50,93 @@ from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 # rows whose category is not advisory-only, over non-advisory rows.
 # 1.6.0 (Phase 246 code review CR-01, additive): motion_broker_scan_error_count.
 # 1.7.0 (Phase 257 SCORE-19, additive): pqc_probe_inconclusive_count.
-EVIDENCE_SCHEMA_VERSION = "1.7.0"
+# 1.8.0 (Phase 278 plan 08 D-09, removal): agility_openapi_plaintext_ratio and
+# agility_fuzz_crypto_posture_ratio are gone; openapi_plaintext_server_count now counts the
+# distinct non-loopback plaintext servers the shared row reader reads (one per host and port).
+# 1.9.0 (Phase 278 plan 08 D-14, D-15, D-43, additive): adcs_not_assessed_count, the AD CS rows that
+# assessed nothing (error rows, and the coverage-gap rows of a target whose directory was not read at all).
+EVIDENCE_SCHEMA_VERSION = "1.9.0"
+
+_ADCS_ENUMERATION_AREAS = frozenset({"ca-enumeration", "template-enumeration"})
+
+
+def _adcs_scan_info(ep: Any) -> Tuple[Optional[str], Optional[str], int]:
+    """(not_assessed area, cause, entries_read) read from an AD CS row's scan JSON, never from its text.
+
+    The JSON may be a pushed payload: anything but a string of at most 64 KiB holding an object gives
+    (None, None, 0), and ``entries_read`` is an int that is not a bool and not negative, else 0."""
+    raw = getattr(ep, "adcs_scan_json", None)
+    if not isinstance(raw, str) or not raw or len(raw) > 65536:
+        return None, None, 0
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, None, 0
+    if not isinstance(data, dict):
+        return None, None, 0
+    area, cause, read = data.get("not_assessed"), data.get("cause"), data.get("entries_read")
+    if not isinstance(read, int) or isinstance(read, bool) or read < 0:
+        read = 0
+    return (area if isinstance(area, str) else None, cause if isinstance(cause, str) else None, read)
+
+
+def adcs_target_states(endpoints: Sequence[Any]) -> Tuple[Set[int], int]:
+    """Phase 278 D-14, D-15, D-43: what the AD CS rows of each host:port say about what was assessed.
+
+    Returns (ids of the rows left out of the scan-error count and the assessable endpoints, number of AD CS
+    rows that assessed nothing). Only an error row or a coverage-gap row (by ``adcs_row_fact``, never by
+    text) can be one of either; a row that states a fact is always evidence.
+
+    * ABSENT target: its only errors are "all" with cause container-not-found, it has no fact row. Those
+      error rows and its gap rows are waived (not a failed scan, not an assessed endpoint). A target that
+      also has a fact row or any other error is not absent; the charging side is chosen, so its rows stay.
+    * UNREAD target: "all" was lost, or both enumerations were, it has no fact row, and no enumeration error
+      reports ``entries_read`` above 0 (a search that read some entries and broke off assessed something).
+      Its gap rows count as rows that assessed nothing, beside every error row.
+    Neither depends on row order or on duplicate rows.
+    """
+    areas: Dict[Tuple[str, int], Set[str]] = {}
+    absent_errors: Dict[Tuple[str, int], int] = {}
+    other_errors: Set[Tuple[str, int]] = set()
+    evidence_targets: Set[Tuple[str, int]] = set()
+    partial: Set[Tuple[str, int]] = set()
+    rows: List[Tuple[Tuple[str, int], Any, str]] = []  # kind: error | gap | other
+    for ep in endpoints:
+        if str(getattr(ep, "protocol", "") or "").upper() != "ADCS":
+            continue
+        target = (str(getattr(ep, "host", "") or ""), int(getattr(ep, "port", 0) or 0))
+        if getattr(ep, "scan_error", None):
+            area, cause, read = _adcs_scan_info(ep)
+            rows.append((target, ep, "error"))
+            if area:
+                areas.setdefault(target, set()).add(area)
+            if area == "all" and cause == "container-not-found":
+                absent_errors[target] = absent_errors.get(target, 0) + 1
+            else:
+                other_errors.add(target)
+            if area in _ADCS_ENUMERATION_AREAS and read > 0:
+                partial.add(target)
+            continue
+        fact = adcs_row_fact(ep)
+        if fact is not None and fact.kind == "gap":
+            rows.append((target, ep, "gap"))
+        else:
+            rows.append((target, ep, "other"))
+            evidence_targets.add(target)
+    unread = {
+        t for t, a in areas.items()
+        if ("all" in a or _ADCS_ENUMERATION_AREAS <= a) and t not in evidence_targets and t not in partial
+    }
+    absent = {t for t in absent_errors if t not in other_errors and t not in evidence_targets}
+    waived: Set[int] = set()
+    not_assessed = 0
+    for target, ep, kind in rows:
+        if kind == "error" or (kind == "gap" and target in unread):
+            not_assessed += 1
+        if target in absent and kind in ("error", "gap"):
+            waived.add(id(ep))
+    return waived, not_assessed
+
 
 # Phase 234 O-4: substrings that mark a post-quantum (ML-DSA / SLH-DSA, or a
 # composite containing one) certificate key, matched after "_" -> "-" on the
@@ -74,7 +169,11 @@ _EMAIL_PROBE_PROTOCOLS = frozenset({"SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "
 # Phase 265 D-06: UNREACHABLE (no route, host/network down, DNS failure) counts like a
 # closed port. Rows stored before Phase 265 carry no UNREACHABLE blocker, so they
 # re-derive exactly as before.
-_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE"})
+# Phase 278 D-57: NOT_ASSESSED is a mail port no probe was made on (no scanner worker was free). It is read
+# like an unanswered probe, so it ticks no counter, no coverage and no inventory.
+# Phase 278-09b D-61: NOT_ANSWERED is a mail port that accepted the connection and gave no usable greeting (an SMTP 4xx, an
+# IMAP BYE, a POP3 -ERR, a close before it): a server limiting connections. Read like an unanswered probe too.
+_NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE", "NOT_ASSESSED", "NOT_ANSWERED"})
 
 # Phase 246 code review CR-01: broker TLS protocol literals (upper-cased, as
 # `proto` is below). A row here stamped sslyze_fallback == "api_error" with no
@@ -82,6 +181,9 @@ _NO_RESPONSE_BLOCKERS = frozenset({"CONNECTION_REFUSED", "TIMEOUT", "UNREACHABLE
 # port. The marker, not scan_error, is the key (review iteration 2 CR-01): a
 # REDIS-TLS row with a scan_error (Redis does not use sslyze) is pre-existing
 # behaviour and must keep scoring exactly as it did before Phase 246.
+# Phase 278 D-64: a broker row with no sslyze result because no worker was free or the run did not finish
+# assessed no TLS either, and is read exactly like the api-error row (``quirk.scanner.sslyze_compat``).
+_NOT_ASSESSED_FALLBACKS = frozenset({"api_error", "no_sslyze_slot", "sslyze_timeout"})
 _BROKER_TLS_PROTOCOLS = frozenset({"KAFKA-TLS", "AMQPS", "AMQPS/AZURE-SERVICEBUS",
                                    "HTTPS/AWS-SQS", "REDIS-TLS"})
 
@@ -190,24 +292,6 @@ def _finding_targets(findings: Iterable[Mapping[str, Any]], wanted_title: str) -
 SCORE_NEUTRAL_FINDING_CATEGORIES = frozenset({"config_advisory"})
 
 
-def is_counted_weak_broker_cipher(cipher: Optional[str]) -> bool:
-    """The motion_broker_weak_cipher_count predicate.
-
-    Mirrors findings_evaluator.evaluate_broker_endpoints' HIGH-only weak-cipher
-    predicate (is_weak_broker_cipher, per A5).
-    Phase 73 / D-10: token portion unified via is_weak_cipher; structural
-    TLS_RSA_WITH_ + ECDHE-less-AES-SHA clauses stay here. Shared with
-    run_scan's D-20 broker row merge (256 review iteration 2 CR-01).
-    """
-    c = str(cipher or "").upper()
-    return bool(c) and (
-        c.startswith("TLS_RSA_WITH_")
-        or is_weak_cipher(c)
-        or (any(s in c for s in ("AES128-SHA", "AES256-SHA"))
-            and "ECDHE" not in c and "DHE" not in c)
-    )
-
-
 def build_evidence_summary(
     endpoints: Iterable[Any],
     findings: Optional[Iterable[Mapping[str, Any]]] = None,
@@ -271,6 +355,10 @@ def build_evidence_summary(
     # KeyDescriptors would otherwise double-count here too. Dedupe on the same
     # (host, port, cert serial) key XSURF-01 established, via the shared parser.
     _seen_saml_certs: Set[Tuple[str, int, str]] = set()
+    # Phase 278 D-12, D-13, D-33: the dedupe identities of the finding each identity counter stands for.
+    _seen_smime: Set[Tuple[str, int, str]] = set()
+    _seen_adcs: Set[Tuple[Any, ...]] = set()
+    _seen_dnssec: Set[Tuple[str, int, str]] = set()
     dnssec_weak_algo_count = 0
     smime_weak_signing_count = 0
     smime_expired_count = 0
@@ -305,13 +393,18 @@ def build_evidence_summary(
 
     # Phase 94 — Bearer token and OpenAPI spec analysis counters (TOKEN-02, SCORE-01)
     bearer_token_weak_alg_count = 0     # BEARER_TOKEN endpoints with quantum-vulnerable declared algorithm
-    openapi_plaintext_server_count = 0  # OpenAPI spec endpoints with http:// server declarations
+    # OpenAPI plaintext servers: one per (host, port) the spec declares over http://, loopback and
+    # scan_error rows left out, so it equals the HIGH "API spec declares a plaintext HTTP server"
+    # findings (Phase 278 D-09). Information only: no weight reads it, the finding's ceiling charges it.
+    openapi_plaintext_server_count = 0
 
     # Phase 95 — Code-signing certificate weak algorithm counter (CSIGN-01, SCORE-01)
     codesign_weak_algo_count = 0        # CODE_SIGNING endpoints with RSA<2048/EC<256/SHA-1 (severity HIGH)
 
     # Phase 96 FUZZ-01/SCORE-01 — REST fuzz finding counter (CRITICAL/HIGH only; INFO excluded)
-    fuzz_finding_count = 0              # REST_FUZZ endpoints with severity CRITICAL or HIGH
+    # REST_FUZZ endpoints with STORED severity CRITICAL or HIGH. Information only since Phase 278 D-09/D-10:
+    # it also counts stored rows that raise no finding (no observed marker), and no weight reads it.
+    fuzz_finding_count = 0
 
     # Motion / data-in-motion counters (Phase 34)
     motion_email_starttls_missing_count = 0  # *-STARTTLS endpoints with no tls_version (handshake never completed)
@@ -321,7 +414,7 @@ def build_evidence_summary(
     motion_broker_weak_tls_count = 0          # broker TLS with tls_version in {TLSv1, TLSv1.0, TLSv1.1, SSLv3}
     _seen_broker_weak_cipher: Set[Tuple[str, int]] = set()  # Phase 256 D-20
     _seen_broker_weak_tls: Set[Tuple[str, int]] = set()  # 256 review WR-04
-    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only, mirrors findings_evaluator.is_weak_broker_cipher)
+    motion_broker_weak_cipher_count = 0       # broker TLS with weak cipher (HIGH only; the finding's own row predicate, weak_crypto.has_weak_tls_suite)
 
     # Phase 211-03 (DENOM-04 residual / 17-vs-18 divergence leg 2) — replaces
     # scoring.py's old `sev.get("LOW", 0)` severity-count proxy, which was
@@ -335,6 +428,9 @@ def build_evidence_summary(
     # SSL-only row (which the narrow TLS 1.0/1.1 signal misses) is counted and
     # never outscores a TLS 1.0-only one.
     legacy_tls_count = 0
+
+    _adcs_waived_ids, adcs_not_assessed_count = adcs_target_states(endpoint_list)
+    _smime_best = smime_representatives(endpoint_list)  # D-58: one row per certificate, most severe reason
 
     for ep in endpoint_list:
         host = str(getattr(ep, "host", "") or "")
@@ -392,7 +488,7 @@ def build_evidence_summary(
         # pre-Phase-246 effect on the score. `==` on a str is MagicMock-safe.
         is_sslyze_api_error_row = (
             proto in _BROKER_TLS_PROTOCOLS
-            and getattr(ep, "sslyze_fallback", None) == "api_error"
+            and getattr(ep, "sslyze_fallback", None) in _NOT_ASSESSED_FALLBACKS
             and not (getattr(ep, "tls_version", "") or "")
         )
         # Phase 246 review WR-01 (D-10): the same row must not move the score
@@ -413,7 +509,10 @@ def build_evidence_summary(
             # the old-OpenSSL PQC advisory) and CLOSED ports say nothing about
             # the estate's cryptography. probe_error (confidence) is unchanged:
             # a skipped or broken probe still lowers confidence.
-            if proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row:
+            # Phase 278 D-15: an AD CS target with no AD CS containers is not a failed scan: its error row is
+            # out of this count (it stays in probe_error and totals.endpoints).
+            if (proto not in _NON_ASSET_PROTOCOLS and not is_sslyze_api_error_row
+                    and id(ep) not in _adcs_waived_ids):
                 scan_error_count += 1
             if is_advisory_only_error_row(ep):
                 advisory_only_error_rows += 1
@@ -455,6 +554,7 @@ def build_evidence_summary(
             proto not in _NON_ASSET_PROTOCOLS
             and not is_sslyze_api_error_row
             and not is_probe_row
+            and id(ep) not in _adcs_waived_ids
         ):
             assessable_endpoint_count += 1
             if proto != "UNKNOWN" and not scan_error and not is_kerberos_placeholder:
@@ -534,55 +634,60 @@ def build_evidence_summary(
                     saml_weak_signing_count += 1
 
         elif proto == "DNSSEC":
-            _dnssec_alg = str(getattr(ep, "cert_pubkey_alg", "") or "").upper()
-            # Weak algorithms per RFC 8624/9905 plus unsigned/broken zone indicators
-            _DNSSEC_WEAK_ALGS = {"RSASHA1", "RSASHA1-NSEC3-SHA1", "RSAMD5", "DSA", "DSA-NSEC3-SHA1", "SHA1-DS"}
-            if _dnssec_alg in _DNSSEC_WEAK_ALGS:
-                dnssec_weak_algo_count += 1
-            elif _dnssec_alg == "NONE":
-                # Unsigned zone — no algorithm weakness but high security concern
+            # Phase 278 D-12, D-33: the finding's own classifier and grouping. Every condition of
+            # the finding's table counts (weak algorithm, unsigned, SHA-1 DS, DS-MISMATCH, NSEC),
+            # once per (host, port, title), so a KSK and a ZSK of one zone are one fact, a row with
+            # a scan_error counts nothing, and there is no second list of weak names here.
+            _dnssec_fact = dnssec_weak_fact(ep)
+            if _dnssec_fact is not None and _dnssec_fact.key not in _seen_dnssec:
+                _seen_dnssec.add(_dnssec_fact.key)
                 dnssec_weak_algo_count += 1
 
         elif proto == "SMIME":
-            _smime_alg     = str(getattr(ep, "cert_pubkey_alg", "") or "").upper()
-            _smime_size    = getattr(ep, "cert_pubkey_size", None)
-            _smime_detail  = str(getattr(ep, "service_detail", "") or "").lower()
-            _smime_sig_raw = getattr(ep, "cert_sig_alg", "") or ""
-            # weak signing — prefer cert_sig_alg if scanner sets it; fall back to
-            # is_weak_cipher across both alg+sig fields for resilience.
-            if is_weak_cipher(_smime_sig_raw) or is_weak_cipher(_smime_alg):
-                smime_weak_signing_count += 1
-            if isinstance(_smime_size, int) and _smime_size > 0 and _smime_size < 2048:
-                smime_weak_key_count += 1
-            # The scanner encodes expiry via "|expired=true" sentinel in service_detail
-            # (Plan 79-02 contract).
-            if "expired=true" in _smime_detail:
-                smime_expired_count += 1
+            # Phase 278 D-12, D-33: one certificate counts once, under the ONE reason its finding is
+            # raised for (weak hash, else undersized RSA, else expired), so the three counters add
+            # up to the S/MIME findings. A certificate in userCertificate and userSMIMECertificate
+            # is one fact; EC-256 is not a weak key; a row with a scan_error counts nothing.
+            _smime_fact = smime_row_fact(ep)
+            if (_smime_fact is not None and _smime_fact.key not in _seen_smime
+                    and _smime_best.get(_smime_fact.key) is ep):
+                _seen_smime.add(_smime_fact.key)
+                if _smime_fact.primary == "weak_hash":
+                    smime_weak_signing_count += 1
+                elif _smime_fact.primary == "weak_rsa":
+                    smime_weak_key_count += 1
+                else:
+                    smime_expired_count += 1
+
+        elif proto == "ADCS" and getattr(ep, "scan_error", None):
+            # Phase 276 D-30: a not-assessed row carries a CA or template name
+            # chosen by the directory; it must tick no AD CS counter (a CA
+            # named "ESC1-CA" would otherwise count as a weak template). Its
+            # scan error is counted above, once.
+            pass
 
         elif proto == "ADCS":
-            _adcs_detail  = str(getattr(ep, "service_detail", "") or "").lower()
-            _adcs_sig_raw = getattr(ep, "cert_sig_alg", "") or ""
-
-            # Weak CA signing: scanner tags service_detail with "weak-signing-alg"
-            # and/or populates cert_sig_alg with a weak hash.
-            if "weak-signing-alg" in _adcs_detail or is_weak_cipher(_adcs_sig_raw):
-                adcs_weak_signing_count += 1
-
-            # Weak template: ESC1/ESC2/ESC3 → severe template misconfig.
-            elif any(tag in _adcs_detail for tag in ("esc1-", "esc2-", "esc3-")):
-                adcs_weak_template_count += 1
-
-            # General template misconfig (ESC6 MEDIUM bucket).
-            elif "esc6-" in _adcs_detail:
-                adcs_misconfig_count += 1
-
-            # Coverage-gap (ESC4/5/7/8 — not LDAP-observable per D-80-R8).
-            elif _adcs_detail.startswith("coverage-gap|"):
-                adcs_coverage_gap_count += 1
-
-            # ADCS-UNREACH (adcs-unreachable|base=...) deliberately falls through
-            # to none of the four counters — it is its own scan_error_category
-            # and surfaces as a LOW finding rather than a score-impacting count.
+            # Phase 278 D-13, D-36: matched on the delimited tokens of the detail by the finding's own
+            # classifier, so a CA or template NAME that looks like a reason ticks nothing. A weak
+            # signature hash or an undersized RSA key of a CA ticks the one signing counter (no new
+            # weight). Each CA and template counts once, as the finding does. The coverage-gap rows
+            # count one by one: the finding is one INFO per host and port (a named exception).
+            _adcs_fact = adcs_row_fact(ep)
+            if _adcs_fact is not None:
+                if _adcs_fact.kind == "gap":
+                    # D-43: the four gap rows beside a missing container say nothing about the estate.
+                    if id(ep) not in _adcs_waived_ids:
+                        adcs_coverage_gap_count += 1
+                elif _adcs_fact.key not in _seen_adcs:
+                    _seen_adcs.add(_adcs_fact.key)
+                    if _adcs_fact.kind == "ca":
+                        adcs_weak_signing_count += 1
+                    elif _adcs_fact.variant == "ESC6":
+                        adcs_misconfig_count += 1
+                    else:
+                        adcs_weak_template_count += 1
+            # ADCS-UNREACH (adcs-unreachable|base=...) carries a scan_error and falls through to none
+            # of the four counters: it is its own scan_error_category and a LOW finding.
 
         elif proto == "POSTGRESQL":
             if getattr(ep, "scan_error", None) == "insufficient-privilege":
@@ -663,12 +768,9 @@ def build_evidence_summary(
 
         # ---- Phase 94 — OpenAPI plaintext server counter (SCORE-01) ----
         elif proto == "OPENAPI":
-            # Increment when an OpenAPI scan finding reports a plaintext http:// server.
-            # The openapi_scanner sets service_detail to "http-server" or similar for
-            # plaintext server declarations.
-            _oa_detail = str(getattr(ep, "service_detail", "") or "").lower()
-            if "http-server" in _oa_detail or "plaintext" in _oa_detail:
-                openapi_plaintext_server_count += 1
+            # Phase 278 D-09: counted after the loop from the shared row reader, so the counter
+            # equals the HIGH findings (one per host and port, loopback and scan_error rows left out).
+            pass
 
         # ---- Phase 95 — Code-signing weak algorithm counter (CSIGN-01, SCORE-01) ----
         elif proto == "CODE_SIGNING":
@@ -708,8 +810,9 @@ def build_evidence_summary(
             if is_legacy_tls_version(tls_v) and _bt not in _seen_broker_weak_tls:
                 _seen_broker_weak_tls.add(_bt)
                 motion_broker_weak_tls_count += 1
-            cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-            if is_counted_weak_broker_cipher(cipher):
+            # Phase 278 D-18/D-35/D-40: the finding's own row predicate (a weak verdict, also
+            # with no version, or a flagged stored suite), so no charge lacks a finding.
+            if has_weak_tls_suite(ep):
                 # Phase 256 D-20: one weak-cipher broker endpoint per
                 # (host, port), so a stored scan holding duplicate rows from
                 # the shared override port re-derives like a new scan.
@@ -722,36 +825,26 @@ def build_evidence_summary(
         # ---- Motion (Phase 34) — email STARTTLS protocols ----
         elif proto in {"SMTP-STARTTLS", "IMAP-STARTTLS", "POP3-STARTTLS"}:
             tls_v = str(getattr(ep, "tls_version", "") or "")
-            if not tls_v:
+            # Phase 278 D-19/D-35/D-40: the finding's own row predicate, so no charge lacks a finding. A
+            # weak verdict counts as a weak cipher whether or not the row has a version (a server that
+            # speaks only TLS 1.0 or 1.1 stores none): it is never "STARTTLS missing".
+            if has_weak_tls_suite(ep):
+                motion_email_weak_cipher_count += 1
+            elif not tls_v:
                 # A1 verified: email_scanner.py always sets ep.protocol = protocol_label
                 # even on STARTTLS failure; tls_version stays empty → ticks the counter.
                 # Refused/timed-out probes never reach here (skipped above, Phase 228).
                 motion_email_starttls_missing_count += 1
-            else:
-                cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                # Mirrors findings_evaluator.evaluate_email_endpoints' EMAIL-09 HIGH (A5).
-                # Phase 73 / D-02 (WR-11): token portion unified via is_weak_cipher
-                # — email now covers the same token set as broker.
-                if cipher and (
-                    cipher.startswith("TLS_RSA_WITH_")
-                    or is_weak_cipher(cipher)
-                ):
-                    motion_email_weak_cipher_count += 1
 
         # ---- Motion (Phase 34) — email implicit-TLS protocols ----
         elif proto in {"SMTPS", "IMAPS", "POP3S"}:
             tls_v = str(getattr(ep, "tls_version", "") or "")
-            if not tls_v:
+            if has_weak_tls_suite(ep):  # Phase 278 D-19/D-35/D-40, as above
+                motion_email_weak_cipher_count += 1
+            elif not tls_v:
                 # A2 verified: rows with an empty tls_version reaching here are answered-but-
                 # failed probes; refused/timed-out ports are skipped above (Phase 228).
                 motion_email_plaintext_count += 1
-            else:
-                cipher = str(getattr(ep, "cipher_suite", "") or "").upper()
-                if cipher and (
-                    cipher.startswith("TLS_RSA_WITH_")
-                    or any(s in cipher for s in ("3DES", "RC4"))
-                ):
-                    motion_email_weak_cipher_count += 1
 
     plaintext_http_targets = _finding_targets(finding_list, "Plaintext HTTP service detected")
     http_on_tls_port_targets = _finding_targets(finding_list, "HTTP on TLS-designated port")
@@ -778,6 +871,13 @@ def build_evidence_summary(
         k: scored_counter.get(k, 0)
         for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
     }
+
+    _openapi_rows = [
+        ep for ep in endpoint_list if str(getattr(ep, "protocol", "") or "").upper() == "OPENAPI"
+    ]
+    openapi_plaintext_server_count = len({
+        (fact.host, fact.port) for fact in read_openapi_rows(_openapi_rows).plaintext if not fact.loopback
+    }) if _openapi_rows else 0
 
     total_endpoints = len(endpoint_list)
     # Phase 246 review WR-01: D-20 sslyze API-error rows are outside both the
@@ -845,6 +945,7 @@ def build_evidence_summary(
         "adcs_misconfig_count":     adcs_misconfig_count,
         "adcs_weak_signing_count":  adcs_weak_signing_count,
         "adcs_coverage_gap_count":  adcs_coverage_gap_count,
+        "adcs_not_assessed_count":  adcs_not_assessed_count,
         "identity_kerberos_weak_etype_ratio": round(identity_weak_etype_count / total_endpoints, 4) if total_endpoints else 0.0,
         "identity_saml_weak_signing_ratio": round(saml_weak_signing_count / total_endpoints, 4) if total_endpoints else 0.0,
         "identity_dnssec_weak_algo_ratio": round(dnssec_weak_algo_count / total_endpoints, 4) if total_endpoints else 0.0,
@@ -889,11 +990,9 @@ def build_evidence_summary(
         "bearer_token_weak_alg_count": bearer_token_weak_alg_count,
         "openapi_plaintext_server_count": openapi_plaintext_server_count,
         "agility_weak_jwt_alg_ratio": round(bearer_token_weak_alg_count / total_endpoints, 4) if total_endpoints else 0.0,
-        "agility_openapi_plaintext_ratio": round(openapi_plaintext_server_count / total_endpoints, 4) if total_endpoints else 0.0,
         # Phase 95 SCORE-01 — code-signing cert weak algorithm agility signal
         "codesign_weak_algo_count": codesign_weak_algo_count,
         "agility_codesign_weak_algo_ratio": round(codesign_weak_algo_count / total_endpoints, 4) if total_endpoints else 0.0,
-        # Phase 96 FUZZ-01/SCORE-01 — REST fuzz CRITICAL/HIGH finding count + agility ratio
+        # Phase 96 FUZZ-01 — REST fuzz CRITICAL/HIGH stored-row count (information only, Phase 278 D-09)
         "fuzz_finding_count": fuzz_finding_count,
-        "agility_fuzz_crypto_posture_ratio": round(fuzz_finding_count / total_endpoints, 4) if total_endpoints else 0.0,
     }

@@ -52,7 +52,7 @@ def _dash(family):
 
 FAMILIES = [
     "rsa_2048", "rsa_size_0", "ecdsa_256", "ecdsa_192", "rsa_1024",
-    "rsa_pss_1024", "ed25519_leaf", "ed448_leaf", "dsa_leaf", "ec_leaf",
+    "rsa_pss_1024", "rsa_pss_2048", "ed25519_leaf", "ed448_leaf", "dsa_leaf", "ec_leaf",
     "tls_legacy_suites", "ml_dsa_leaf",
 ]
 
@@ -63,7 +63,8 @@ def test_certificate_key_and_legacy_suite_multisets_identical(family):
 
 
 @pytest.mark.parametrize("family,alg", [
-    ("rsa_2048", "RSA"), ("rsa_size_0", "RSA"), ("ecdsa_256", "ECDSA"),
+    ("rsa_2048", "RSA"), ("rsa_size_0", "RSA"), ("rsa_pss_2048", "RSA"),
+    ("ecdsa_256", "ECDSA"),
     ("ed25519_leaf", "Ed25519"), ("ed448_leaf", "Ed448"),
     ("dsa_leaf", "DSA"), ("ec_leaf", "EC"),
 ])
@@ -102,7 +103,11 @@ def test_no_dashboard_title_starts_with_quantum_dash(family):
 
 @pytest.mark.parametrize("alg,size,want", [
     ("RSA", 2048, True), ("RSA", 1024, False), ("ECDSA", 256, True),
-    ("ECDSA", 192, False), ("Ed25519", None, True), ("RSA-PSS", 2048, False),
+    ("ECDSA", 192, False), ("Ed25519", None, True),
+    # Phase 277 D-13/D-27: reversed on purpose. This pinned False while no scanner
+    # stored RSA-PSS and the classifier had no row for it; the scanners now name an
+    # id-RSASSA-PSS key RSA-PSS, and relabelling it must not drop the MEDIUM.
+    ("RSA-PSS", 2048, True), ("RSA-PSS", 1024, False),
     ("ML-DSA-65", None, False), (None, None, False), ("DH", 2048, False),
     ("Unknown", None, False),
 ])
@@ -121,9 +126,19 @@ _ERRORED = {
     "http_scan_error": ("INFO", "Informational protocol observation"),
     "container_scan_error": ("INFO", "Informational protocol observation"),
     "kerberos_scan_error": ("INFO", "Informational protocol observation"),
-    "dnssec_scan_error": ("INFO", "Informational protocol observation"),
+    # Phase 276 D-10: a failed DNSSEC check reads as a lost check, not as the
+    # generic observation.
+    "dnssec_scan_error": ("INFO", "DNSSEC checks not completed"),
     "smime_scan_error": ("INFO", "Informational protocol observation"),
-    "adcs_scan_error": ("INFO", "Informational protocol observation"),
+    # Phase 276 D-04: same for AD CS, plus the seven 276-02 families.
+    "adcs_scan_error": ("INFO", "AD CS checks not completed"),
+    "adcs_ca_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_two_cas_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_schema_gap": ("INFO", "AD CS checks not completed"),
+    "adcs_ca_named_esc1_not_assessed": ("INFO", "AD CS checks not completed"),
+    "adcs_container_not_found": ("INFO", "AD CS checks not completed"),
+    "adcs_template_container_not_found": ("INFO", "AD CS checks not completed"),
+    "dnssec_not_checked": ("INFO", "DNSSEC checks not completed"),
     "source_scan_error": ("INFO", "Source scan incomplete for repo-58"),
 }
 

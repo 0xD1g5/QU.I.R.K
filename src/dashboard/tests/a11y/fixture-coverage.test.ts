@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { FIXTURE_HANDLERS, matchHandler, compareZeroDiff } from "./fixture-handlers.mjs"
 import path from "node:path"
+import { identityCardStatus } from "../../src/lib/identity-status"
+import { matchesProtocolFilter } from "../../src/lib/finding-protocols"
 
 // Phase 185 D-14 / 221-03 D-06: "covered but blind" guard, now enumerated at RUN TIME.
 //
@@ -235,5 +237,51 @@ describe("a11y fixture table covers every /api/ fetch target (D-14, 221 D-06)", 
     const scan = JSON.parse(readFileSync(path.resolve(__dirname, "fixture-scan.json"), "utf-8"))
     expect(Array.isArray(scan.hardware_findings)).toBe(true)
     expect(scan.hardware_findings.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+// Phase 279 plan 09 (D-14): the sweep can only measure a label it is shown. These checks put the
+// fixture through the page's own rules, so a later edit of fixture-scan.json cannot silently drop
+// the cards, classes and Motion severities whose contrast the sweep is there to measure.
+describe("fixture-scan.json shows the labels of Phase 279 to the sweep (D-14)", () => {
+  const fx = JSON.parse(readFileSync(path.resolve(__dirname, "fixture-scan.json"), "utf-8"))
+  const PROTOCOLS = ["KERBEROS", "SAML", "JWT", "DNSSEC", "SMIME", "ADCS"]
+
+  it("the six identity cards read At Risk, Low Risk, Incomplete, Needs Review, At Risk with a note and Info only", () => {
+    const cards = Object.fromEntries(
+      PROTOCOLS.map((proto) => {
+        const sev = fx.identity_findings.filter((f: { protocol: string }) => f.protocol === proto).map((f: { severity: string }) => f.severity)
+        const incomplete = (fx.identity_checks ?? [])
+          .filter((c: { protocol: string }) => c.protocol === proto)
+          .reduce((n: number, c: { incomplete_count: number }) => n + c.incomplete_count, 0)
+        return [proto, identityCardStatus(sev, incomplete, null)]
+      }),
+    )
+    expect(cards.KERBEROS.label).toBe("At Risk")
+    expect(cards.SAML.label).toBe("Low Risk")
+    expect(cards.JWT.label).toBe("Incomplete")
+    expect(cards.JWT.count).toBe(0)
+    expect(cards.DNSSEC.label).toBe("Needs Review")
+    expect(cards.SMIME.label).toBe("At Risk")
+    expect(cards.SMIME.note).toBe("2 checks were not completed")
+    expect(cards.ADCS.label).toBe("Info only")
+    expect(fx.coverage ?? null, "coverage stays null: the cards that need a phase record (Ran, Skipped, Failed, Not Scanned) are not on the sweep").toBeNull()
+  })
+
+  it("the Findings list carries each risk class, a row without one, a blank source and a protocol only Other lists", () => {
+    const classes = new Set(fx.findings.map((f: { quantum_risk_class?: string | null }) => f.quantum_risk_class ?? "none"))
+    for (const c of ["Vulnerable", "At Risk", "Safe", "none"]) expect([...classes], c).toContain(c)
+    expect(fx.findings.some((f: { source?: string }) => f.source === "")).toBe(true)
+    expect(fx.findings.some((f: { protocol: string }) => matchesProtocolFilter(f.protocol, "OTHER"))).toBe(true)
+  })
+
+  it("the Motion tab carries HIGH, MEDIUM, LOW and INFO rows of mail and broker families", () => {
+    const sev = new Set(fx.motion_findings.map((m: { severity: string }) => m.severity))
+    for (const s of ["HIGH", "MEDIUM", "LOW", "INFO"]) expect([...sev], s).toContain(s)
+    const protos = fx.motion_findings.map((m: { protocol: string }) => m.protocol)
+    for (const p of ["SMTP-STARTTLS", "SMTPS", "POP3S", "KAFKA-TLS", "REDIS-TLS", "REDIS-PLAIN"]) expect(protos, p).toContain(p)
+    const kafka = fx.motion_findings.filter((m: { protocol: string }) => m.protocol === "KAFKA-TLS").map((m: { severity: string }) => m.severity)
+    expect(kafka).toContain("HIGH")
+    expect(kafka).toContain("LOW")
   })
 })

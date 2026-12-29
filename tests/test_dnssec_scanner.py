@@ -69,6 +69,10 @@ def _mock_dns_response(answer_rrsets=None, authority_rrsets=None, rcode=None, aa
     return response
 
 
+# Plan 276-07 (D-09): the answers below are re-iterable (side_effect=lambda), not
+# one-shot iterators. The scanner now looks up a second NS RRset (the parent
+# zone's) and a one-shot iterator made that lookup find nothing, which the
+# scanner correctly records as a not-checked DS row; the fake was wrong.
 def _mock_ns_answer(ns_name: str = "ns1.example.com"):
     """Create a mock NS answer record."""
     ns_rdata = MagicMock()
@@ -133,10 +137,10 @@ def test_algorithm_map_has_all_twelve_entries():
 def test_authoritative_ns_resolution():
     """DNSSEC-01: _resolve_ns must return list of NS IP strings from real DNS resolver."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer("ns1.example.com")]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer("ns1.example.com")]))
 
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer("93.184.216.34")]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer("93.184.216.34")]))
 
     def resolve_side_effect(qname, rdtype, **kwargs):
         if rdtype == "NS":
@@ -145,7 +149,7 @@ def test_authoritative_ns_resolution():
             return a_answer
         raise Exception(f"Unexpected rdtype: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect):
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect):
         result = _resolve_ns("example.com", timeout=5)
         assert isinstance(result, list)
         assert len(result) > 0
@@ -160,11 +164,11 @@ def test_dnskey_query_do_bit():
     """DNSSEC-01: DNS queries must set the DO (DNSSEC OK) bit via want_dnssec=True."""
     ns_answer = MagicMock()
     ns_rdata = _mock_ns_answer("ns1.example.com")
-    ns_answer.__iter__ = MagicMock(return_value=iter([ns_rdata]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([ns_rdata]))
 
     a_answer = MagicMock()
     a_rdata = _mock_a_answer("10.0.0.1")
-    a_answer.__iter__ = MagicMock(return_value=iter([a_rdata]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([a_rdata]))
 
     # DNSKEY rrset with one ECDSAP256SHA256 KSK (flags=257)
     dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
@@ -179,7 +183,7 @@ def test_dnskey_query_do_bit():
             return a_answer
         raise Exception(f"Unexpected rdtype: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response) as mock_query, \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=12345), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -198,9 +202,9 @@ def test_dnskey_query_do_bit():
 def test_rsasha1_produces_critical_finding():
     """DNSSEC-02: A zone signed with RSASHA1 (alg 5) must produce cert_pubkey_alg='RSASHA1'."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     # alg=5 is RSASHA1 (CRITICAL)
     dnskey_rdata = _mock_dnskey(algorithm=5, flags=257)
@@ -214,7 +218,7 @@ def test_rsasha1_produces_critical_finding():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=99001), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -231,9 +235,9 @@ def test_rsasha1_produces_critical_finding():
 def test_unsigned_zone():
     """DNSSEC-03: Zone with no DNSKEY rrset must produce unsigned-zone finding."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     # Empty answer — no DNSKEY rrset
     mock_response = _mock_dns_response(answer_rrsets=[])
@@ -245,7 +249,7 @@ def test_unsigned_zone():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["unsigned.example.com"])
@@ -263,9 +267,9 @@ def test_unsigned_zone():
 def test_cryptoendpoint_protocol_dnssec():
     """DNSSEC-04: All returned CryptoEndpoints must have protocol='DNSSEC' and port=53."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
     dnskey_rrset = _mock_rrset(rdtype=48, rdata_list=[dnskey_rdata])
@@ -278,7 +282,7 @@ def test_cryptoendpoint_protocol_dnssec():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=54321), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -292,9 +296,9 @@ def test_cryptoendpoint_protocol_dnssec():
 def test_dnssec_scan_json_populated():
     """DNSSEC-04: dnssec_scan_json must be non-None JSON string with 'domain' key."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
     dnskey_rrset = _mock_rrset(rdtype=48, rdata_list=[dnskey_rdata])
@@ -307,7 +311,7 @@ def test_dnssec_scan_json_populated():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=54321), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -327,9 +331,9 @@ def test_dnssec_scan_json_populated():
 def test_nsec_detection_exposure():
     """DNSSEC-05: Zone using NSEC must produce service_detail='nsec-exposure'."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     # DNSKEY rrset (signed with RSASHA1 to also test alg detection)
     dnskey_rdata = _mock_dnskey(algorithm=5, flags=257)
@@ -359,7 +363,7 @@ def test_nsec_detection_exposure():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=udp_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=11111), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -375,9 +379,9 @@ def test_nsec_detection_exposure():
 def test_nsec3_no_exposure():
     """DNSSEC-05: Zone using NSEC3 must NOT produce nsec-exposure finding."""
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
     dnskey_rrset = _mock_rrset(rdtype=48, rdata_list=[dnskey_rdata])
@@ -404,7 +408,7 @@ def test_nsec3_no_exposure():
             return a_answer
         raise Exception(f"Unexpected: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", side_effect=udp_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=22222), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -418,70 +422,45 @@ def test_nsec3_no_exposure():
 # DNSSEC-06: DS chain validation (RED)
 # ---------------------------------------------------------------------------
 
+# Plan 276-07 (D-05): these two used to put the DS rrset in the child's DNSKEY
+# answer through one shared mock response, which no real server does. They now
+# run on tests.dnssec_world_276.DnsWorld with separate parent and child
+# addresses, the DS held only by the parent zone's server, and a real key tag.
+_DS_CHILD_IP = "10.0.0.1"
+_DS_PARENT_IP = "10.0.9.1"
+_DNSKEY_A_TAG = 59409   # dns.dnssec.key_id of tests.dnssec_world_276.DNSKEY_A
+
+
+def _ds_world(domain, ds_key_tag):
+    from tests.dnssec_world_276 import DnsWorld
+    parent = domain.split(".", 1)[1]
+    return DnsWorld(
+        {domain: [_DS_CHILD_IP], parent: [_DS_PARENT_IP]},
+        {(_DS_CHILD_IP, "DNSKEY"): "signed",
+         (_DS_PARENT_IP, "DS"): {"answer": [f"{ds_key_tag} 13 2 " + "ab" * 32],
+                                 "owner": domain}})
+
+
 def test_ds_chain_broken():
-    """DNSSEC-06: DNSKEY with tag=12345 but DS key_tag=99999 must produce ds-chain-broken."""
-    ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
-    a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
-
-    dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
-    dnskey_rrset = _mock_rrset(rdtype=48, rdata_list=[dnskey_rdata])
-
-    # DS with mismatched key_tag (99999 != 12345)
-    ds_rdata = _mock_ds(key_tag=99999, algorithm=13)
-    ds_rrset = _mock_rrset(rdtype=43, rdata_list=[ds_rdata])  # 43 = DS
-
-    mock_response = _mock_dns_response(answer_rrsets=[dnskey_rrset, ds_rrset])
-
-    def resolve_side_effect(qname, rdtype, **kwargs):
-        if rdtype == "NS":
-            return ns_answer
-        if rdtype == "A":
-            return a_answer
-        raise Exception(f"Unexpected: {rdtype}")
-
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
-         patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
-         patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=12345), \
-         patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
-        result = scan_dnssec_targets(["broken.example.com"])
-        service_details = [ep.service_detail for ep in result]
-        assert "ds-chain-broken" in service_details, \
-            f"Expected ds-chain-broken in service_details: {service_details}"
+    """DNSSEC-06: DNSKEY with tag=59409 but DS key_tag=12345 must produce ds-chain-broken."""
+    world = _ds_world("broken.example.com", 12345)
+    result = world.scan(["broken.example.com"])
+    service_details = [ep.service_detail for ep in result]
+    assert "ds-chain-broken" in service_details, \
+        f"Expected ds-chain-broken in service_details: {service_details}"
+    assert _DS_PARENT_IP in [c[0] for c in world.calls if c[2] == "DS"]
 
 
 def test_ds_chain_valid():
-    """DNSSEC-06: DNSKEY with tag=12345 and DS key_tag=12345 must NOT produce ds-chain-broken."""
-    ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
-    a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
-
-    dnskey_rdata = _mock_dnskey(algorithm=13, flags=257)
-    dnskey_rrset = _mock_rrset(rdtype=48, rdata_list=[dnskey_rdata])
-
-    # DS with matching key_tag (12345 == 12345)
-    ds_rdata = _mock_ds(key_tag=12345, algorithm=13)
-    ds_rrset = _mock_rrset(rdtype=43, rdata_list=[ds_rdata])
-
-    mock_response = _mock_dns_response(answer_rrsets=[dnskey_rrset, ds_rrset])
-
-    def resolve_side_effect(qname, rdtype, **kwargs):
-        if rdtype == "NS":
-            return ns_answer
-        if rdtype == "A":
-            return a_answer
-        raise Exception(f"Unexpected: {rdtype}")
-
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
-         patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
-         patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=12345), \
-         patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
-        result = scan_dnssec_targets(["valid-chain.example.com"])
-        service_details = [ep.service_detail for ep in result]
-        assert "ds-chain-broken" not in service_details, \
-            f"Valid DS chain must not produce ds-chain-broken: {service_details}"
+    """DNSSEC-06: DNSKEY with tag=59409 and DS key_tag=59409 must NOT produce ds-chain-broken."""
+    world = _ds_world("valid-chain.example.com", _DNSKEY_A_TAG)
+    result = world.scan(["valid-chain.example.com"])
+    service_details = [ep.service_detail for ep in result]
+    assert "ds-chain-broken" not in service_details, \
+        f"Valid DS chain must not produce ds-chain-broken: {service_details}"
+    # the DS really was read from the parent: a vacuous pass would leave no call
+    assert _DS_PARENT_IP in [c[0] for c in world.calls if c[2] == "DS"]
+    assert json.loads(result[0].dnssec_scan_json)["chain_valid"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -514,7 +493,9 @@ def test_chaos_lab_integration():
         "broken.chaos.local",
         "unsigned.chaos.local",
     ]
-    result = scan_dnssec_targets(domains)
+    # Plan 276-07: the resolver is required now. Without it the scan asks the
+    # system resolver for the lab's nameservers and cannot reach the lab.
+    result = scan_dnssec_targets(domains, resolver="127.0.0.1:15353")
     assert len(result) > 0, "Integration scan must return at least one CryptoEndpoint"
 
     alg_names = [ep.cert_pubkey_alg for ep in result]
@@ -546,9 +527,9 @@ def test_dnssec_session_start_stamps_all_endpoints():
 
     # Reuse the RSASHA1 mock setup from test_rsasha1_produces_critical_finding
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer("198.51.100.1")]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer("198.51.100.1")]))
 
     dnskey_rdata = _mock_dnskey(algorithm=5, flags=257)
     dnskey_rrset = _mock_rrset(48, [dnskey_rdata])  # 48 = DNSKEY
@@ -561,7 +542,7 @@ def test_dnssec_session_start_stamps_all_endpoints():
             return a_answer
         raise Exception(f"Unexpected resolve: {rdtype}")
 
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback", return_value=mock_response), \
          patch("quirk.scanner.dnssec_scanner.dns.dnssec.key_id", return_value=99001), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -584,7 +565,7 @@ def _outcome_kinds(sink, target):
 def test_outcome_ns_resolution_timeout_is_unreachable():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["dead.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("timed out")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("timed out")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["dead.example.com"], outcomes=sink)
     assert result == []
@@ -595,7 +576,7 @@ def test_outcome_nxdomain_is_answered():
     import dns.resolver
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_ANSWERED
     sink = TargetOutcomes(["gone.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=dns.resolver.NXDOMAIN()), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=dns.resolver.NXDOMAIN()), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         result = scan_dnssec_targets(["gone.example.com"], outcomes=sink)
     assert result == []
@@ -606,15 +587,15 @@ def test_outcome_nxdomain_is_answered():
 def test_outcome_no_dnskey_is_answered_findings_unchanged():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_ANSWERED
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     def resolve_side_effect(qname, rdtype, **kwargs):
         return ns_answer if rdtype == "NS" else a_answer
 
     sink = TargetOutcomes(["unsigned.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=resolve_side_effect), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=resolve_side_effect), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                return_value=_mock_dns_response(answer_rrsets=[])), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
@@ -633,7 +614,7 @@ def test_outcome_outer_exception_is_unreachable():
 
 
 def test_outcome_none_sink_unchanged():
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("t")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("t")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         assert scan_dnssec_targets(["dead.example.com"]) == []
 
@@ -641,7 +622,7 @@ def test_outcome_none_sink_unchanged():
 def test_outcome_label_contract_violation_propagates():
     from quirk.scanner.target_outcome import TargetOutcomes, TargetOutcomeContractError
     sink = TargetOutcomes(["not-this-target"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve", side_effect=TimeoutError("t")), \
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve", side_effect=TimeoutError("t")), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         with pytest.raises(TargetOutcomeContractError):
             scan_dnssec_targets(["dead.example.com"], outcomes=sink)
@@ -654,9 +635,9 @@ def test_outcome_label_contract_violation_propagates():
 
 def _ns_ok_resolve(a_ok=True):
     ns_answer = MagicMock()
-    ns_answer.__iter__ = MagicMock(return_value=iter([_mock_ns_answer()]))
+    ns_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_ns_answer()]))
     a_answer = MagicMock()
-    a_answer.__iter__ = MagicMock(return_value=iter([_mock_a_answer()]))
+    a_answer.__iter__ = MagicMock(side_effect=lambda: iter([_mock_a_answer()]))
 
     def resolve_side_effect(qname, rdtype, **kwargs):
         if rdtype == "NS":
@@ -670,7 +651,7 @@ def _ns_ok_resolve(a_ok=True):
 def test_outcome_silent_authoritative_is_unreachable_no_unsigned_row():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["quiet.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve()), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=TimeoutError("udp/53 egress blocked")), \
@@ -688,7 +669,7 @@ def test_outcome_silent_authoritative_none_sink_no_unsigned_row():
     ``unsigned-zone`` row when no sink was passed), which is the false
     "DNSSEC: NONE" D-35 removes.
     """
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve()), \
          patch("quirk.scanner.dnssec_scanner.dns.query.udp_with_fallback",
                side_effect=TimeoutError("udp/53 egress blocked")), \
@@ -700,7 +681,7 @@ def test_outcome_silent_authoritative_none_sink_no_unsigned_row():
 def test_outcome_ns_names_unresolvable_is_unreachable():
     from quirk.scanner.target_outcome import TargetOutcomes, OUTCOME_UNREACHABLE
     sink = TargetOutcomes(["noglue.example.com"])
-    with patch("quirk.scanner.dnssec_scanner.dns.resolver.resolve",
+    with patch("quirk.scanner.dnssec_scanner.dns.resolver.Resolver.resolve",
                side_effect=_ns_ok_resolve(a_ok=False)), \
          patch("quirk.scanner.dnssec_scanner.DNSPYTHON_AVAILABLE", True):
         assert scan_dnssec_targets(["noglue.example.com"], outcomes=sink) == []

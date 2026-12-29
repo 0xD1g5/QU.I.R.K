@@ -428,7 +428,10 @@ def test_redis_tls_error_row_keeps_its_motion_finding():
     """Review iteration 2 CR-01: the dashboard finding for a non-sslyze broker
     error row is unchanged from base 4be74882."""
     from quirk.dashboard.api.routes.scan import _derive_motion_findings
-    assert len(_derive_motion_findings([_redis_tls_timeout_row()])) == 1
+    out = _derive_motion_findings([_redis_tls_timeout_row()])
+    assert len(out) == 1
+    # Phase 279 D-26/D-29: still one row, now INFO "TLS not confirmed" (was LOW "is using TLS").
+    assert (out[0].severity, out[0].title) == ("INFO", "REDIS-TLS TLS not confirmed")
 
 
 def test_broker_marker_check_is_magicmock_safe():

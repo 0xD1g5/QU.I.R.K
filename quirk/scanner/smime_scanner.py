@@ -28,6 +28,7 @@ from cryptography.x509 import (
     load_der_x509_certificate,
     load_pem_x509_certificate,
 )
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from quirk.models import CryptoEndpoint
 from quirk.util.weak_crypto import is_weak_cipher
@@ -103,6 +104,10 @@ def _parse_smime_cert(cert_bytes: bytes) -> "dict | None":
         "key_bits": key_bits,
         "sig_hash": sig_hash,
         "serial": format(cert.serial_number, "x"),
+        # Phase 278 D-58: a serial is unique only per issuer; the SHA-256 fingerprint (lowercase hex, 64
+        # characters) is what identifies one certificate in one directory. Findings and counters read it
+        # from smime_scan_json; no database column.
+        "fingerprint_sha256": cert.fingerprint(hashes.SHA256()).hex(),
         "not_after": not_after.isoformat(),
         "expired": expired,
     }
@@ -337,9 +342,11 @@ def scan_smime_targets(
                         # SAFE — no finding emitted (CONTEXT D-Area-2)
                         continue
 
-                    detail = (
-                        f"{strip_control_chars(user_dn)}|attr={attr_name}|serial={parsed['serial']}"
-                    )
+                    # Phase 278 D-58: "|" is the separator of this detail, and the DN is chosen by the
+                    # directory, so it is replaced as adcs_scanner._bounded does; a DN cannot then carry
+                    # a "|serial=" or "|expired=true" token or an "|attr=" marker into the row.
+                    safe_dn = strip_control_chars(user_dn).replace("|", "/")
+                    detail = f"{safe_dn}|attr={attr_name}|serial={parsed['serial']}"
                     if parsed.get("expired"):
                         detail += "|expired=true"
 

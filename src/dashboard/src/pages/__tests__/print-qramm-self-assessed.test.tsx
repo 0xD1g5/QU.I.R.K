@@ -174,7 +174,7 @@ describe("PrintQRAMM — Phase 231 three-state print rendering", () => {
     const caption = table.previousElementSibling
     expect(caption?.classList.contains("meta")).toBe(true)
     expect(caption?.textContent).toBe(
-      "Counts are practice areas per framework, grouped by how each was assessed.",
+      'Counts are practice areas per framework, grouped by how each was assessed. Areas not assessed are only in the "Not assessed" count.',
     )
 
     const rows = bodyRows(table)
@@ -185,6 +185,17 @@ describe("PrintQRAMM — Phase 231 three-state print rendering", () => {
       expect(cells).toEqual(STATES.map((s) => String(expected[s])))
       expect(rows[i].querySelector("span.badge")).toBeNull()
     })
+  })
+
+  it("counts a pending area only under Not assessed and each framework adds up to 12 (D-12)", async () => {
+    const section = await renderQramm()
+    const rows = bodyRows(tableAfter(section, "Compliance Framework Coverage"))
+    for (const tr of rows) {
+      const cells = Array.from(tr.cells).slice(1).map((c) => Number(c.textContent))
+      expect(cells.reduce((a, b) => a + b, 0)).toBe(12)
+      // Contract scenario: CVI 1.1 measured; SGRM 2.1-2.3 and DPE 3.1 self-assessed; the other seven areas pending.
+      expect(cells).toEqual([1, 4, 7, 0])
+    }
   })
 
   it("uses the shared coverage sentence as the print footnote", async () => {
@@ -285,3 +296,59 @@ describe("PrintPage QRAMM radar — not-assessed labels", () => {
   })
 })
 
+
+// Phase 279 plan 07 D-12: /print reads a dimension's state from all its rows, never the first.
+describe("PrintPage QRAMM — a dimension whose first area is unanswered", () => {
+  // SGRM 2.1 unanswered (pending, no score), 2.2 and 2.3 self-assessed: the dimension is Self-assessed.
+  const rows = ROWS.map((r) =>
+    r.practice_area === "2.1" ? { ...r, coverage_status: "pending" as const, relevance_score: null } : r,
+  )
+
+  it("reads Self-assessed in the scorecard and keeps the score", async () => {
+    const section = await renderQramm(rows)
+    const sgrm = scorecardRow(section, "SGRM")
+    expectChip(sgrm.cells[1], "self-assessed")
+    expect(sgrm.cells[2].textContent).toBe("2.0")
+    expect(sgrm.cells[3].textContent).toBe("2.00")
+  })
+
+  it("has no (not assessed) line on the radar label of that dimension", async () => {
+    const section = await renderQramm(rows)
+    const svg = section.querySelector("svg.qramm-radar")!
+    const label = (dim: string) =>
+      Array.from(svg.querySelectorAll("text")).find((t) => t.querySelector("tspan")?.textContent === dim)
+    expect(label("SGRM")!.querySelectorAll("tspan")[1]).toBeUndefined()
+    expect(label("ITR")!.querySelectorAll("tspan")[1].textContent).toBe("(not assessed)")
+  })
+})
+
+// Phase 279 D-22/D-25: the "why a score is 0" sentence on /print.
+describe("PrintQRAMM — Phase 279 unanswered-areas sentence", () => {
+  it("sits under the Dimension Scorecard table as a .meta line", async () => {
+    const section = await renderQramm()
+    const el = section.querySelector('[data-testid="qramm-unanswered-areas"]')
+    expect(el).not.toBeNull()
+    expect(el!.textContent).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3.",
+    )
+    expect(el!.classList.contains("meta")).toBe(true)
+    expect(el!.previousElementSibling).toBe(tableAfter(section, "Dimension Scorecard"))
+  })
+
+  // Review fix G (UI defect 5): the sentence sat 4 px above the next heading.
+  it("leaves space before the next heading", async () => {
+    const section = await renderQramm()
+    const el = section.querySelector('[data-testid="qramm-unanswered-areas"]')!
+    expect(el.classList.contains("qramm-zero-note")).toBe(true)
+    const css = Array.from(document.querySelectorAll("style")).map((st) => st.textContent ?? "").join("")
+    expect(css).toContain(".qramm-zero-note{margin-bottom:16px}")
+  })
+
+  it("is hidden when no row is pending in an assessed dimension", async () => {
+    const rows = ROWS.map((r) =>
+      r.coverage_status === "pending" && r.dimension !== "ITR" ? { ...r, coverage_status: "self-assessed" as const } : r,
+    )
+    const section = await renderQramm(rows)
+    expect(section.querySelector('[data-testid="qramm-unanswered-areas"]')).toBeNull()
+  })
+})

@@ -51,6 +51,23 @@ const HUMAN_REASON: Record<string, string> = {
  */
 export const NO_TARGET_ANSWERED_DETAIL = /^\d+ of \d+ targets did not answer\b/
 
+/**
+ * Phase 279 review WR-01 (D-35): run_scan._classify_connector_outcomes writes this clause into the
+ * detail of a skipped phase when some targets failed for the chosen reason and others did not
+ * answer for other reasons: "1 of 3 targets were refused by ... (2 more did not answer for other
+ * reasons): ...". Config entries refused as invalid never count in it (they were never probed).
+ * Group 1 is the number of other targets. The Python contract test
+ * (tests/test_scan_coverage_api.py) reads this regex from this file and checks it against the
+ * real detail, and against the details of a phase refused as a whole.
+ */
+export const OTHER_TARGETS_NO_RESULT_DETAIL = /^\d+ of \d+ targets [^:]*?\((\d+) more did not answer for other reasons\)/
+
+/** The number of other targets that gave no result, or 0 when the detail does not say. */
+export function otherTargetsNoResult(detail: string | null | undefined): number {
+  const m = detail ? OTHER_TARGETS_NO_RESULT_DETAIL.exec(detail) : null
+  return m ? Number(m[1]) : 0
+}
+
 /** True when a phase record is a phase that raised, not a skip. */
 export function isPhaseError(p: { reason: string | null; detail: string | null }): boolean {
   return p.reason === "failed" && !(p.detail && NO_TARGET_ANSWERED_DETAIL.test(p.detail))

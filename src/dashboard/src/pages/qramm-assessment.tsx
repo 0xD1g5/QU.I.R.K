@@ -180,6 +180,13 @@ export function AssessmentPage() {
     return m
   }, [questions])
 
+  // Phase 279 D-22: question-number -> practice area, for the unanswered-areas sentence.
+  const qnToArea = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const q of questions) m.set(q.question_number, q.practice_area)
+    return m
+  }, [questions])
+
   // Answer change handler — delegates to QRAMMProvider's debounced persister
   function handleAnswerChange(qn: number, partial: Partial<AnswerState>) {
     ctx.setAnswer(qn, partial)
@@ -330,7 +337,7 @@ export function AssessmentPage() {
         ))}
 
         <TabsContent value="scorecard">
-          <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
+          <ScorecardTab qnToDim={qnToDim} qnToArea={qnToArea} questionsError={questionsError} />
         </TabsContent>
 
         <TabsContent value="compliance">

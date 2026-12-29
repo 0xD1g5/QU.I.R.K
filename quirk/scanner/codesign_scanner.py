@@ -39,7 +39,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from quirk.models import CryptoEndpoint
-from quirk.util.weak_crypto import is_weak_cipher
+from quirk.util.weak_crypto import is_rsa_key_alg, is_weak_cipher
 from quirk.util.log_text import strip_control_chars
 from quirk.util.safe_exc import safe_str
 from quirk.util.target_trust import AmbiguousTargetError, SHAPE_LDAP, parse_target
@@ -173,8 +173,10 @@ def _classify_codesign_severity(parsed: dict) -> "tuple[str | None, list[str]]":
     key_alg = (parsed.get("key_alg") or "").upper()
     key_bits = parsed.get("key_bits")
 
-    # RSA key-size check (threshold: <2048 bits)
-    if key_alg == "RSA" and isinstance(key_bits, int) and key_bits < 2048:
+    # RSA key-size check (threshold: <2048 bits). Phase 277 D-13: an RSA-PSS key
+    # copied from a TLS leaf counts as RSA (is_rsa_key_alg); the file parser here
+    # still reports a PSS key as plain RSA (D-28).
+    if is_rsa_key_alg(key_alg) and isinstance(key_bits, int) and key_bits < 2048:
         reasons.append("weak-rsa-key")
 
     # EC key-size check (threshold: <256 bits) — inline, NOT via is_weak_cipher

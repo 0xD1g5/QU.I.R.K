@@ -114,7 +114,10 @@ def _items(rows: List[dict], dashboard: bool, leg: str) -> List[Tuple[Key, str]]
         if not _in_leg(f, leg):
             continue
         title = f["title"]
-        shown = (canonical_cli_title(title) or title) if dashboard else title
+        # Phase 277 D-06: a report title may be an alias of its canonical form
+        # ("Plaintext Redis listener" for "... (no auth)"), so BOTH sides are
+        # folded through the bridge, exactly as trends.finding_key does.
+        shown = canonical_cli_title(title) or title
         key = (f["host"], int(f.get("port") or 0), str(f["severity"]).upper(), shown)
         out.append((key, title))
     return out

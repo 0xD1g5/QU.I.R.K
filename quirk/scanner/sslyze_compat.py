@@ -21,7 +21,8 @@ Public surface:
   classify_sslyze_exception(exc) -> "api_error" | "error"
   classify_sslyze_import_error(exc) -> (reason, exc_type)
   SslyzeOutcome  (reason, exc_type)
-  FALLBACK_API_ERROR / FALLBACK_ERROR / FALLBACK_NO_CONNECTIVITY / FALLBACK_UNAVAILABLE
+  FALLBACK_API_ERROR / FALLBACK_ERROR / FALLBACK_NO_CONNECTIVITY / FALLBACK_UNAVAILABLE /
+  FALLBACK_NO_SSLYZE_SLOT / FALLBACK_NOT_CONCLUSIVE / FALLBACK_TIMED_OUT / NOT_ASSESSED_FALLBACKS
 """
 from __future__ import annotations
 
@@ -32,6 +33,20 @@ FALLBACK_API_ERROR: Final[str] = "api_error"
 FALLBACK_ERROR: Final[str] = "error"
 FALLBACK_NO_CONNECTIVITY: Final[str] = "no_connectivity"
 FALLBACK_UNAVAILABLE: Final[str] = "unavailable"
+# Phase 278 D-57: no sslyze worker was free for this port (the host already holds its share, or the
+# process limit is reached), so sslyze never ran. Not the server's doing, unlike no_connectivity.
+FALLBACK_NO_SSLYZE_SLOT: Final[str] = "no_sslyze_slot"
+# Phase 278 D-64: the sslyze run of this port was started and did not finish within its deadline (a server that
+# stalls, or sslyze 6 waiting on a worker thread that died). Not "the port is closed": nothing is known.
+FALLBACK_TIMED_OUT: Final[str] = "sslyze_timeout"
+# Phase 278 D-64: the reasons for which a broker TLS row has no sslyze result at all, so the port's TLS was not
+# assessed. Such a row (no version) is out of the scan-error count and the coverage and is subtracted from the
+# Data in Motion gate, exactly like the api-error row (Phase 246 CR-01, WR-01).
+NOT_ASSESSED_FALLBACKS: Final[frozenset] = frozenset({"api_error", "no_sslyze_slot", "sslyze_timeout"})
+# Phase 278-09b D-61: sslyze connected, but no TLS version command (1.2, 1.3) ended conclusively and no suite
+# was accepted (a server limiting connections, a reset or timeout on every probe). Not an observation of the
+# port, so the built-in check runs instead; if that fails too, its own blocker or scan_error stands.
+FALLBACK_NOT_CONCLUSIVE: Final[str] = "not_conclusive"
 
 # Programming/API-shape errors: the installed sslyze does not match what the
 # scanner expects, as opposed to a network or server problem.

@@ -143,10 +143,15 @@ class ScoreData(BaseModel):
     calibration_profile: Optional[str] = None
     calibration_recorded: Optional[bool] = False
     calibration_note: Optional[str] = None
+    # Phase 278 D-16 (SCORE-31): set only when evidence building or scoring
+    # raised on the server; the fixed text, never exception text. Distinct from
+    # the zero-domains-assessed state, which keeps its own statement.
+    not_computed_reason: Optional[str] = None
 
 
 class ConfidenceData(BaseModel):
-    confidence_score: int
+    # Phase 278 D-32: None when confidence could not be computed (never 0).
+    confidence_score: Optional[int] = None
     confidence_rating: str  # HIGH / MEDIUM / LOW / VERY_LOW / NO_DATA
     # 184.1-06 / SC-3 / D-12: optional-with-default keeps the model backward
     # compatible for callers that do not supply it; None on the compute-failure
@@ -172,6 +177,8 @@ class FindingItem(BaseModel):
     description: Optional[str] = None
     remediation: Optional[str] = None
     quantum_risk: Optional[str] = None   # quantum-safety label
+    # Phase 279 D-08/D-18: "Vulnerable", "At Risk" or None; set by the server where the text is set.
+    quantum_risk_class: Optional[str] = None
     source: Optional[str] = None        # scanner type
     category: Optional[str] = None      # Phase 45 — coverage_gap visibility (Q2)
     # Phase 49 D-02: eager compliance attachment surface (forward-compat
@@ -299,12 +306,23 @@ class IdentityFinding(BaseModel):
     description: Optional[str] = None
     remediation: Optional[str] = None
     quantum_risk: Optional[str] = None
+    quantum_risk_class: Optional[str] = None  # Phase 279 D-08/D-18
     source: Optional[str] = None
     algorithm: str           # e.g. "rc4-hmac", "RSA-1024", "RSASHA1"
     # Phase 245 COUNT-08 D-01: per-key/per-cert discriminator; only JWKS keys and SAML weak certs set it.
     instance: Optional[str] = None
     # Phase 256 AGREE-02: e.g. "coverage_gap" (AD CS escalation checks not LDAP-observable).
     category: Optional[str] = None
+
+
+class IdentityCheckState(BaseModel):
+    """Phase 279 D-17: how many checks of one identity protocol did not finish.
+
+    A count and a fixed protocol name only (T-279-06): row text can come from a pushed
+    payload and can hold credentials, so none of it is ever put here.
+    """
+    protocol: str            # KERBEROS / SAML / JWT / DNSSEC / SMIME / ADCS
+    incomplete_count: int    # >= 1; a protocol with none is left out
 
 
 # ---- Motion Findings (Phase 36 DASH-05) ----
@@ -638,6 +656,9 @@ class RoadmapNode(BaseModel):
 class RoadmapData(BaseModel):
     nodes: List[RoadmapNode]
     edges: List[RoadmapEdge]
+    # Phase 278 D-32: set only when evidence building failed, so a page can tell
+    # "no roadmap was computed" from "nothing to do". None otherwise.
+    not_computed_reason: Optional[str] = None
 
 
 # ---- Closure Burndown (Phase 181 SURF-03) ----
@@ -748,6 +769,9 @@ class ScanLatestResponse(BaseModel):
     cbom_components: List[CbomComponent]
     roadmap: RoadmapData
     identity_findings: List[IdentityFinding] = []
+    # Phase 279 D-17: per identity protocol, how many checks did not finish (counts only,
+    # protocols with none left out, card order). Additive: an older payload without it reads [].
+    identity_checks: List[IdentityCheckState] = []
     motion_findings: List[MotionFinding] = []   # NEW — Phase 36 DASH-05
     dar_findings: List[DarFinding] = []          # Phase 39 GAP-04
     hardware_findings: List[HardwareFinding] = []  # Phase 128 HWCOMPAT-07

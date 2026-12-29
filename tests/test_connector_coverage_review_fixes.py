@@ -266,6 +266,25 @@ def test_broker_skip_forwards_driver_in_band_error_rows(tmp_path, monkeypatch):
     assert [e for e in eps if e["error"] == "harness-redis-error"], "driver error row dropped"
 
 
+def test_listed_broker_port_with_only_a_handshake_row_is_stored_as_partial(tmp_path, monkeypatch):
+    """Phase 277: the scan hands the listed ports to the dedupe, so a Redis-only row
+    on a port sslyze was asked about is stored as not enumerated."""
+    row = CryptoEndpoint(host="127.0.0.1", port=9092, protocol="REDIS-TLS",
+                         tls_version="TLSv1.3", cipher_suite="TLS_AES_256_GCM_SHA384")
+    _patch_broker(monkeypatch, redis=[row])
+    seen = {}
+    real = run_scan._attach_broker_scan_json
+
+    def spy(k, r, rd, *a, **kw):
+        seen.update({(e.host, e.port): e.sslyze_fallback for e in rd})
+        return real(k, r, rd, *a, **kw)
+
+    monkeypatch.setattr(run_scan, "_attach_broker_scan_json", spy)
+    phases, _eps = _scan(tmp_path, monkeypatch, _BROKER_CFG)
+    assert phases["broker_scanning"]["status"] == "ran"
+    assert seen == {("127.0.0.1", 9092): "error"}
+
+
 # ------------------------------------------------------------------ B-WR-01
 
 def test_broker_config_advisory_does_not_count_as_answered(tmp_path, monkeypatch):

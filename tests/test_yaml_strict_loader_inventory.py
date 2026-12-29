@@ -15,11 +15,10 @@ EXEMPT = {
     ("quirk/scanner/source_scanner.py", "_bundled_rule_ids"): (
         "bundled rule files shipped as package data, not operator config"
     ),
-    ("quirk/scanner/openapi_scanner.py", "_parse_spec_dict"): (
-        "a scanned target's OpenAPI spec; a scan must not refuse a target's YAML"
-    ),
 }
-assert len(EXEMPT) == 2
+# The OpenAPI scanner's spec parse no longer calls a yaml load function: it composes the
+# document with a SafeLoader, bounds it, then constructs it (278 review fixes).
+assert len(EXEMPT) == 1
 
 DISPOSITIONS = {
     "coded-exit",

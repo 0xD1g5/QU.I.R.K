@@ -78,16 +78,21 @@ const HEALTHCARE_SYSTEM_TYPES = [
 ]
 
 type Subscores = {
-  hygiene: number
-  modern_tls: number
-  identity_trust: number
-  agility_signals: number
-  data_at_rest: number
-  data_in_motion: number
+  hygiene: number | null
+  modern_tls: number | null
+  identity_trust: number | null
+  agility_signals: number | null
+  data_at_rest: number | null
+  data_in_motion: number | null
 }
 
-function safeRisk(subscoreKeys: readonly (keyof Subscores)[], subscores: Subscores): "low" | "medium" | "high" {
-  const vals = subscoreKeys.map((k) => subscores[k])
+// Phase 278 D-17: a null subscore (unassessed, or the score was not computed)
+// is never summed as 0. With nothing assessed there is no risk to show.
+function safeRisk(subscoreKeys: readonly (keyof Subscores)[], subscores: Subscores): "low" | "medium" | "high" | null {
+  const vals = subscoreKeys
+    .map((k) => subscores[k])
+    .filter((v): v is number => v !== null && v !== undefined)
+  if (vals.length === 0) return null
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length
   if (avg >= 18) return "low"
   if (avg >= 10) return "medium"
@@ -190,6 +195,11 @@ export function HealthcarePage() {
                       ))}
                       {!subscores && (
                         <span className="text-xs text-muted-foreground italic">No scan data</span>
+                      )}
+                      {subscores && !risk && (
+                        <span className="text-xs text-muted-foreground italic">
+                          {data?.score?.not_computed_reason ?? "Not computed"}
+                        </span>
                       )}
                       {badge && (
                         <Badge className={badge.className}>

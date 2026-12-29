@@ -13,6 +13,7 @@ from jinja2 import ChoiceLoader, FileSystemLoader, select_autoescape
 from jinja2.sandbox import SandboxedEnvironment
 
 from quirk.util.safe_exc import safe_str
+from quirk.util.openapi_rows import display_hosts  # Phase 278 D-51
 from quirk.util.sanitize import sanitize_scanner_text
 from quirk.reports.content_model import ExecContent, assert_congruent, NOT_COMPUTED_STATEMENT, effective_score_divisor, effective_domain_counts  # D-03 / Phase 98: shared content model
 from quirk.reports.content_model import rollup_computed_score  # 2026-09-14: capped rollup must still divide correctly
@@ -1445,7 +1446,7 @@ def render_html_report(
         sev_counts=sev_counts,
         drivers=score.get("drivers", []),
         findings=findings or [],
-        endpoints=endpoints or [],
+        endpoints=display_hosts(endpoints or []),  # Phase 278 D-51: no userinfo of an old OPENAPI row
         algorithms=algorithms,
         roadmap_now=roadmap_now_ctx,
         roadmap_next=roadmap_next_ctx,

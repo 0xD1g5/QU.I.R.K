@@ -114,7 +114,11 @@ def test_every_finding_type_shows_the_theme_the_database_holds(estate):
                 stored.setdefault((r.host, r.port, r.finding_title), set()).add(r.slug)
         for f in _latest(estate, run):
             title = canonical_cli_title(f["title"]) or f["title"]
-            slugs = stored.get((f["host"], f["port"], title), set())
+            # Phase 277 D-06: the snapshot stores the report's own title, which
+            # for an alias ("Plaintext Redis listener") differs from its
+            # canonical form, so look the row up under either.
+            slugs = (stored.get((f["host"], f["port"], title), set())
+                     | stored.get((f["host"], f["port"], f["title"]), set()))
             story = _story(estate, f, run)
             type_has_theme = any(
                 _select_constituent_findings(kind, titles, [{**f, "title": title}])

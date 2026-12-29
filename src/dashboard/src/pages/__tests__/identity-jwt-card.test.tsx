@@ -67,6 +67,8 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
     expect(within(card).queryByText("Not Scanned")).not.toBeInTheDocument()
   })
 
+  // Phase 279 U-02: the title is cited by docs/UAT-SERIES.md and stays; the card now reads Incomplete
+  // (a phase that tried and got a wrong document), with the same human-text note as before.
   it("shows the unexpected-response skip on the JWT/JWKS card as human text", async () => {
     const phases = [
       ran("kerberos_scanning"),
@@ -79,7 +81,9 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
     render(<IdentityPage />)
 
     const card = cardFor("JWT/JWKS")
-    expect(within(card).getByText("Skipped")).toBeInTheDocument()
+    // Phase 279 D-17/U-02: a phase that tried and got no usable answer reads Incomplete (it read Skipped).
+    expect(within(card).getByText("Incomplete")).toBeInTheDocument()
+    expect(within(card).queryByText("Skipped")).not.toBeInTheDocument()
     expect(within(card).getByText("a target answered with something other than the expected document")).toBeInTheDocument()
     expect(card.textContent).not.toContain("unexpected-response")
     expect(card.textContent).not.toContain("unexpected_response")
@@ -128,7 +132,9 @@ describe("IdentityPage — JWT/JWKS card (IDENT-06)", () => {
     const { IdentityPage } = await import("@/pages/identity")
     render(<IdentityPage />)
 
+    // Phase 279 U-03: the Incomplete JWT card is named first; the phase text after it is unchanged.
     const sentence =
+      "Some checks were not completed (JWT/JWKS), so their result is not known. " +
       "Skipped (JWT) — 1 of 1 targets answered with something other than the expected document: https://idp.example (not a JWKS (no keys array))"
     const el = screen.getByText(sentence)
     expect(el).toBeInTheDocument()

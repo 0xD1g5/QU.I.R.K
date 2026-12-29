@@ -36,7 +36,7 @@ function renderWith(
   const answers = buildAnswers(qnToDim, answeredPerDim)
   return render(
     <QRAMMContext.Provider value={buildCtx(withAnsweredCounts(scoreResult, qnToDim, answers), answers)}>
-      <ScorecardTab qnToDim={qnToDim} />
+      <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} />
     </QRAMMContext.Provider>,
   )
 }
@@ -309,7 +309,7 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
     const answers = buildAnswers(qnToDim, { CVI: 1, SGRM: 1 })
     return render(
       <QRAMMContext.Provider value={buildCtx(null, answers)}>
-        <ScorecardTab qnToDim={qnToDim} questionsError={questionsError} />
+        <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} questionsError={questionsError} />
       </QRAMMContext.Provider>,
     )
   }
@@ -328,7 +328,7 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
     const answers = buildAnswers(qnToDim, { SGRM: 1, DPE: 1 })
     render(
       <QRAMMContext.Provider value={buildCtx(null, answers)}>
-        <ScorecardTab qnToDim={qnToDim} questionsError={false} />
+        <ScorecardTab qnToDim={qnToDim} qnToArea={new Map()} questionsError={false} />
       </QRAMMContext.Provider>,
     )
     const byDim: Record<string, SVGTextElement> = {}
@@ -353,3 +353,42 @@ describe("ScorecardTab — Phase 269 radar not-assessed ticks", () => {
   })
 })
 
+
+// Phase 279 D-22/D-25: where the "why a score is 0" sentence sits on the Scorecard.
+describe("ScorecardTab — Phase 279 unanswered-areas sentence", () => {
+  it("sits under the Dimension Summary table with the UI-SPEC classes", () => {
+    const qnToDim = buildCatalog(30)
+    // 30 questions per dimension; areas of ten questions each: N.1 = first ten, N.2 = next ten, N.3 = rest.
+    const qnToArea = new Map<number, string>()
+    for (const [qn, dim] of qnToDim) {
+      const d = DIMENSIONS.indexOf(dim as Dimension) + 1
+      const idx = (qn - 1) % 30
+      qnToArea.set(qn, `${d}.${Math.floor(idx / 10) + 1}`)
+    }
+    // Answer the first question of each dimension only: areas N.2 and N.3 are unanswered.
+    const answers = buildAnswers(qnToDim, { CVI: 1, SGRM: 1, DPE: 1, ITR: 1 })
+    const score = withAnsweredCounts(
+      { overall: 1, maturity: "Basic", dimensions: { CVI: { score: 0, weighted: 0 }, SGRM: { score: 0, weighted: 0 }, DPE: { score: 0, weighted: 0 }, ITR: { score: 0, weighted: 0 } }, profile_multiplier: 1.0 },
+      qnToDim,
+      answers,
+    )
+    render(
+      <QRAMMContext.Provider value={buildCtx(score, answers)}>
+        <ScorecardTab qnToDim={qnToDim} qnToArea={qnToArea} />
+      </QRAMMContext.Provider>,
+    )
+    const el = screen.getByTestId("qramm-unanswered-areas")
+    expect(el.textContent).toBe(
+      "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 2.2, 2.3, 3.2, 3.3, 4.2, 4.3.",
+    )
+    expect(el.className).toBe("text-xs text-muted-foreground mt-2")
+    const table = screen.getByRole("table")
+    expect(table.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(el.parentElement!.contains(table)).toBe(true)
+  })
+
+  it("is hidden without the catalog's practice areas", () => {
+    renderWith({ overall: 1, maturity: "Basic", dimensions: { CVI: { score: 0, weighted: 0 }, SGRM: { score: 0, weighted: 0 }, DPE: { score: 0, weighted: 0 }, ITR: { score: 0, weighted: 0 } }, profile_multiplier: 1.0 })
+    expect(screen.queryByTestId("qramm-unanswered-areas")).toBeNull()
+  })
+})

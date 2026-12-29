@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { render, screen, cleanup } from "@testing-library/react"
 import { ExecutiveVerdict } from "../ExecutiveVerdict"
 import type { ScanLatestResponse } from "@/types/api"
 import scoreStrings from "@/lib/score-strings.json"
@@ -26,9 +26,9 @@ function makeData(overrides: Partial<ScanLatestResponse> = {}): ScanLatestRespon
     },
     confidence: { confidence_score: 85, confidence_rating: "HIGH", factor_breakdown: {} },
     findings: [
-      { id: 1, finding_key: "1".repeat(64), host: "a", port: 443, severity: "CRITICAL", title: "x", quantum_risk: "Vulnerable" },
-      { id: 2, finding_key: "2".repeat(64), host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk" },
-      { id: 3, finding_key: "3".repeat(64), host: "c", port: 22, severity: "MEDIUM", title: "z", quantum_risk: "Vulnerable" },
+      { id: 1, finding_key: "1".repeat(64), host: "a", port: 443, severity: "CRITICAL", title: "x", quantum_risk: "Vulnerable", quantum_risk_class: "Vulnerable" },
+      { id: 2, finding_key: "2".repeat(64), host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk", quantum_risk_class: "At Risk" },
+      { id: 3, finding_key: "3".repeat(64), host: "c", port: 22, severity: "MEDIUM", title: "z", quantum_risk: "Vulnerable", quantum_risk_class: "Vulnerable" },
     ],
     certificates: [],
     cbom_components: [],
@@ -57,13 +57,21 @@ function makeData(overrides: Partial<ScanLatestResponse> = {}): ScanLatestRespon
 const NOT_COMPUTED_TEXT = scoreStrings.not_computed_statement
 const NO_RATING_TEXT = "Verdict not available: no recognised rating was stored with this scan."
 
+function sentence(): string {
+  const p = document.querySelector("[aria-label='Quantum readiness verdict'] p")
+  return p?.textContent ?? ""
+}
+
 describe("ExecutiveVerdict", () => {
   it("renders the score, band, and harvest-now framing", () => {
     render(<ExecutiveVerdict data={makeData()} />)
     expect(screen.getByText("42")).toBeInTheDocument()
     expect(screen.getByText("NOT QUANTUM-READY")).toBeInTheDocument()
-    // 2 of 3 findings are "Vulnerable" → harvest-now count
+    // 2 of 3 findings have class "Vulnerable" → harvest-now count (279 D-18: counted by class, not text)
     expect(screen.getByText(/exposed to harvest-now-decrypt-later/i)).toBeInTheDocument()
+    expect(sentence()).toBe(
+      "2 of your 3 findings are harvest-now risks, protected by classical crypto that a quantum computer could break later. Another 1 is at risk: it uses a hash, cipher or key exchange that is already weak today.",
+    )
   })
 
   it("surfaces the top negative drivers, sorted, positives excluded", () => {
@@ -88,7 +96,7 @@ describe("ExecutiveVerdict", () => {
       <ExecutiveVerdict
         data={makeData({
           score: { ...makeData().score, score: 88, rating: "EXCELLENT" },
-          findings: [{ id: 1, finding_key: "4".repeat(64), host: "a", port: 443, severity: "LOW", title: "x", quantum_risk: "Safe" }],
+          findings: [{ id: 1, finding_key: "4".repeat(64), host: "a", port: 443, severity: "LOW", title: "x", quantum_risk: "Safe", quantum_risk_class: "Safe" }],
         })}
       />,
     )
@@ -220,5 +228,106 @@ describe("ExecutiveVerdict", () => {
     )
     expect(screen.getByText("91")).toBeInTheDocument()
     expect(screen.getByText("NOT QUANTUM-READY")).toBeInTheDocument()
+  })
+})
+
+// Phase 279 plan 05 (D-08, D-18): counts come from quantum_risk_class, never from the sentence.
+describe("ExecutiveVerdict sentence by class (DASH-19)", () => {
+  type Row = { cls: string | null; text?: string }
+  function rows(h: number, a: number, other: number): Row[] {
+    return [
+      ...Array.from({ length: h }, () => ({ cls: "Vulnerable", text: "RSA key exchange, quantum-vulnerable" })),
+      ...Array.from({ length: a }, () => ({ cls: "At Risk", text: "Weak hash" })),
+      ...Array.from({ length: other }, () => ({ cls: null, text: "Not a quantum risk: NULL suite" })),
+    ]
+  }
+  function render279(list: Row[]) {
+    const findings = list.map((r, i) => ({
+      id: i + 1,
+      finding_key: (i + 1).toString(16).padStart(64, "0"),
+      host: `h${i}`,
+      port: 443,
+      severity: "HIGH",
+      title: `f${i}`,
+      quantum_risk: r.text,
+      quantum_risk_class: r.cls,
+    }))
+    return render(<ExecutiveVerdict data={makeData({ findings })} />)
+  }
+  const TAIL = "protected by classical crypto that a quantum computer could break later."
+  const WEAK = "a hash, cipher or key exchange that is already weak today."
+
+  it.each([
+    [2, 0, 0, `2 of your 2 findings are harvest-now risks, ${TAIL}`],
+    [1, 0, 1, `1 of your 2 findings is a harvest-now risk, ${TAIL}`],
+    [1, 0, 0, `1 of your 1 finding is a harvest-now risk, ${TAIL}`],
+    [2, 1, 1, `2 of your 4 findings are harvest-now risks, ${TAIL} Another 1 is at risk: it uses ${WEAK}`],
+    [1, 2, 0, `1 of your 3 findings is a harvest-now risk, ${TAIL} Another 2 are at risk: they use ${WEAK}`],
+    [0, 2, 1, `2 of your 3 findings are at risk: they use ${WEAK} No finding is classed as a harvest-now risk.`],
+    [0, 1, 1, `1 of your 2 findings is at risk: it uses ${WEAK} No finding is classed as a harvest-now risk.`],
+    [0, 1, 0, `1 of your 1 finding is at risk: it uses ${WEAK} No finding is classed as a harvest-now risk.`],
+    [0, 0, 2, "2 findings across the inventory. No finding is classed as a harvest-now risk."],
+    [0, 0, 1, "1 finding across the inventory. No finding is classed as a harvest-now risk."],
+  ])("h=%i a=%i other=%i gives the whole sentence", (h, a, other, expected) => {
+    render279(rows(h, a, other))
+    expect(sentence()).toBe(expected)
+  })
+
+  it("never says there is no exposure when at-risk findings exist, and drops the old reassurance", () => {
+    render279(rows(0, 3, 0))
+    expect(sentence()).not.toContain("No immediate harvest-now exposure detected")
+    expect(sentence()).toContain("3 of your 3 findings are at risk")
+  })
+
+  it("counts a NULL-suite finding (no class) in the total only, and a DSA finding as harvest-now", () => {
+    render279([
+      { cls: null, text: "Not a quantum risk: NULL suite" },
+      { cls: "Vulnerable", text: "DSA" },
+    ])
+    expect(sentence().startsWith("1 of your 2 findings is a harvest-now risk")).toBe(true)
+  })
+
+  it("does not read the sentence: a text that says Vulnerable or risk without a class counts for nothing", () => {
+    render279([
+      { cls: null, text: "Vulnerable to Shor" },
+      { cls: null, text: "At Risk" },
+    ])
+    expect(sentence()).toBe("2 findings across the inventory. No finding is classed as a harvest-now risk.")
+  })
+
+  it("treats an older server payload with no class field as h=0 and a=0", () => {
+    const findings = [
+      { id: 1, finding_key: "1".repeat(64), host: "a", port: 443, severity: "HIGH", title: "x", quantum_risk: "Vulnerable" },
+      { id: 2, finding_key: "2".repeat(64), host: "b", port: 443, severity: "HIGH", title: "y", quantum_risk: "At Risk" },
+    ]
+    render(<ExecutiveVerdict data={makeData({ findings })} />)
+    // Review IN-01: with no class field at all nothing was classed by anyone, so the sentence says only the total
+    // and does not claim that no finding is a harvest-now risk.
+    expect(sentence()).toBe("2 findings across the inventory.")
+    expect(sentence()).not.toContain("harvest-now")
+  })
+
+  it("one finding with the class key, even null, makes the 'No finding is classed' claim true again", () => {
+    const base = { finding_key: "1".repeat(64), host: "a", port: 443, severity: "HIGH", title: "x", quantum_risk: "x" }
+    const findings = [{ id: 1, ...base, quantum_risk_class: null }, { id: 2, ...base, finding_key: "2".repeat(64) }]
+    render(<ExecutiveVerdict data={makeData({ findings })} />)
+    expect(sentence()).toBe("2 findings across the inventory. No finding is classed as a harvest-now risk.")
+  })
+
+  it("sets the word harvest-now in semibold foreground with no inline colour", () => {
+    render279(rows(2, 1, 0))
+    const spans = Array.from(document.querySelectorAll("p span")).filter((s) => s.textContent === "harvest-now")
+    expect(spans.length).toBe(1)
+    expect(spans[0].className).toContain("font-semibold")
+    expect(spans[0].className).toContain("text-foreground")
+    expect(spans[0].getAttribute("style")).toBeNull()
+  })
+
+  it("leaves the lead line to h: at-risk findings alone do not make it a harvest-now lead", () => {
+    render279(rows(0, 2, 0))
+    expect(screen.getByText("This environment has quantum-readiness gaps to close.")).toBeInTheDocument()
+    cleanup()
+    render279(rows(1, 0, 0))
+    expect(screen.getByText("This environment is exposed to harvest-now-decrypt-later attacks today.")).toBeInTheDocument()
   })
 })

@@ -101,6 +101,12 @@ describe("shadcn destructive variant contrast guard (Phase 218 D-07(2))", () => 
     }
   })
 
+  // Phase 279 plan 09 (D-25 U-01): a badge has no click handler of its own, so hovering it must
+  // not change its colour. The old destructive hover tint is measured nowhere else.
+  it("shadcn destructive Badge variant has no hover background (U-01)", () => {
+    expect(BADGE_VARIANT).not.toMatch(/hover:bg-/)
+  })
+
   it("shadcn destructive Button variant clears AA in both themes", () => {
     for (const [themeName, block] of [["dark", dark], ["light", light]] as const) {
       const bgHex = resolveToken(BUTTON_BG_TOKEN, block, dark)

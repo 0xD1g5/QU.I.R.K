@@ -43,6 +43,7 @@ from quirk.engine.findings_evaluator import (
     report_dedupe_key,
     report_endpoint_findings,
     rest_fuzz_findings,
+    suppressed_http_creds_rows,
     rewrite_http_findings,
     scan_error_findings,
     severity_outranks,
@@ -51,11 +52,12 @@ from quirk.engine.findings_evaluator import (
     unknown_service_findings,
 )
 from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
+from quirk.dashboard.api.finding_source import source_for_row
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 # Phase 238 WR-07: the TLS-row predicates shared with the evaluator and closure.
 from quirk.util.tls_rows import mtls_required_variant, runs_tls_certificate_checks
-from quirk.dashboard.api.schemas import FindingItem, IdentityFinding
+from quirk.dashboard.api.schemas import FindingItem, IdentityCheckState, IdentityFinding
 from quirk.models import CryptoEndpoint
 from quirk.ticketing.base import TicketingChannel
 from quirk.util.weak_crypto import (
@@ -127,7 +129,9 @@ def _member_order(f: FindingItem):
         _natural(f.description),
         _natural(f.remediation),
         _natural(f.title),
-        json.dumps(f.model_dump(exclude={"finding_key"}), sort_keys=True,
+        # Phase 279 D-18: the class is derived from the same facts as the text, so it is not a
+        # tie-break of its own and a finding's key order cannot depend on it.
+        json.dumps(f.model_dump(exclude={"finding_key", "quantum_risk_class"}), sort_keys=True,
                    default=str),
     )
 
@@ -151,12 +155,13 @@ def assign_finding_keys(items: list[FindingItem]) -> list[FindingItem]:
     return items
 
 
-def _evaluator_item(
-    ep: CryptoEndpoint, d: dict, source: str = "tls"
-) -> FindingItem:
+def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
     """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
     (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
-    evaluator dict; the bridge extractor allows it here only."""
+    evaluator dict; the bridge extractor allows it here only.
+
+    Phase 279 D-09/D-19/D-32: a source the builder set wins; otherwise it is the scanner of
+    ``ep`` (``source_for_row``), never a blanket ``tls``."""
     return FindingItem(
         id=ep.id,
         host=ep.host,
@@ -167,14 +172,20 @@ def _evaluator_item(
         description=d.get("description"),
         remediation=d["recommendation"],
         quantum_risk=d.get("quantum_risk"),
+        quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
         category=d.get("category"),
-        source=source,
+        # Phase 276 D-24: the builder's source and instance reach the item
+        # (a dict without them takes the row's scanner and no instance).
+        source=d.get("source") or source_for_row(ep),
+        instance=d.get("instance"),
         sensor_id=ep.sensor_id,
         segment=ep.segment,
     )
 
 
-def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
+def findings_for_endpoint(
+    ep: CryptoEndpoint, *, suppress_http_creds: bool = False
+) -> list[FindingItem]:
     """Every FindingItem one endpoint row yields.
 
     The single-endpoint slice of `_derive_findings` (Phase 202 / 202-03,
@@ -262,8 +273,9 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
     # findings from the builder the report calls, same order as
     # evaluate_endpoints, and stop here (they run no TLS certificate checks).
     if (ep.protocol or "") == "REST_FUZZ":
-        for _d in rest_fuzz_findings(ep):
-            findings.append(_evaluator_item(ep, _d, source="rest_fuzz"))
+        # Phase 278 D-25: the list-level caller says the OPENAPI finding covers it.
+        for _d in ([] if suppress_http_creds else rest_fuzz_findings(ep)):
+            findings.append(_evaluator_item(ep, _d))
         return findings
 
     # Unencrypted HTTP
@@ -278,7 +290,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             description="Service is accessible over plaintext HTTP without TLS.",
             remediation="Enable TLS and redirect HTTP to HTTPS.",
             quantum_risk=None,
-            source="tls",
+            source="service",  # Phase 279 D-19: found by service detection, not by the TLS scanner
             sensor_id=ep.sensor_id,
             segment=ep.segment,
         ))
@@ -351,6 +363,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             description="Server accepts cipher suites with known weaknesses (RC4, DES, NULL, EXPORT, etc.).",
             remediation="Restrict cipher suites to ECDHE/DHE forward-secret suites with AES-GCM or ChaCha20.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18: weak today, no sentence
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -418,6 +431,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
                 f"Migrate to RSA-2048+ or ECDSA P-256 immediately."
             ),
             quantum_risk="Vulnerable",
+            quantum_risk_class="Vulnerable",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -493,6 +507,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             ),
             remediation="Reissue the certificate with a SHA-256 or stronger signature.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18: weak today, no sentence
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -512,6 +527,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
             ),
             remediation="Reissue the certificate with a SHA-256 or stronger signature.",
             quantum_risk=None,
+            quantum_risk_class="At Risk",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -539,6 +555,7 @@ def findings_for_endpoint(ep: CryptoEndpoint) -> list[FindingItem]:
                 "(FIPS 204) or SLH-DSA (FIPS 205)."
             ),
             quantum_risk="Vulnerable",
+            quantum_risk_class="Vulnerable",  # Phase 279 D-18
             source="tls",
             sensor_id=ep.sensor_id,
             segment=ep.segment,
@@ -571,6 +588,8 @@ def _derive_findings(endpoints: list[CryptoEndpoint]) -> list[FindingItem]:
 def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpoint]]:
     """``_derive_findings`` with each item's source row (the same order)."""
     pairs: list[tuple[FindingItem, CryptoEndpoint]] = []
+    endpoints = list(endpoints)
+    suppressed_creds = suppressed_http_creds_rows(endpoints)  # Phase 278 D-25
 
     for ep in endpoints:
         # D-03: skip identity protocol endpoints — handled exclusively by
@@ -581,7 +600,10 @@ def _derive_findings_with_rows(endpoints) -> list[tuple[FindingItem, CryptoEndpo
         ):
             continue
 
-        pairs.extend((f, ep) for f in findings_for_endpoint(ep))
+        pairs.extend(
+            (f, ep) for f in findings_for_endpoint(
+                ep, suppress_http_creds=id(ep) in suppressed_creds)
+        )
 
     # Sort: CRITICAL > HIGH > MEDIUM > LOW > INFO
     pairs.sort(key=lambda p: _SEVERITY_ORDER.get(p[0].severity, 99))
@@ -759,6 +781,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=idf.description,
             remediation=idf.remediation,
             quantum_risk=idf.quantum_risk,
+            quantum_risk_class=idf.quantum_risk_class,  # Phase 279 D-18
             source=idf.source,
             instance=idf.instance,  # Phase 245 COUNT-08: Pydantic drops it otherwise
             category=idf.category,  # Phase 256 AGREE-02
@@ -780,7 +803,8 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
-            source=d.get("source"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
+            source=d.get("source") or source_for_row(row),  # Phase 279 D-19
         ))
     for d in evaluate_container_endpoints(eps):
         findings.append(FindingItem(
@@ -792,7 +816,8 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             description=d.get("description"),
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
-            source=d.get("source"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
+            source=d.get("source") or "container",  # Phase 279 D-19
         ))
     return assign_finding_keys(findings)
 
@@ -912,7 +937,8 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             description=d.get("description"),
             remediation=d.get("recommendation"),  # key name differs at the boundary
             quantum_risk=d.get("quantum_risk"),
-            source=d.get("source"),
+            quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
+            source=d.get("source") or source_for_row(d),  # Phase 279 D-19
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
             category=d.get("category"),  # Phase 256 AGREE-02
@@ -922,3 +948,75 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
     results.sort(key=lambda f: _SEVERITY_ORDER.get(f.severity, 99))
     return results
 
+
+# Phase 279 D-03/D-17: the identity protocols of the Identity page cards, in card order.
+IDENTITY_CHECK_PROTOCOLS = ("KERBEROS", "SAML", "JWT", "DNSSEC", "SMIME", "ADCS")
+
+# A Kerberos row with no scan_error whose encryption types were never read. The scanner builds
+# these with a ``service_detail`` of ``kerberos-etypes-unavailable-<why>`` or
+# ``kerberos-unreachable``. ``kerberos-no-preauth`` and ``etype:...`` rows are results.
+_KERBEROS_NOT_READ_PREFIXES = ("kerberos-etypes-unavailable", "kerberos-unreachable")
+
+
+def _clean_text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def derive_identity_check_states(endpoints) -> list[IdentityCheckState]:
+    """Per identity protocol, how many checks did not finish (Phase 279 D-03, D-17).
+
+    Built from row facts only, never from a finding or its title, and FastAPI-free. A row counts
+    for its protocol when
+
+    * its protocol is one of the six and it has a ``scan_error``;
+    * it is a Kerberos row whose encryption types were not read (``_KERBEROS_NOT_READ_PREFIXES``;
+      the scanner stores some of these with no ``scan_error``);
+    * it is an ``ERROR`` row that ``source_for_row`` attributes to one of the six (a failed target
+      of a phase that ran, ``run_scan._per_target_error_row``; a crashed phase,
+      ``run_scan._wrapped_phase``).
+
+    ``ADVISORY`` rows never count (D-33): a coverage skip is already told by the phase record, and
+    some advisories (the SAML internal-target and JWKS ones) are not failures. The AD CS
+    coverage-gap rows carry no ``scan_error`` and are not failures either.
+
+    A count is a count of checks. One check is one (sensor, protocol, host, area): ``area`` is the
+    ``service_detail`` for AD CS (each failed area of one directory is its own check) and empty for
+    the others (a target is one check however many of its rows carry the error). An ERROR row of a
+    (sensor, protocol, host) that already has a failed protocol row is the same failure and adds
+    nothing; no scanner writes that pair today, the rule keeps a future writer from doubling it.
+    The ERROR row's host is the configured target label, so for SAML and JWT (URL targets) it does
+    not match the protocol row's parsed host and such a pair would count twice: the safe side.
+
+    Only counts and the six fixed protocol names leave this function. Row text can come from a
+    pushed payload and can hold credentials (T-279-06). The count follows the endpoint list it is
+    given, so ``?segment=`` narrows it with the findings; phase coverage stays scan-wide.
+    """
+    areas: dict = {}       # (sensor, protocol, host) -> set of areas, from protocol rows
+    error_only: set = set()  # (sensor, protocol, host) from ERROR rows
+    for ep in endpoints:
+        raw = _clean_text(getattr(ep, "protocol", None)).upper()
+        sensor = _clean_text(getattr(ep, "sensor_id", None))
+        host = _clean_text(getattr(ep, "host", None)).lower()
+        scan_error = _clean_text(getattr(ep, "scan_error", None)).strip()
+        if raw in IDENTITY_CHECK_PROTOCOLS:
+            detail = _clean_text(getattr(ep, "service_detail", None))
+            not_read = raw == "KERBEROS" and detail.startswith(_KERBEROS_NOT_READ_PREFIXES)
+            if not (scan_error or not_read):
+                continue
+            area = detail if raw == "ADCS" else ""
+            areas.setdefault((sensor, raw, host), set()).add(area)
+        elif raw == "ERROR":
+            source = source_for_row(ep).upper()
+            if source in IDENTITY_CHECK_PROTOCOLS:
+                error_only.add((sensor, source, host))
+    totals = {p: 0 for p in IDENTITY_CHECK_PROTOCOLS}
+    for (_sensor, proto, _host), seen in areas.items():
+        totals[proto] += len(seen)
+    for key in error_only:
+        if key not in areas:
+            totals[key[1]] += 1
+    return [
+        IdentityCheckState(protocol=p, incomplete_count=totals[p])
+        for p in IDENTITY_CHECK_PROTOCOLS
+        if totals[p] >= 1
+    ]

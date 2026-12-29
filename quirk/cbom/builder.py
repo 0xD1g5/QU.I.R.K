@@ -40,6 +40,7 @@ from quirk.cbom.classifier import classify_algorithm, sized_key_name
 from quirk.compliance.cmvp import coverage_for_algorithm, historical_for_algorithm  # Phase 81 CMVP-01 / 263 D-17
 from quirk.models import CryptoEndpoint
 from quirk.util.safe_exc import safe_str  # JSONDecodeError sanitization in _extract_ssh_algorithms
+from quirk.util.weak_crypto import is_rsa_key_alg  # Phase 277 D-13
 
 import logging
 
@@ -544,6 +545,17 @@ def _extract_fp(service_detail: str | None) -> str | None:
     return None
 
 
+def _surrogate_alg(alg: str) -> str:
+    """The key-algorithm part of a surrogate key, by family (Phase 277 D-13).
+
+    The code-signing file parser always says ``RSA`` (D-28) while the TLS scanner
+    says ``RSA-PSS`` for an id-RSASSA-PSS key. The same certificate seen through
+    both would otherwise be two CBOM components, so the two RSA names compare as
+    one. Every other name is unchanged.
+    """
+    return "RSA" if is_rsa_key_alg(alg) else alg
+
+
 def _codesign_surrogate_key(ep: "CryptoEndpoint") -> tuple[str, str, str, str] | None:
     """Compute the cross-source surrogate key for a CODE_SIGNING endpoint.
 
@@ -560,7 +572,7 @@ def _codesign_surrogate_key(ep: "CryptoEndpoint") -> tuple[str, str, str, str] |
     alg = str(getattr(ep, "cert_pubkey_alg", "") or "").strip()
     not_after = str(getattr(ep, "cert_not_after", "") or "").strip()
     if subj and alg and not_after:
-        return (sid, subj, alg, not_after)
+        return (sid, subj, _surrogate_alg(alg), not_after)
     return None
 
 
@@ -579,7 +591,7 @@ def _tls_surrogate_key(ep: "CryptoEndpoint") -> tuple[str, str, str, str] | None
     alg = str(getattr(ep, "cert_pubkey_alg", "") or "").strip()
     not_after = str(getattr(ep, "cert_not_after", "") or "").strip()
     if subj and alg and not_after:
-        return (sid, subj, alg, not_after)
+        return (sid, subj, _surrogate_alg(alg), not_after)
     return None
 
 

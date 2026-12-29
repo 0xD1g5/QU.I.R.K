@@ -87,7 +87,7 @@ describe("useQRAMMSession saved-score hydration (D-19)", () => {
     install()
     function Harness() {
       useQRAMMSession()
-      return <ScorecardTab qnToDim={buildCatalog()} />
+      return <ScorecardTab qnToDim={buildCatalog()} qnToArea={new Map()} />
     }
     render(<Harness />, { wrapper })
     await waitFor(() =>

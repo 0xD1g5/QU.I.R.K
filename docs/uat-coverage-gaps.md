@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1579
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 39, OBSOLETE 2, PASS 1405, SKIP_OTHER 79
-- Open GAP (drainable) cases: 52
+- Total case headings: 1723
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 54, OBSOLETE 2, PASS 1534, SKIP_OTHER 79
+- Open GAP (drainable) cases: 67
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (52 cases, all series)
+## Open GAP Worklist (67 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -70,6 +70,21 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-271-08 | 271 | The measured SCORING_VERSION 4.1 to 4.2 movement on the fixture corpus matches the published table | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families |
 | UAT-272-08 | 272 | The closure movement table from the fixture run matches the recorded measurement | no substitute coverage: the movement table is a one-off fixture script run and parent tree red run recorded in PAIRING-MOVEMENT.md, not a collected pytest node |
 | UAT-273-05 | 273 | CLAUDE.md lists the cli-reference freshness gate among the generator-drift gates | no substitute coverage: CLAUDE.md is gitignored in the public repo and is checked on disk only, so no collected test reads it |
+| UAT-276-12 | 276 | A live scan of the repaired dnssec and adcs lab profiles and of a Samba KDC matches the oracles | no substitute coverage: the run needs Docker and a Samba container and is a recorded live run in the untracked 276-evidence directory, not a collected pytest node; UAT-276-10 covers the lab zone files without Docker |
+| UAT-276-13 | 276 | The readiness score moves only where a newly recorded error row sits behind it | no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 276-SCORE-MOVEMENT.md, not a collected pytest node |
+| UAT-277-22 | 277 | A live Redis that answers -NOAUTH or -DENIED is titled Plaintext Redis listener | no substitute coverage: neither lab Redis has a password and protected mode is off, so a live -NOAUTH or -DENIED reply was not produced; UAT-277-07 covers the titles with loopback stand-ins and stored rows |
+| UAT-278-46 | 278 | The lab cannot prove the DNSSEC-08 check against a real validating chain | no substitute coverage: the chaos lab cannot prove the DNSSEC-08 check, so it is shown by unit tests with stubbed resolvers only |
+| UAT-278-47 | 278 | The impacket wire tests of the identity scanners run only where impacket is installed | no substitute coverage: the impacket wire tests skip in the Linux Full Suite job, so a green CI run does not show them and they were run on this Mac only |
+| UAT-278-48 | 278 | A real Microsoft Active Directory with and without AD CS was never measured | no substitute coverage: no Microsoft Active Directory was ever measured, the AD CS facts are proven against stand-ins and the Samba lab only |
+| UAT-278-49 | 278 | A password-protected Redis and an RSA-PSS leaf certificate exist only as local stand-ins | no substitute coverage: a password-protected Redis and an RSA-PSS certificate exist only as local stand-ins, no real server or CA was used |
+| UAT-278-50 | 278 | A real fix of Kafka and RabbitMQ was not driven to a clean verdict | no substitute coverage: only Redis was driven to a clean verdict with a real fix on the lab, Kafka and RabbitMQ were not driven to clean |
+| UAT-278-51 | 278 | The connection limit rule on ports 465, 993 and 995 and on IMAP and POP3 is shown only against loopback peers | no substitute coverage: the connection-limit rule on ports 465, 993 and 995 and on IMAP and POP3 is proven against loopback peers only, a live limit was driven on Postfix ports 25 and 587 alone |
+| UAT-278-52 | 278 | The suite check and the identity scanners were run on Python 3.14 locally and 3.11 only in CI | no substitute coverage: the code ran on Python 3.14 locally and Python 3.11 runs only in CI, so the first 3.11 run of this phase is the Linux Full Suite job |
+| UAT-278-64 | 278 | Real mail servers and brokers with a connection limit were not scanned after the review fixes | no substitute coverage: the review-fix rules are shown against loopback peers only, not against real servers with a connection limit, on sslyze 6.3.1 and 7.1.0 |
+| UAT-278-65 | 278 | A peer that answers connections at random can rarely read clean | no substitute coverage: a peer that answers connections at random can still read clean, which the double confirmation does not rule out |
+| UAT-279-19 | 279 | The Executive counts change after the upgrade and no score, finding key or findings file moves | no substitute coverage: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed |
+| UAT-279-25 | 279 | The Motion tables fit a 1024 px window without sideways scrolling | no substitute coverage: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger |
+| UAT-279-30 | 279 | No report file shows QRAMM | no substitute coverage: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 

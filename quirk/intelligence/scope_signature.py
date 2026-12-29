@@ -403,11 +403,26 @@ _FAMILY_SPEC: Dict[str, _FamilySpec] = {
         enable_attr="enable_broker",
         evidence_field="broker_scan_json",
         timing_key="broker_scanning",
+        # Phase 277 D-30: AMQPS joins the set. Before, a RabbitMQ TLS row had no
+        # family, so closure refused every finding at its host:port; the label
+        # was never wrong enough to matter while a listed RabbitMQ TLS port was
+        # stored as KAFKA-TLS. ``_broker_evidence_row`` still places
+        # ``broker_scan_json`` on any other clean broker row first.
         protocols=frozenset(
-            {"KAFKA-TLS", "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-TLS", "REDIS-PLAIN"}
+            {"KAFKA-TLS", "KAFKA-PLAIN", "AMQP-PLAIN", "AMQPS", "REDIS-TLS", "REDIS-PLAIN"}
         ),
     ),
 }
+
+# Phase 277 D-30: the broker rows whose label alone says a plaintext listener
+# answered, so the row is its own evidence for its host:port.
+_BROKER_PLAINTEXT_LABELS = frozenset({"KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN"})
+# The rest of the family: TLS listeners, whose suites the row alone cannot vouch for.
+_BROKER_TLS_FAMILY_LABELS = _FAMILY_SPEC["broker"].protocols - _BROKER_PLAINTEXT_LABELS
+
+
+# Phase 278 D-19: the email rows that carry a TLS handshake (every label of the family), for the suite verdict.
+EMAIL_TLS_FAMILY_LABELS = _FAMILY_SPEC["email"].protocols
 
 
 # Phase 180 D-14: reverse index built once at import from _FAMILY_SPEC, never
@@ -446,7 +461,100 @@ def endpoint_has_family_evidence(endpoint: Any, family: Optional[str]) -> bool:
     spec = _FAMILY_SPEC.get(family) if family else None
     if spec is None:
         return False
-    return _has_evidence(getattr(endpoint, spec.evidence_field, None))
+    value = getattr(endpoint, spec.evidence_field, None)
+    if family == "kerberos":
+        # 276 D-38(a) (review CR-02): a Kerberos row proves a weak etype is gone
+        # only when it lists etypes. A principal-unknown, KRB-ERROR or
+        # unreachable row carries a kerberos_scan_json with an empty list, which
+        # is not an observation of the KDC's etypes. Per row only; the estate-wide
+        # health (``assess_probe_health``) is unchanged.
+        return _kerberos_lists_etypes(value)
+    if family == "broker":
+        # 277 D-30: ``broker_scan_json`` sits on ONE row per scan, so asking it of
+        # the row at a finding's host:port stranded every other broker port. The
+        # row itself is the evidence: no scan_error, and either a TLS version
+        # (the handshake completed) or a plaintext broker label (the family's
+        # own greeting was answered). Per row only; estate-wide health
+        # (``assess_probe_health``) keeps its rule. A row marked
+        # ``sslyze_fallback`` did not enumerate the port's cipher suites, so it
+        # cannot answer for one that did.
+        if getattr(endpoint, "scan_error", None) or getattr(endpoint, "sslyze_fallback", None):
+            return False
+        return bool(getattr(endpoint, "tls_version", None)) or (
+            getattr(endpoint, "protocol", None) in _BROKER_PLAINTEXT_LABELS
+        )
+    if family == "email":
+        # 278 D-36: ``email_scan_json`` sits on ONE row per host, the lowest port (25, written even when
+        # it did not answer), so a finding on 465, 587, 143, 993, 110 or 995 could never close. The row is
+        # its own evidence: the carrier row as before, or any row that completed a handshake in this scan
+        # (no scan_error, no tls_blocker_reason, no sslyze_fallback, a tls_version). A fallback row did
+        # not enumerate the port's suites, so it cannot answer for one that did.
+        if _has_evidence(value):
+            return True
+        return bool(
+            getattr(endpoint, "tls_version", None)
+            and not getattr(endpoint, "scan_error", None)
+            and not getattr(endpoint, "tls_blocker_reason", None)
+            and not getattr(endpoint, "sslyze_fallback", None)
+        )
+    return _has_evidence(value)
+
+
+def tls_suite_check_allows_closure(
+    endpoints: Any, labels: Any = None
+) -> bool:
+    """Phase 277 review D-36, neutral since Phase 278 D-20: may these rows (one host:port, this
+    scan) close a weak-cipher-suite finding?
+
+    The row stores one suite, so a handshake-level row says nothing about the other suites the
+    port accepts. Closure needs a complete enumeration (sslyze, TLS 1.0, 1.1, 1.2 and 1.3 all
+    finished, a suite accepted, none flagged; D-41) of the port in this scan: ``tls_suite_check``
+    is ``clean`` on a TLS row of one of ``labels`` and no such row there says ``weak``. NULL (not
+    enumerated, partial, a row from before the column) and ``weak`` refuse. A port that now answers
+    only in plaintext has no TLS row, and the finding is gone with the TLS listener (D-30).
+    ``labels`` defaults to the broker TLS labels; email passes ``EMAIL_TLS_FAMILY_LABELS``.
+    """
+    wanted = _BROKER_TLS_FAMILY_LABELS if labels is None else labels
+    verdicts = [
+        getattr(ep, "tls_suite_check", None)
+        for ep in endpoints
+        if getattr(ep, "protocol", None) in wanted
+    ]
+    if "weak" in verdicts:
+        return False
+    if "clean" in verdicts:
+        return True
+    return not verdicts
+
+
+def _kerberos_lists_etypes(value: Any) -> bool:
+    """True iff stored ``kerberos_scan_json`` carries a non-empty ``etypes`` list."""
+    return _kerberos_etype_doc(value) is not None
+
+
+def kerberos_etype_realm(value: Any) -> Optional[str]:
+    """The realm (upper-cased) whose etypes a stored ``kerberos_scan_json`` lists.
+
+    None when it lists no etypes or names no realm. 276 D-47: closure compares it
+    with the realm the finding came from, because a finding's identity is host,
+    port and title and one KDC can answer for more than one realm.
+    """
+    doc = _kerberos_etype_doc(value)
+    realm = doc.get("realm") if doc else None
+    return (realm.strip().upper() or None) if isinstance(realm, str) else None
+
+
+def _kerberos_etype_doc(value: Any) -> Optional[Dict[str, Any]]:
+    """The parsed ``kerberos_scan_json`` when it lists etypes, else None."""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, dict):
+        return None
+    etypes = value.get("etypes")
+    return value if isinstance(etypes, list) and etypes else None
 
 
 def probe_family_rechecked(probe_health: Dict[str, Any], family: Optional[str]) -> bool:

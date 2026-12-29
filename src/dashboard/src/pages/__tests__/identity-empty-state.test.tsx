@@ -110,7 +110,8 @@ describe("IdentityPage — protocol summary cards, no scan data (UAT-7-34)", () 
     expect(within(kerberos).getByText("Skipped")).toBeInTheDocument()
     expect(within(kerberos).getByText(/internal targets refused by server policy/)).toBeInTheDocument()
 
-    expect(within(cardFor("JWT/JWKS")).getByText("Skipped")).toBeInTheDocument()
+    // Phase 279 D-17/U-02: unexpected-response is a phase that tried without a usable answer: Incomplete.
+    expect(within(cardFor("JWT/JWKS")).getByText("Incomplete")).toBeInTheDocument()
 
     expect(within(cardFor("DNSSEC")).getByText("Not Scanned")).toBeInTheDocument()
     expect(screen.getAllByText("Not Scanned").length).toBe(3)

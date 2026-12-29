@@ -14,6 +14,9 @@ import {
   ASSESSMENT_PRINT_CLASS,
   QRAMM_COVERAGE_SENTENCE,
   dimensionsAssessedLabel,
+  dimensionStateFromRows,
+  unansweredAreasFromRows,
+  unansweredAreasSentence,
   overallDisplayState,
   overallMaturityLabel,
   suppressedOverallLabel,
@@ -85,15 +88,16 @@ const PRINT_CSS = [
   "td{padding:5px 8px;border-bottom:1px solid var(--print-border);vertical-align:top}",
   ".badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600}",
   ".sev-CRITICAL{background:var(--print-critical);color:var(--print-fg-inverse)}",
-  ".sev-HIGH{background:var(--print-high);color:var(--print-fg-inverse)}",
+  ".sev-HIGH{background:var(--print-high);color:var(--print-fg-on-light)}",
   ".sev-MEDIUM{background:var(--print-medium);color:var(--print-fg-on-light)}",
   ".sev-LOW{background:var(--print-low);color:var(--print-fg-on-light)}",
   ".sev-INFO{background:var(--print-neutral);color:var(--print-fg-inverse)}",
-  ".qs-Safe{background:var(--print-safe);color:var(--print-fg-inverse)}",
+  ".qs-Safe{background:var(--print-safe);color:var(--print-fg-on-light)}",
   ".qs-At-Risk{background:var(--print-medium);color:var(--print-fg-on-light)}",
   ".qs-Vulnerable{background:var(--print-critical);color:var(--print-fg-inverse)}",
   ".qs-Unknown{background:var(--print-neutral);color:var(--print-fg-inverse)}",
   ".meta{color:var(--print-muted);font-size:12px;margin-top:4px}",
+  ".qramm-zero-note{margin-bottom:16px}",
   ".score-row{display:flex;gap:32px;flex-wrap:wrap;margin:16px 0}",
   ".score-item{text-align:center;min-width:80px}",
   ".score-number{font-size:28px;font-weight:600}",
@@ -231,10 +235,23 @@ function PrintCbom({ components }: { components: CbomComponent[] }) {
 export function PrintRoadmap({
   nodes,
   projectedScore,
+  notComputedReason,
+  liftsNotComputedReason,
 }: {
   nodes: RoadmapNode[]
   projectedScore?: number | null
+  // Phase 278 D-32: evidence building failed, so no roadmap exists (not "nothing to do").
+  notComputedReason?: string | null
+  // Phase 278 D-32: scoring failed; the items stay but carry no lift.
+  liftsNotComputedReason?: string | null
 }) {
+  if (notComputedReason) {
+    return (
+      <p className="meta">
+        Migration roadmap not computed. {notComputedReason}
+      </p>
+    )
+  }
   if (!nodes.length) return <p className="meta">No migration roadmap generated.</p>
   const grouped: Record<string, RoadmapNode[]> = {}
   for (const n of nodes) {
@@ -247,6 +264,9 @@ export function PrintRoadmap({
       {/* Phase 201 LIFT-05: projected line + advisory render before the
           grouped list, and only when projectedScore is not null — no
           placeholder paragraph in its absence. */}
+      {liftsNotComputedReason && (
+        <p className="meta">Score lifts not computed. {liftsNotComputedReason}</p>
+      )}
       {projectedScore != null && (
         <p className="meta">
           Projected score if all items resolved: {formatScoreNumber(projectedScore)}
@@ -428,13 +448,16 @@ function PrintQRAMM({
   const itrPt  = [cx - (itrScore  / 4) * r, cy] as const
   const polygon = [cviPt, sgrmPt, dpePt, itrPt].map(([x, y]) => `${x},${y}`).join(" ")
 
-  // Phase 231 D-21b: a dimension's state comes from its rows' coverage_status (all rows of a
-  // dimension share it); a dimension with no rows at all is Not assessed.
+  // Phase 231 D-21b, Phase 279 D-12: a dimension's state comes from ALL its rows' coverage_status
+  // (rows of one dimension can differ, an unanswered practice area reads pending beside answered
+  // ones); a dimension with no rows at all is Not assessed.
   const dimensionState: Record<string, AssessmentState> = {}
   for (const d of QRAMM_DIMS) {
-    const first = complianceRows.find((row) => row.dimension === d)
-    dimensionState[d] = first ? stateFromCoverageStatus(first.coverage_status) : "not-assessed"
+    dimensionState[d] = dimensionStateFromRows(complianceRows, d)
   }
+
+  // Phase 279 D-22/D-25: why a dimension score reads 0, from the same rows.
+  const unansweredSentence = unansweredAreasSentence(unansweredAreasFromRows(complianceRows))
 
   const naCvi = dimensionState["CVI"] === "not-assessed"
   const naSgrm = dimensionState["SGRM"] === "not-assessed"
@@ -554,6 +577,9 @@ function PrintQRAMM({
           </tr>
         </tbody>
       </table>
+      {unansweredSentence != null && (
+        <p className="meta qramm-zero-note" data-testid="qramm-unanswered-areas">{unansweredSentence}</p>
+      )}
       {scoreStale && (
         <p className="meta" data-testid="qramm-print-score-stale">
           {ASSESSMENT_LABEL.stale}: answers changed after this score was saved.
@@ -561,7 +587,7 @@ function PrintQRAMM({
       )}
 
       <h3>Compliance Framework Coverage</h3>
-      <p className="meta">Counts are practice areas per framework, grouped by how each was assessed.</p>
+      <p className="meta">Counts are practice areas per framework, grouped by how each was assessed. Areas not assessed are only in the &quot;Not assessed&quot; count.</p>
       <table>
         <thead>
           <tr>
@@ -753,8 +779,18 @@ export function PrintPage() {
               domains from the headline is exactly what produces the nulls. */}
           <div className="score-row">
             <div className="score-item">
-              <div className="score-number">{score.score ?? "—"}</div>
-              <div className="score-label">Overall Readiness ({score.rating})</div>
+              {/* Phase 278 D-16/D-17: a server failure prints "Not computed" and the
+                  API's reason, never a dash that could pass for an unassessed score
+                  and never "(null)". */}
+              <div className="score-number">
+                {score.not_computed_reason ? "Not computed" : (score.score ?? "—")}
+              </div>
+              <div className="score-label">
+                Overall Readiness{score.rating && !score.not_computed_reason ? ` (${score.rating})` : ""}
+              </div>
+              {score.not_computed_reason && (
+                <div className="score-cap-reason">{score.not_computed_reason}</div>
+              )}
               {/* SCORE-04 / D-09/D-10 (184.4): band-cap reason, shown when the
                   band was capped by an open CRITICAL finding (BAND severity floor). */}
               {score.rating_cap_reason && (
@@ -795,7 +831,9 @@ export function PrintPage() {
             </div>
           </div>
           <p className="meta">
-            Confidence: {confidence.confidence_rating} ({confidence.confidence_score}%)
+            {confidence.confidence_score === null
+              ? "Confidence: not computed"
+              : `Confidence: ${confidence.confidence_rating} (${confidence.confidence_score}%)`}
           </p>
           {showScanCoverage && coverage && (
             <div className="print-coverage" data-testid="print-scan-coverage">
@@ -845,7 +883,12 @@ export function PrintPage() {
         {/* Section 6: Migration Roadmap (text list — no Cytoscape graph in print per UI-SPEC) */}
         <div className="print-section">
           <h2>Migration Roadmap</h2>
-          <PrintRoadmap nodes={roadmap.nodes} projectedScore={data.projected_score ?? null} />
+          <PrintRoadmap
+            nodes={roadmap.nodes}
+            projectedScore={data.projected_score ?? null}
+            notComputedReason={roadmap.not_computed_reason ?? null}
+            liftsNotComputedReason={score.not_computed_reason ?? null}
+          />
         </div>
 
         {/* Section 6b (Phase 259 D-08): Hardware PQC Advisory, absent with no hardware findings.

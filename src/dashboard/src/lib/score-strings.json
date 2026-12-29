@@ -1,5 +1,6 @@
 {
   "generated_by": "quirk.reports.content_model.dump_score_strings_json",
   "medium_ceiling_reason_template": "{count} open MEDIUM finding{plural} — score limited to {ceiling}",
-  "not_computed_statement": "Readiness score not computed — no domain had assessable evidence."
+  "not_computed_statement": "Readiness score not computed — no domain had assessable evidence.",
+  "score_failed_statement": "Score not computed: scoring failed on the server; see the server log."
 }

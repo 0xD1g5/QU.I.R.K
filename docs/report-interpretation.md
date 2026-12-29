@@ -76,7 +76,9 @@ In 5.28.0, the error recorded when source code scanning cannot run (see *Scan Co
 
 Identity Trust measures certificate and identity-protocol health. This subscore captures expired and self-signed certificates (which cause browser warnings and break trust chains), weak Kerberos, SAML, DNSSEC, S/MIME and AD CS configurations where those scanners ran, and rewards services that enforce mutual TLS (mTLS). A Kerberos result with no encryption-type data does not count as identity evidence: a placeholder row, an unreachable or never-probed KDC, or a KDC error reply leaves Identity Trust unassessed unless something else assesses it. The impact values in the §3.1–§3.4 tables are the default (balanced) profile weights.
 
-A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm, then reads it from the directory; when neither names one, the target gets a `kerberos-unreachable` coverage row whose reason begins "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" and lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `exception`, the same as a KDC error reply), so it lowers coverage, confidence and the scan-error count, and adds a Trends outage, rather than lowering the identity score. The target was probed, so the Kerberos phase reads "ran" and the report does not say the entry was refused or never probed. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
+A Kerberos target written as an IP address is never scanned under the address as its realm (Phase 266). The scanner asks the KDC for the realm over TCP and then UDP, then reads it from the directory. When neither names one, the target gets a `kerberos-unreachable` coverage row with `realm` empty. Its reason says what happened. "the KDC did not answer: the target is an IP address, nothing replied on TCP or UDP port 88, ..." means nothing replied, so check that the host runs a KDC and is reachable. "realm unknown: the target is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use the KDC's host name" means the KDC replied without a realm. Either reason lists the steps tried. That row is not identity evidence, and it counts as a scan error (category `exception`, the same as a KDC error reply), so it lowers coverage, confidence and the scan-error count, and adds a Trends outage, rather than lowering the identity score. The target was probed, so the Kerberos phase reads "ran" and the report does not say the entry was refused or never probed. The fix is to list the KDC by host name. Where the realm is found, an IP-address target can now show its encryption types, so weak etypes (RC4, DES) that were hidden behind a principal-unknown row can appear and lower the score.
+
+A Kerberos target written as a host name is first tried under its last two labels as the realm. A domain controller in a child domain (`dc.ad.corp.com` serving `AD.CORP.COM`) answers that with a wrong-realm or unknown-principal error, so the scanner asks the same host for the realm its reply names, then the realm its placeholder reply and the directory's rootDSE name, then its own parent domain, and reports the realm that answers. It is reported once, under that realm. If no realm answers, the first row stays and the realms tried are stored with it. If a realm the host itself named answers "principal unknown", that row is reported under that realm, so a probe principal that does not exist is not hidden behind a wrong-realm error; set `kerberos_probe_principal` to an account that exists. The extra requests appear as failed ticket requests in the domain controller's log. If a realm the host itself named could not be reached (no reply, or no time left before the target's deadline), the scan reports an error that names the realm (on the reported row, or as one extra row when another realm on the host gave encryption types): it counts as one scan error and shows as the INFO "Informational protocol observation" with that text. A Kerberos row that lists no encryption types never proves a weak encryption type is gone, so a later scan that finds only such a row at that host and port does not mark the earlier Kerberos finding as resolved.
 
 | Driver | Max Impact | Trigger |
 |--------|-----------|---------|
@@ -86,9 +88,11 @@ A Kerberos target written as an IP address is never scanned under the address as
 | mTLS enforcement | +6 pts | At least one service requires mutual TLS (it verifies the client's identity). A presence credit, granted once: further mTLS services add nothing, so scanning more of them cannot raise the score |
 | Weak Kerberos encryption types | −10 pts | DES, RC4 or AES-128 Kerberos encryption types detected |
 | Weak SAML signing key | −8 pts | SAML metadata signing key rated weak |
-| Weak DNSSEC signing algorithm | −8 pts | DNSSEC zones signed with a weak algorithm, or left unsigned |
-| S/MIME problems | −2 pts each | Weak S/MIME signing algorithm, expired S/MIME certificate, or weak S/MIME key (three separate drivers) |
-| AD CS problems | −2 pts each | Weak AD CS template, template misconfiguration, weak signing algorithm, or an ESC4/5/7/8 coverage gap (four separate drivers) |
+| Weak DNSSEC signing or chain of trust | −8 pts | DNSSEC zones signed with a weak algorithm, left unsigned, using NSEC, or whose DS record does not match their keys. A zone counts once however many of its keys are weak, so this driver counts the same zones the DNSSEC findings list |
+| S/MIME problems | −2 pts each | Weak S/MIME signing algorithm, expired S/MIME certificate, or weak S/MIME key (three separate drivers). One certificate counts once, also when the directory lists it under two attributes, and a 256-bit EC key is not weak. A certificate is identified by its SHA-256 fingerprint. Rows stored by scans made before 4.3 have no fingerprint and use the serial number, so a second certificate that shares a serial number with the first can stay hidden until the next scan. A scan error row counts nothing |
+| AD CS problems | −2 pts each | Weak AD CS template, template misconfiguration, weak CA key or signature (an RSA key under 2048 bits, or a weak hash), or an ESC4/5/7/8 coverage gap (four separate drivers). Only real facts count: a CA or template that is merely named like a weakness costs nothing, and a row that is a scan error is not identity evidence |
+
+**A directory with no AD CS (4.3).** When the directory reports that it has no such container, the target has no certification authority to assess. That is neither a failure nor a pass: its error row and its four coverage-gap rows cost nothing, and they do not make Identity Trust count as assessed. The same directory inside a larger estate is not penalised (an estate that scored 73 with the error row scores 75). If the directory is the only thing in the scan, there is nothing else to measure and the scan has no computed score (see "Score not computed" in section 3.6). A failed bind or a failed read is still a scan error and still costs points.
 
 > **Client Conversation — Identity Trust:**
 > "Identity Trust measures certificate health. Expired and self-signed certs cause browser warnings and break trust chains — clients see padlock errors before you even get to quantum risk. The mTLS bonus reflects services that require both parties to authenticate, which is a positive signal for your zero-trust posture."
@@ -106,11 +110,11 @@ Agility measures how ready you are to swap out cryptographic algorithms when the
 | Certificate key types undetermined | −8 pts | Certificates were observed and at least one was not recognised as RSA, EC, EdDSA or post-quantum: no key type was recorded, or the key type is another algorithm such as DSA (treated as the worst case, the same penalty as a classical key). It applies even when other certificates on the scan are post-quantum: one post-quantum certificate does not excuse the undetermined ones, and the post-quantum credit below is counted separately. When classical keys were also found, the classical penalty applies instead, never both |
 | Post-quantum key exchange or certificate key | +8 pts | At least one endpoint negotiated the hybrid post-quantum key exchange X25519MLKEM768, or at least one certificate key is ML-DSA, SLH-DSA or a composite key that includes one (the earlier names Dilithium and SPHINCS+, and Falcon / FN-DSA, count too). A post-quantum or composite key name on a result that carries no certificate, such as a KMS or token-signing key, earns nothing and is not counted as a classical certificate key either. One credit, never both. Only the key exchange lifts the 84 ceiling (§3.6); a post-quantum certificate key alone does not. The TLS scanner records an ML-DSA or SLH-DSA leaf certificate with its key name and expiry date, so that certificate earns the credit and counts as an observed certificate. A scan run from a host whose own OpenSSL is too old to probe the key exchange (older than 3.5) records an advisory instead, and that advisory is not a hybrid detection: it earns no credit here and does not lift the 84 ceiling. The reason is that the scanning host could not test the target, so nothing post-quantum was observed; the advisory names the cause, and re-scanning from a host with OpenSSL 3.5 or later gives a real answer. The evidence counts these advisories as `pqc_probe_inconclusive_count`, which the score does not read |
 | Bearer token weak algorithm | −6 pts | Number of assessable endpoints whose bearer token carries a declared algorithm the CBOM classifier rates quantum-vulnerable or does not recognise. RS256, PS256, ES256, EdDSA and HS256 count, and so does a name the classifier does not know (an unrecognised algorithm is never assumed quantum-safe); `ML-DSA-44/65/87` and the SLH-DSA parameter sets do not (a token declaring `alg:none`, or no `alg`, is not counted here: a scan reports it as the CRITICAL finding "Bearer token is unsigned (alg:none)", and `quirk analyze-token` still flags it offline) |
-| OpenAPI plaintext servers | −4 pts | Number of assessable endpoints whose OpenAPI spec declares `http://` servers |
 | Code-signing cert weak algorithm | −6 pts | Number of assessable endpoints with a code-signing certificate that the code-signing scanner flagged: a weak algorithm (RSA < 2048-bit, EC < 256-bit, or SHA-1), an expired certificate, or one expiring within 90 days (`agility_codesign_weak_algo_ratio`) |
-| Active REST fuzz crypto-posture findings | −4 pts | Number of assessable endpoints with CRITICAL/HIGH crypto-posture findings from active REST fuzzing. Since scoring v4.2 that means `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows only; `tls_downgrade_accepted` (LOW) and `hsts_missing` (MEDIUM) do not count here |
 
-Since scoring v4.2 (Phase 271) REST fuzz results are findings on every surface, not only inventory rows. There are five, with the titles and severities in [`docs/configuration.md`](configuration.md#findings-produced) ("REST Fuzzing"): CRITICAL "JWT algorithm confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". The last one is the `http_creds` row. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. The plaintext server itself is still scored through "OpenAPI plaintext servers" above and the OpenAPI scanner's HIGH `plaintext_server` row. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none.
+Two drivers that scoring 4.0 to 4.2 listed here, "OpenAPI plaintext servers" and "Active REST fuzz crypto-posture findings", are gone in scoring 4.3. Each fact was charged twice: once by the driver and once by the severity ceiling of the finding it raises. The ceiling (section 3.6) is now the one charge. A stored OpenAPI or fuzz row that raises no finding moves nothing. A `config.yaml` that still sets either weight (`agility_openapi_plaintext_ratio`, `agility_fuzz_crypto_posture_ratio`) loads without a warning and the value is ignored.
+
+Since scoring v4.2 (Phase 271) REST fuzz results are findings on every surface, not only inventory rows. There are five, with the titles and severities in [`docs/configuration.md`](configuration.md#findings-produced) ("REST Fuzzing"): CRITICAL "JWT algorithm confusion: server accepted a forged HS256 token", HIGH "Weak TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)", MEDIUM "HSTS header missing on HTTPS API" and MEDIUM "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". The last one is the `http_creds` row. It is a statement about the spec (an `http://` server plus declared authentication); QUIRK never sends a credential to an `http://` URL to test it. When the same scan also read an OpenAPI spec that declares a plaintext server, that fact is one finding, the HIGH "API spec declares a plaintext HTTP server" (section 5), and the `http_creds` finding is not shown beside it; its credentials fact moves into the HIGH finding's text. Because the fuzzer now sends your `--auth-*` credential on its ordinary HTTPS probes, it reaches endpoints that used to answer 401, so `hsts_missing` and `alg_confusion` rows can appear where earlier scans had none. Since 4.3 the command-line report lists these fuzz findings too, and its score equals the dashboard's: before, a `--fuzz` scan could show a good score and no fuzz finding in the report while the dashboard showed the same scan as POOR.
 
 The "High-impact findings ratio" driver that earlier scoring versions listed here no longer exists. Open CRITICAL and HIGH findings now limit the headline score through the ceilings described in §3.6, not through the agility subscore.
 
@@ -145,6 +149,9 @@ apply the same rules to each email row:
   described as using TLS, and its description does not claim the server answered: a scan stored
   before Phase 265 can hold a no-route or DNS-failure row here, which never got an answer.
 
+Since Phase 279 the tab also raises weak-suite rows to HIGH and non-PFS mail to MEDIUM, as the Findings list
+does, and shows a Finding column and a severity badge on every broker row (§32.4).
+
 **Hosts the email scanner did not probe (Phase 265).** The email scanner probes every host where
 the port scan found a TLS listener or any other open port. A target host with no scanned port that
 answered is not probed, and the scan names it in INFO
@@ -153,7 +160,8 @@ ports to `scan.ports_tls` and re-scan.
 
 **Plaintext Redis on any scanned port (Phase 265).** The port-fingerprint stage sends a Redis
 PING to ports that do not complete a TLS handshake. A real Redis reply records the port as
-plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)", instead of MEDIUM
+plaintext Redis and raises HIGH "Plaintext Redis listener (no auth)" (or, since Phase 277, HIGH
+"Plaintext Redis listener" when the reply was `-NOAUTH` or `-DENIED`), instead of MEDIUM
 "TLS handshake blocked assessment". This happens even when the broker scanner is off.
 
 These changes move the scores of estates that have a mail server without STARTTLS, an unreachable
@@ -222,6 +230,8 @@ at all." Instead the report shows an explicit statement: *"Readiness score not c
 had assessable evidence."* Treat a not-computed report as a scan-configuration problem to fix, not
 a security finding.
 
+**Score not computed because scoring failed (Phase 278).** The same state also appears when QUIRK could not build or score the evidence on the server. Then `/api/scan/latest` still answers with the findings and certificates, but the score, the rating, the six subscores, the confidence score, the projected score and the score lifts of the roadmap are all empty, never 0 and never POOR, and the reason reads "Score not computed: scoring failed on the server; see the server log." The server log holds the details; the message to the browser never carries exception text. The Executive page, the /print page, the Roadmap, Data at Rest and Healthcare pages show "Not computed" and that reason, with no gauge, no verdict band and no projected score. When only the confidence calculation fails, the score stays and "Confidence not computed" is shown. Treat it as a server problem to fix, not as a finding about the estate.
+
 **Unassessed subscores render as an em-dash, not a zero.** On the dashboard executive page, a
 subscore category with no assessable evidence renders as `—` in place of a numeric gauge, in the
 same layout slot a real gauge would occupy — a `0` there would misrepresent an untested category as
@@ -239,7 +249,7 @@ changes — not just the underlying findings — a score computed under one scor
 directly comparable to one computed under another, even for the identical estate. The executive
 and scorecard markdown, the HTML and DOCX reports, the dashboard executive page and
 `intelligence-{stamp}.json` carry a version marker next to the headline score, currently
-`Scoring version: 4.2` (on the dashboard, hovering it shows `scoring v4.2 — not comparable with v4.1 or
+`Scoring version: 4.3` (on the dashboard, hovering it shows `scoring v4.3 — not comparable with v4.2 or
 earlier scores`), for
 exactly this reason; see `CHANGELOG.md`'s 5.25.0 entry for the v3 migration decision record.
 The dashboard's Export PDF (`/print`), trend timeline, scan history and Compare page show scores
@@ -248,7 +258,7 @@ files to make old and new scores artificially comparable, so compare those only 
 scoring version. The dashboard keeps no per-scan score: its trend timeline, scan history and
 Compare page rescore every past scan from its stored endpoints with the current scoring code and
 with that scan's own recorded calibration (see "One scan, one calibration" below), so
-an old scan shows a v4.2 score there. Saved report files, `intelligence-{stamp}.json` files and
+an old scan shows a v4.3 score there, so the whole history moves together after an upgrade and a delta between two stored scans stays honest. Only the Executive page shows the version; Compare, Trends, History and /print carry no marker. Saved report files, `intelligence-{stamp}.json` files and
 merge-run records keep the version they were written with: a scan from 2026-09-14 whose
 intelligence file records `scoring_version: "3.0"` and a score of 15 (computed 61) reads 18
 (computed 71) when the dashboard rescored it under 4.0, before the 4.1 changes.
@@ -310,6 +320,24 @@ two are fuzz rows alone with no companion, so the scores sit just under the ceil
 were measured, not predicted. On the dashboard, hovering the marker shows `scoring v4.2 — not
 comparable with v4.1 or earlier scores`, and `CHANGELOG.md` records the same movement.
 
+**What moves under scoring v4.3.** v4.3 keeps the v4 curve, the remaining weights and every ceiling. It changes which stored rows reach a ceiling or a counter, so the same estate can score differently under the same arithmetic. The movement was measured, not predicted: over 171 fixture families, 4 rose, 14 fell, 1 is no longer computed, 18 moved without a change of the headline number and 134 did not move; over 172 estates (the clean companion estate (75) alone, and with each family added), 6 rose, 12 fell, 12 moved without a change of the headline number and 142 did not move. Every change is attributed to one rule.
+
+Falls:
+
+- A weak suite is a finding on broker and mail ports. A broker or mail TLS port whose complete suite check found a weak accepted suite now raises HIGH "Weak cipher suite on broker TLS endpoint" or "Weak cipher suite on email TLS endpoint", also when the suite the server negotiates first is better (see section 5). Suites that already cost points with no finding behind them (NULL, anonymous, export-grade, DES, 3DES, RC4, RC2, IDEA, MD5) are now named by one. That HIGH finding limits the score to 61 on the clean estate: the largest fall is 16 points for a family (84 to 68) and 14 for the estate (75 to 61). No weak-suite row scores higher than before, on any of 564 suite names checked.
+- A plaintext server in an OpenAPI spec is a HIGH finding (75 to 61 on the estate) and an operation without authentication is a MEDIUM finding, so a stored spec rescores lower.
+- Identity counters read what the findings read. DNSSEC NSEC and DS mismatch now cost one point each in Identity Trust. An S/MIME certificate that was hidden by a serial-number collision becomes visible only after a rescan with fingerprints, and then costs its HIGH: 75 to 61 on the estate.
+
+Rises:
+
+- The two removed agility drivers: +1 point where the row is not at a ceiling.
+- A directory without AD CS: 73 to 75 inside an estate.
+- A mail port that limits connections: 74 to 75 on all six STARTTLS and implicit mail labels, because it is no longer charged as missing STARTTLS or as plaintext.
+- The largest rise is two points, on a clean estate that also holds an OpenAPI or REST fuzz scan error, or an AD CS container that was not found. They are two different reasons. An OpenAPI or REST fuzz scan error goes from 71 to 73 because the same row was charged twice, once as a scan error and once by the removed agility driver, and the second charge is gone; the scan error itself still costs two points (75 without the row). The AD CS container goes from 73 to 75 because it is no longer an error.
+
+A scan that is only a directory with no AD CS container used to read 81 GOOD; it now has no computed score.
+
+
 **Expect scores to drop under scoring v3, and that is the intended correction.** Every reference
 estate the project re-scored dropped (a 31-host estate went from 87 to 18). v3 makes two
 changes a client will notice:
@@ -323,7 +351,7 @@ changes a client will notice:
   like any other finding: the CRITICAL JWT algorithm confusion (`alg_confusion`) and the HIGH weak-cipher
   finding (`cipher_weak`) raise the CRITICAL and HIGH ceilings, the MEDIUM HSTS and plaintext-spec
   findings (`hsts_missing`, `http_creds`) raise only the MEDIUM ceiling of 95 (below), and the LOW
-  legacy-TLS finding (`tls_downgrade_accepted`) raises no ceiling. The ceiling
+  legacy-TLS finding (`tls_downgrade_accepted`) raises no ceiling. Since scoring v4.3 the OpenAPI findings count the same way (the HIGH plaintext-server finding raises the HIGH ceiling, the MEDIUM unauthenticated-operations finding the MEDIUM ceiling), and so does a weak suite on a broker or mail port (HIGH). These ceilings are the one charge for those facts. The ceiling
   *compresses* the score into the permitted range rather than flattening it, so remediation still
   moves the number — a capped estate is not a frozen one.
 - **A perfect classical score no longer reaches 100.** An estate with no observed hybrid
@@ -510,20 +538,27 @@ The table below maps common finding titles to their plain-English explanation an
 | JWT algorithm confusion: server accepted a forged HS256 token | CRITICAL | (REST fuzz, `--fuzz-jwt-alg-confusion`) The API accepted a token QUIRK re-signed with HS256 using the server's published verification key as the shared secret, so anyone who can read that key can mint accepted tokens. It is reported only when the same path refused a control token with a bad signature (401 or 403), so a public endpoint that ignores the token is not reported | Pin the accepted algorithm per key on the server and reject HS256 wherever an asymmetric key verifies the token |
 | HSTS header missing on HTTPS API | MEDIUM | (REST fuzz) No successful (2xx or 3xx) HTTPS response in the run carried a Strict-Transport-Security header. Error responses are not judged, and a missing header over plain HTTP is not reported | Send Strict-Transport-Security with a max-age of at least 31536000 on every HTTPS response |
 | Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested) | MEDIUM | (REST fuzz) The OpenAPI spec declares an `http://` server and declared authentication. Read from the spec, never tested against the server | Change the spec's servers to `https://` and serve the API only over TLS |
+| API spec declares a plaintext HTTP server | HIGH | (Phase 278) The OpenAPI or Swagger 2 spec you gave the scan lists an `http://` server, so a client that follows the spec sends its requests and the answers without encryption. The text reads "The API specification lists a plain-HTTP server at *host*:*port*, so a client that follows it sends its requests and the answers without encryption, where anyone on the network path can read or change them." and always ends "This was read from the spec; it was not tested against the server." One finding per host and port. The port is the one the server entry declares, or 80 when it declares none. When the spec also declares authentication the text adds that credentials sent to this server would travel unencrypted, and a REST fuzz `http_creds` finding for the same scan is not shown beside it. An `http` server entry that names no usable host (for example `http://`, or a host given by a variable with no usable default) still raises one finding, with host `unknown` and the text "one or more plain-HTTP servers that do not name a usable host". A server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is a development entry: an INFO row, no finding, no points. A private address such as 10.0.0.5 is not. Swagger 2 specs count when `schemes` contains `http` and `host` is given. It never closes by itself (see "OpenAPI findings never close" below) | Serve the API over HTTPS only: change the server entry in the spec to the HTTPS scheme, and redirect or close the plaintext HTTP port |
+| API operations without authentication | MEDIUM | (Phase 278) The spec declares no security requirement for one or more operations. One finding per API (host and port), with the number of operations and up to 20 `METHOD path` entries; "N more are not listed" says how many were left out. Read from the spec and not tested against the server, so it says nothing about what the server really enforces. It is also raised for a spec whose only server is loopback, because the operations are unauthenticated whatever the server. It never closes by itself | Confirm that each listed operation is meant to be public. For the others, declare a security requirement in the spec and enforce it on the server |
 | TLS certificate expired | CRITICAL | Certificate past its `Not After` date | Renew certificate immediately |
 | TLS certificate is self-signed | HIGH | Certificate not issued by a trusted CA | Replace with CA-issued cert |
 | TLS certificate issued by untrusted CA | MEDIUM | Certificate chain does not validate to a trusted root | Replace with a cert from a trusted CA, or install the correct chain |
 | TLS certificate uses a weak signature hash | HIGH / LOW | (5.29) The server's leaf certificate is signed with SHA-1, MD5, MD4 or MD2, hashes with practical collision attacks. HIGH for a CA-issued leaf; LOW for a self-signed leaf, which already carries the HIGH "TLS certificate is self-signed". Only the leaf is checked: intermediate certificates are not stored | Reissue the certificate with a SHA-256 or stronger signature |
 | TLS handshake blocked assessment | MEDIUM | The TLS handshake failed or timed out, so the negotiated version, cipher suite and certificate could not be assessed. An HTTP service that answered on the same TLS port is folded into this one finding, whatever order the two rows were stored in | Validate service config; add to exclusions if expected |
 | TLS capability enumeration incomplete | MEDIUM | The TLS handshake completed and the negotiated version was recorded, but a later step failed: listing the supported versions and cipher suites, or (when the certificate could not be parsed) recording the certificate itself. The error detail says which. The endpoint keeps the findings that were observed (legacy TLS, expired or self-signed certificate, weak key) and gains this finding, because weaker protocols or suites the server also offers may be missing. An endpoint whose handshake itself failed still gets only "TLS handshake blocked assessment" | Re-scan the endpoint and check that it answers repeated connections and non-default protocol offers |
-| TLS certificate uses quantum-vulnerable {alg} key | MEDIUM | The leaf certificate key is RSA, ECDSA or EdDSA (Ed25519, Ed448), all broken by a large quantum computer. The title names the key algorithm (for example "TLS certificate uses quantum-vulnerable RSA key"). One finding per certificate key; an ECDSA key under 256 bits is HIGH under its own "undersized ECDSA key" title instead. An ECDSA or RSA key whose size was not recorded (stored as 0) is not undersized and keeps this MEDIUM. The dashboard's older "Quantum-vulnerable algorithm: ..." title is retired and no longer appears | Plan migration to a post-quantum or hybrid certificate when your CA offers one |
+| TLS certificate uses quantum-vulnerable {alg} key | MEDIUM | The leaf certificate key is RSA (including RSA-PSS, see "RSA-PSS keys" below), ECDSA or EdDSA (Ed25519, Ed448), all broken by a large quantum computer. The title names the key algorithm (for example "TLS certificate uses quantum-vulnerable RSA key"; an RSA-PSS key keeps the "RSA" title and says RSA-PSS in the description). One finding per certificate key; an ECDSA key under 256 bits is HIGH under its own "undersized ECDSA key" title instead. An ECDSA or RSA key whose size was not recorded (stored as 0) is not undersized and keeps this MEDIUM. The dashboard's older "Quantum-vulnerable algorithm: ..." title is retired and no longer appears | Plan migration to a post-quantum or hybrid certificate when your CA offers one |
 | Kerberos weak etype: *name* | CRITICAL / HIGH | The KDC accepts a weak Kerberos encryption type: DES etypes are CRITICAL, RC4-HMAC is HIGH. AES-128 and AES-256 are not weak and raise no finding. One finding per host, port and etype, on both the report and the dashboard | Disable RC4-HMAC and DES etypes in the KDC configuration; enforce AES-256 as the minimum |
-| DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY. A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. That answer must also carry the authoritative-answer (AA) flag, with or without `connectors.dnssec_resolver`: a configured resolver only locates the zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has NS records but none of whose nameserver names resolves to an address: the scanner then asks the configured resolver itself and trusts its answer without AA. A name with no NS records (for example `www.example.com`) is not a zone: it gives no row. Each of the zone's nameservers is asked in turn and the first authoritative NOERROR answer decides, so the result does not depend on nameserver order. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA (a referral or lame server), or no answer moves on to the next nameserver; only when none answers authoritatively is the zone a target that did not answer, not an unsigned zone: it gives no DNSSEC finding. When another zone answered, the failing zone gets an error row (an INFO "Informational protocol observation" that counts as one scan error and can lower confidence); when no zone answered, the connector is skipped (§22); MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
+| DNSSEC: *condition* | CRITICAL / HIGH / MEDIUM | One finding per zone condition, on both surfaces. CRITICAL for a signing algorithm that is broken (RSASHA1, RSASHA1 with NSEC3, RSAMD5, DSA); HIGH for an unsigned zone ("DNSSEC: NONE"), a SHA-1 DS digest or a DS record that matches no DNSKEY. DS records are read from the parent zone's nameservers, never from the zone itself, and the chain is judged for each nameserver on its own: when only some nameservers fail, the finding names them. A SHA-1 DS digest is reported even beside a SHA-256 DS. An unsigned zone gets no DS check. The scanner compares key tags only: it does not validate signatures or the chain up to the root. A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. That answer must also carry the authoritative-answer (AA) flag, with or without `connectors.dnssec_resolver`: a configured resolver only locates the zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has NS records but none of whose nameserver names resolves to an address: the scanner then asks the configured resolver itself and trusts its answer without AA. A name with no NS records (for example `www.example.com`) is not a zone: it gives no row. Every distinct nameserver address of the zone is asked, so the result does not depend on nameserver order: if any authoritative answer carries a DNSKEY the zone is signed, and it is unsigned only when every authoritative answer lacks one. A SERVFAIL, REFUSED or NXDOMAIN reply, a NOERROR reply without AA (a referral or lame server), or no answer is not an authoritative answer; only when none answers authoritatively is the zone a target that did not answer, not an unsigned zone: it gives no DNSSEC finding. When another zone answered, the failing zone gets an error row (an INFO "Informational protocol observation" that counts as one scan error and can lower confidence); when no zone answered, the connector is skipped (§22); MEDIUM for NSEC records, which let a client walk the zone. A key-signing and a zone-signing key on the same algorithm give one finding, not two. The advice for a weak algorithm follows RFC 8624 (migrate to algorithm 13 or 15) and notes that both are still quantum-vulnerable | Re-sign the zone with a current algorithm; track DNSSEC post-quantum work |
 | Plaintext Kafka listener detected | HIGH | A broker port answered a Kafka ApiVersions request without TLS, so topic data and SASL credentials cross the network unencrypted. The port must send back a Kafka reply: a port that only accepts the connection, or that answers as Redis, AMQP or TLS, is not reported. A Kafka broker older than 0.10 has no ApiVersions request and is not detected | Disable the PLAINTEXT listener or restrict access to it; require SSL or SASL_SSL |
 | Plaintext AMQP listener detected | HIGH | A broker port answered the AMQP protocol header with an AMQP reply (a Connection.Start frame, or the AMQP header a broker sends back when it does not support the requested version) without TLS. A port that sends a TLS alert, a Redis or Kafka reply, an exact copy of the probe's own header (an echo service), or nothing is not reported | Disable plaintext AMQP; require AMQPS for every client |
-| Plaintext Redis listener (no auth) | HIGH | A port answered a Redis PING with a real Redis reply (`+PONG`, `-NOAUTH` or `-DENIED`) without TLS. Since Phase 265 the port-fingerprint stage also sends this PING, so plaintext Redis is found on any scanned port, not only on the broker scanner's default ports; it used to read MEDIUM "TLS handshake blocked assessment" or "Unknown open service" there. One row per host and port. A POP3 `+OK` greeting, a `-ERR` line or an array reply is not Redis | Enable TLS and require AUTH; bind the plaintext port to localhost only, or disable it |
+| Plaintext Redis listener (no auth) | HIGH | A port answered a Redis PING with `+PONG` without TLS: the server asks for no password. Since Phase 265 the port-fingerprint stage also sends this PING, so plaintext Redis is found on any scanned port, not only on the broker scanner's default ports; it used to read MEDIUM "TLS handshake blocked assessment" or "Unknown open service" there. One row per host and port. A POP3 `+OK` greeting, a `-ERR` line or an array reply is not Redis | Enable TLS and require AUTH; bind the plaintext port to localhost only, or disable it |
+| Plaintext Redis listener | HIGH | (Phase 277) A port answered a Redis PING without TLS, but not with `+PONG`. `-NOAUTH`: the server asks for a password, but the password and every command and value after it cross the network in clear text. `-DENIED`: protected mode refused this remote client, yet the listener is reachable in plaintext. A row stored before the reply was recorded reads the same title and says the reply is not known, so whether a password is asked for is not known; rescan to record it. Same severity, same remediation and same identity as the "(no auth)" title, so closure, tickets, Trends and Compare never show the change of title as a change. `-NOPERM` is not read as Redis | Enable TLS and require clients to use it; bind the plaintext port to localhost only, or disable it. For `-DENIED`, do not switch protected mode off to allow remote plaintext access |
+| Weak cipher suite on broker TLS endpoint | HIGH | A Kafka, RabbitMQ (AMQPS) or Redis TLS port accepts at least one weak suite. QUIRK runs a complete suite check on the port (TLS 1.0 to 1.3) and raises the finding when it found a weak suite, **also when the suite the server negotiates first is better** (for example TLS 1.3 with the weak TLS 1.2 suites left in place), and also when the row stores no TLS version. The description names the weak suites and says what is true for them: "no encryption" (NULL), "no server authentication" (anonymous), "export-grade, broken cipher or hash" (export, DES, 3DES, RC4, RC2, IDEA, MD5), "RSA key exchange (no forward secrecy)", or "static key exchange (no forward secrecy)". It never calls an ECDHE or DHE suite non-forward-secret, and ECDHE or DHE with AES-CBC is not flagged. When a stronger suite is also offered it says "A stronger suite is also offered, but the weak ones remain available to any client that proposes them." One finding per host and port. The port's type comes from the broker's own greeting; when none was answered the description adds "The type of broker on this port could not be confirmed: it answered none of the Kafka, AMQP or Redis greetings, so the protocol label is a best guess." It closes only after a complete rescan of that port found no weak suite (the operators guide, "When Weak cipher suite on broker TLS endpoint closes") | Disable the weak suites named above; offer only TLS 1.2 with ECDHE and AES-GCM or CHACHA20-POLY1305, and TLS 1.3. Where RSA or static key exchange is named, plan the key exchange migration to ML-KEM (FIPS 203) |
+| Broker scanner did not probe some target hosts | INFO | (Phase 277) Some target hosts had no open port among the scanned ports, so the broker scanner did not contact them. The finding names up to ten hosts. Those hosts were not probed; it does not mean they are clean or run no broker. It is a coverage notice and does not move the score or confidence. The scan can also end before the broker check because no host had an open port, or be a resumed scan with no open-port record; the text says which | Name any host that should be checked for message brokers in connectors.broker_targets (host, or host:port for a non-default port), then re-scan |
 | Mail service does not offer STARTTLS | HIGH | (Phase 265) A mail server answered on port 25, 587, 143 or 110 but did not offer STARTTLS. On port 25, mail between servers travels in cleartext. On 587, 143 and 110, user credentials and message content travel in cleartext. A server that offers STARTTLS and then fails the upgrade is a scan error instead, and an unreachable mail port raises nothing | Port 25: enable STARTTLS and publish MTA-STS or DANE so sending servers require it. Other ports: enable STARTTLS and require it, or move clients to the implicit-TLS port (465, 993 or 995) |
 | STARTTLS downgrade risk on SMTP | MEDIUM | Port 25 negotiated TLS through STARTTLS, which an active attacker can strip. On the dashboard Data in Motion tab it reads "SMTP STARTTLS susceptible to stripping (port 25)". Raised only when TLS was actually negotiated | Enforce MTA-STS (RFC 8461) or DANE (RFC 7672) so sending servers cannot be stripped to plaintext |
+| Weak cipher suite on email TLS endpoint | HIGH | (Phase 278) A mail port (SMTP 25, 465, 587, IMAP 143, 993, POP3 110, 995) accepts at least one weak suite. The same rule, the same kinds of weak suite and the same description as the broker finding above; the text says "server", never "broker". Raised also when the stored suite is better, and also for a server that speaks only TLS 1.0 or 1.1. It closes only when a later scan's complete check of the same port reads `clean`: an unfinished check (verdict empty) and a still-weak server both leave it open, and it is closed per port | Disable the weak suites named above; offer only TLS 1.2 with ECDHE and AES-GCM or CHACHA20-POLY1305, and TLS 1.3 |
+| Non-PFS cipher suite on email TLS endpoint | MEDIUM | A mail port negotiated an ECDHE suite below TLS 1.3. ECDHE gives forward secrecy but stays quantum-vulnerable. It is no longer raised for a suite that the HIGH finding names (a NULL or anonymous suite is HIGH only). It is not a closure row: no later scan marks it closed | Prefer TLS 1.3 AEAD suites and plan migration to ML-KEM (FIPS 203) |
 | Email scanner did not probe some target hosts | INFO | (Phase 265) Some target hosts had no scanned port that answered, so the email scanner had no evidence they are live and did not probe them for mail. The finding names up to ten hosts. Those hosts were not probed; it does not mean they are clean or run no mail service. It is a coverage notice and does not move the score or confidence | Add the mail ports (25, 465, 587, 143, 993, 110, 995) to `scan.ports_tls` for any host that should be checked for mail, then re-scan |
 | S/MIME certificate uses a weak signature hash | HIGH | An S/MIME certificate published in the directory is signed with SHA-1 or MD5. The finding names the certificate holder's distinguished name (sanitised). The scanner reads the directory and no mail | Reissue the certificate from a CA that signs with SHA-256 or stronger |
 | S/MIME certificate uses undersized RSA key | HIGH | An S/MIME certificate has an RSA key below 2048 bits | Reissue with an RSA key of at least 2048 bits and revoke the old certificate |
@@ -532,7 +567,9 @@ The table below maps common finding titles to their plain-English explanation an
 | AD CS CA certificate uses undersized RSA key | HIGH | The certification authority's certificate has an RSA key below 2048 bits | Reissue the CA certificate with a stronger key |
 | AD CS certificate template allows ESC1 / ESC2 / ESC3 escalation | HIGH | A certificate template lets an enrollee supply the subject (ESC1), allows any purpose (ESC2) or carries the certificate request agent EKU (ESC3) | Tighten the template and its enrollment permissions |
 | AD CS certificate template carries the Subordinate CA EKU | MEDIUM | A partial LDAP-observable signal for ESC6, not ESC6 itself: ESC6 is a CA-level flag LDAP cannot read. AD CS rows stored from older scans as HIGH for this condition now read MEDIUM | Review the template; verify the CA's EDITF_ATTRIBUTESUBJECTALTNAME2 flag directly |
-| AD CS escalation checks not observable over LDAP | INFO | The escalation classes (ESC4, ESC5, ESC7, ESC8) that LDAP cannot show were not checked. Raised once per host and port. It is a coverage gap and counts in the Identity score | Assess the CA and templates with a tool that can read the CA's RPC, web-enrollment and registry settings |
+| AD CS escalation checks not observable over LDAP | INFO | The escalation classes (ESC4, ESC5, ESC7, ESC8) that LDAP cannot show were not checked. Raised once per host and port. It is a coverage gap and counts in the Identity score, except for a directory that reported no AD CS container: that target is not assessed and its gap rows cost nothing | Assess the CA and templates with a tool that can read the CA's RPC, web-enrollment and registry settings |
+| AD CS checks not completed | INFO | One or more AD CS checks on this host and port gave no result, so QUIRK could not assess part of the AD CS configuration. The description names what was lost: all AD CS checks (the bind failed or no configuration naming context was found), the search for CAs or for templates (an error, or an LDAP result other than success; entries returned before it stopped are still assessed and the checks "may be incomplete"; a search that stopped before any entry says the checks were not run), one CA whose certificate is missing or unreadable (the CA is named), or checks lost because the directory schema lacks attributes they read (the attributes and the checks, such as ESC1, are named). **No finding for the lost part is not a clean result.** The row counts as one scan error, unlike the email notice, so it lowers confidence. When the directory reports "no such object" for the CA or template container, the text says AD CS may not be installed there, the scan account may not be allowed to see it, or the search base may be wrong, that QUIRK cannot tell which, and that this is neither a scan failure nor a clean result. It still counts as a scan error, because the checks asked for produced no result. Two different lost areas on one host are two findings. Older scans stored these rows too; they now read with this title instead of "Informational protocol observation" | Restore the lost check as the description says (the account's read access, the schema, the CA's published certificate) and re-scan. If AD CS is not used on that directory, remove the target. If it is, check that the target belongs to the forest where AD CS is installed and that the account can read `CN=Public Key Services` (`adcs_search_base` applies only when the directory publishes none) |
+| DNSSEC checks not completed | INFO | The DS check, the NSEC check or both gave no result for this zone: the parent zone's nameservers gave no authoritative DS answer, or the NSEC query timed out, errored or came back non-authoritative. The DNSKEY check can also be incomplete: some of the zone's nameservers were not heard (silent, SERVFAIL, non-authoritative, unusable keys, never asked, or the address of the name could not be looked up) or a DNSKEY record could not be read, and the description names them, because a weak key, a broken DS chain or signing served only by them was not examined; this applies to signed and unsigned zones. The description names the check that was lost. **No DS, NSEC or DNSSEC finding for the zone is not a clean result.** The row counts as one scan error, unlike the email notice, so it lowers confidence, and it keeps this scan from marking earlier findings for the zone as resolved. A zone none of whose nameservers answered at all still reads "Informational protocol observation" and is not a clean result either | Follow the recommendation, which names the cause (a nameserver, the scanner's DNS resolver, an unreadable DNSKEY record, or the scan's time budget), and re-scan; check that the scanning host can reach the parent zone's nameservers (or the `dnssec_resolver` port) |
 | SSH quantum planning advisory | INFO | Raised for an SSH endpoint whose probe recorded no error (an SSH probe that errored gets an INFO "Informational protocol observation" instead) when the key exchange it offers is classical only. It is based on the key exchange, not the host key. When ssh-audit is installed, the advisory names the classical key exchange methods offered; a server that also offers a hybrid post-quantum key exchange (`mlkem768x25519-sha256`, `sntrup761x25519-sha512@openssh.com` or `x25519mlkem768`, or one of the other hybrid names in ssh-audit's algorithm database: the `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` ML-KEM drafts and the round-3 Kyber draft names) gets no advisory. When ssh-audit is not installed the key exchange is not observed, and the advisory says so. When ssh-audit ran but stored no usable key exchange list, the advisory says that instead. Every classical key exchange in ssh-audit's algorithm database (the Diffie-Hellman groups and group exchange, `curve448-sha512`, and the brainpool and other ECDH curves) is rated classical, so a stock OpenSSH server without a hybrid key exchange reads "offers only classical key exchange". A method in neither list is never called classical: the advisory names it and says it was not recognised as post-quantum | Enable the hybrid post-quantum key exchange `mlkem768x25519-sha256` (ML-KEM, FIPS 203). OpenSSH has offered it since 9.9 and uses it by default since 10.0. Keep classical host keys until post-quantum host keys are supported |
 | Unknown open service | MEDIUM | Open port did not respond to TLS, HTTP, or SSH probes | Inventory this service; close if unneeded |
 | mTLS required | INFO | Service requires client certificate — positive signal. Raised when the handshake itself is refused, and (5.29) when the handshake completes and the server then rejects the connection because no client certificate was sent; in that case the endpoint's certificate findings are kept. Shown on the dashboard Findings page too (5.29). An HTTP service that answered on the same TLS port is folded into this one finding, whatever order the two rows were stored in | No action; note for zero-trust posture documentation |
@@ -547,6 +584,41 @@ The table below maps common finding titles to their plain-English explanation an
 S/MIME and AD CS findings name the directory object they concern. For S/MIME that is the certificate holder's distinguished name (sanitised), which can include a user's name or mail address, so it appears in the HTML, DOCX, PDF and technical-markdown deliverables you hand to a client. The scanner reads the directory's certificates and never reads mail. Review those reports before sharing them outside the engagement.
 
 Some findings are configuration advisories, such as the JWKS row above. They are listed and counted in the findings totals but are excluded from the readiness score, so they never move the score or its ceilings.
+
+---
+
+### 5.1 OpenAPI findings never close by themselves (Phase 278)
+
+The two OpenAPI findings are statements about a document, not observations of a port. After you fix the spec, a later scan does not close them, and a scan that no longer holds the spec does not close them either. QUIRK keeps no record of which spec a scan read, so it cannot tell "this spec is fixed" from "no spec this time" or "a different spec". Closing on either would report as fixed something nobody checked. After a fix: scan again with the corrected spec, confirm that the finding is gone from the new report, and close the ticket by hand. Also, a spec row never changes the closure of a real finding: an HTTP finding on the same host and port closes exactly as it would without the spec, and the OpenAPI finding at that port stays open.
+
+A spec that names the same server in several scans (or several pushed payloads) is listed once per host and port in a merged view, and the text says how many scans declare it. For the unauthenticated-operations finding the merged view shows the largest count and that scan's operations. Rows stored by earlier releases are read by the same rules: a host stored as `user:pw@host:8080` is shown without the user information, and nothing stored is rewritten.
+
+### 5.2 Weak suites on broker and mail ports (Phase 278)
+
+Both weak-suite findings are raised from one check of the whole port, not from the one suite a row stores. The check asks the server for every suite of TLS 1.0, 1.1, 1.2 and 1.3 and stores a verdict with the row:
+
+| Verdict | Meaning | Effect |
+|---------|---------|--------|
+| `weak` | A weak suite is accepted. The names are stored with the row, at most a bounded list, and the finding names them | HIGH finding; never closes |
+| `clean` | Every command finished, at least one suite was accepted and none is weak | Can close an earlier finding |
+| empty | The check was stopped, partial or refused. Nothing is known about the suites | The row's own stored suite is judged as before; no finding is closed |
+
+A suite counts as weak when it has no encryption (NULL), no server authentication (anonymous), export-grade or broken ciphers (DES, 3DES, RC4, RC2, IDEA), a broken hash (MD5), or RSA or static key exchange, which gives no forward secrecy. ECDHE and DHE with AES-CBC are not flagged. Suites that OpenSSL names in its own style (for example `AES128-GCM-SHA256`, `ADH-CAMELLIA256-SHA`) are matched by the same rules only when the scanner could store their RFC-style name; a server that offers only such names can still pass unflagged (ledger row 261228-weak-suite-openssl-style-names-unflagged).
+
+A server that resets or closes the connection when QUIRK offers a switched-off TLS version is not read as having refused the suite. A reset or close counts only when it happens twice, each time followed by a control handshake that the server accepts; a timeout never counts, and a server that cannot be confirmed leaves the verdict empty. A scan error therefore never turns into `clean`.
+
+### 5.3 Mail ports that limit connections, and ports no worker was free for (Phase 278)
+
+A mail server may throttle or ban a client that opens many connections, and a suite check opens many. When a mail port accepts the connection and then answers no TLS probe, the row is **not an observation**:
+
+- `sslyze_fallback = not_conclusive` says the primary check connected but no TLS 1.2 or 1.3 command finished and nothing was accepted. The built-in check ran instead; the row carries no verdict.
+- If the built-in check is refused too (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting), the row carries `tls_blocker_reason = NOT_ANSWERED`.
+- `sslyze_fallback = no_sslyze_slot` says that no sslyze worker was free for that port because other hosts that stalled were holding them. One host can hold at most three. The port was scanned by the built-in check only and has no suite verdict.
+- `tls_blocker_reason = NOT_ASSESSED` says no worker was free even for the built-in check, so the port was never contacted. Nothing is known about the server.
+
+Such a row is never charged as "STARTTLS missing" or as plaintext, raises no finding and never closes a finding. When a port was held back, the scan prints one warning that names the count and the ports; rescan them. A server that conclusively speaks only TLS 1.0 or 1.1 is not such a row: it is scored and, with a weak suite, raises the finding. A refusal in the middle of the dialogue, or a 4xx after EHLO, is still a scan error and still costs points.
+
+A mail port you list in `scan.ports_tls` beside the TLS scanner's row: on a STARTTLS port (25, 587, 143, 110) the TLS scanner records an "unknown, not TLS" row, which is the expected answer there. It does not stop an email finding closing, as long as the email scan itself rechecked the port with a verdict `clean`.
 
 ---
 
@@ -669,8 +741,8 @@ dashboard-only findings. Both surfaces now build their findings from one shared 
 they list the same findings for one scan: the same titles at the same severities for TLS, SSH,
 HTTP, email, broker, code-signing, Kerberos, DNSSEC, SAML, JWT, S/MIME and AD CS rows, for a row
 whose scan errored, and for the container crypto-library findings (end-of-life OpenSSL, outdated
-Python `cryptography`; one row per package, mostly LOW or MEDIUM; the protocol filter has no CONTAINER
-option yet). A repository test compares the two surfaces on every severity, not only HIGH and
+Python `cryptography`; one row per package, mostly LOW or MEDIUM; since Phase 279 the Findings protocol
+filter has a Containers option). A repository test compares the two surfaces on every severity, not only HIGH and
 CRITICAL, across a fixture set covering every finding title, and checks that neither surface
 depends on the order rows were stored in. Several rows at one host and port that yield the
 same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
@@ -770,7 +842,7 @@ This keeps the PDF structure consistent across all engagements and signals that 
 
 ### Coverage caveat
 
-CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibility from real findings. Answered SGRM, DPE and ITR dimensions are the operator's self-assessment from the dashboard's QRAMM questionnaire. They are scored at full weight, but no scanner evidence backs them, so read them as the client's own account of its governance. Any dimension with no answered question, CVI included, is Not assessed: the scorecard shows no score for it instead of a 0.0 that reads as maturity level 1. Since Phase 234 the overall QRAMM score is the mean of the **assessed** dimensions only. A Not assessed dimension is left out of the average instead of counting as 0, and every surface that shows the overall (the dashboard Scorecard tab, this print section and the API's `dimensions_assessed` field) states how many dimensions it rests on: "N of 4 dimensions assessed". With no dimension assessed the overall is pending (shown as "Indeterminate"), never 0.
+CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibility from real findings. Answered SGRM, DPE and ITR dimensions are the operator's self-assessment from the dashboard's QRAMM questionnaire. They are scored at full weight, but no scanner evidence backs them, so read them as the client's own account of its governance. Any dimension with no answered question, CVI included, is Not assessed: the scorecard shows no score for it instead of a 0.0 that reads as maturity level 1. Since Phase 279 the same rule is applied to each practice area (see §32.5): a practice area with no answered question is Not assessed even when other areas of its dimension have answers. Since Phase 234 the overall QRAMM score is the mean of the **assessed** dimensions only. A Not assessed dimension is left out of the average instead of counting as 0, and every surface that shows the overall (the dashboard Scorecard tab, this print section and the API's `dimensions_assessed` field) states how many dimensions it rests on: "N of 4 dimensions assessed". With no dimension assessed the overall is pending (shown as "Indeterminate"), never 0.
 
 **Maturity label below 1.0.** The overall's label comes from the QRAMM maturity levels: Basic from 1.0, Developing from 1.5, Established from 2.5, Advanced from 3.5 and Optimizing from 3.95. An overall below 1.0 reads **Below Basic**, because it sits under Basic's own floor. This is common for a partly answered assessment: a dimension's score is the weakest of its practice areas, and an unanswered practice inside an answered dimension scores 0, so a dimension with a few answers can score 0.0. Before the Phase 234 code review such an overall read "Basic".
 
@@ -780,7 +852,7 @@ CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibilit
 
 The footnote in the PDF states which dimensions are measured and which are self-assessed:
 
-> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".
+> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".
 
 > **Client Conversation — QRAMM Governance Assessment:**
 > "The QRAMM section of the PDF gives you the governance layer — how your organization's policies, processes, and readiness posture map to the cryptographic risks we found in the technical scan. The radar chart shows maturity across four dimensions. CVI — Cryptographic Visibility — is the only dimension informed directly by the scanner findings. The other three dimensions reflect your answers in the assessment questionnaire. If you haven't completed an assessment yet, that section will show a placeholder — we can walk through it together after the technical findings review."
@@ -1475,6 +1547,11 @@ built-in check and the value says why:
 | `error` | sslyze returned no usable result for the endpoint. |
 | `no_connectivity` | sslyze could not connect or complete the handshake. Common on non-TLS service ports and, on the sslyze 6.x line, on post-quantum-only endpoints. |
 | `unavailable` | sslyze is not importable in this environment. |
+| `no_sslyze_slot` | No sslyze worker was free for this port (stalling hosts hold them, or, for a mail port, the host's other ports kept its workers busy for the whole wait), so sslyze never ran for it. A Kafka or RabbitMQ port that listens gets an error row (`scan_error` "TLS not assessed ...", category `scanner_error`) that scores nothing, like the sslyze API error row; a Redis TLS row keeps its handshake fields and the marker says its cipher suites were not enumerated. |
+| `sslyze_timeout` | The sslyze run for this port started and did not finish within its deadline. It is not a closed port: nothing is known about the server. Rows are as for `no_sslyze_slot`; a mail row also carries what the built-in check found. |
+| `not_conclusive` | sslyze connected, but no TLS 1.2 or 1.3 command ended conclusively and no cipher suite was accepted, as when a mail server limits connections and refuses every probe. The built-in check ran instead, so the row has no cipher-suite verdict. If that check was refused too (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting) the row carries the blocker `NOT_ANSWERED` and counts as an unanswered probe, like a timeout: no score charge, no finding, no closure. Email only. |
+
+Two related values sit in `tls_blocker_reason` and are described in section 5.3: `NOT_ANSWERED` (the mail server accepted the connection and did not greet, as under a connection limit) and `NOT_ASSESSED` (no worker was free for the built-in check either, so the port was never contacted). Both read like an unanswered probe: no score charge, no finding, no closure.
 
 A broker endpoint (Kafka, RabbitMQ) whose sslyze call hit an `api_error` is reported as an error
 row with `scan_error` `sslyze API error: <ExceptionClass>` and `scan_error_category` `scanner_error`
@@ -2324,6 +2401,10 @@ the score/band headline elsewhere in this document (§19). It exists to answer, 
 "is this environment quantum-ready" without asking a reader to interpret a 0-100 number
 themselves.
 
+Since Phase 279 the panel's exposure sentence counts findings by their `quantum_risk_class`, not by words in
+the sentence. The counts can change after the upgrade with no change in the estate, and the score does not
+move; the numbers before and after are in §32.6.
+
 ### The band mapping
 
 The verdict maps the API's six-value `rating` enum to three plain-language outcomes:
@@ -2894,9 +2975,8 @@ tuple, and a Jira label or ServiceNow `correlation_id` equals the key without an
 
 Email, broker, code-signing and bearer-token findings now carry the id, segment and sensor of the
 endpoint row that produced them, along with their compliance mappings, so the Findings page's
-segment filter includes them. Broker findings match the `BROKER` protocol filter. Email findings (SMTPS,
-IMAP-STARTTLS and the other mail protocols) and code-signing findings have no filter option of their
-own and appear only under All Protocols.
+segment filter includes them. Since Phase 279 every one of these has its own protocol filter option
+(Brokers, Email, Code signing, Bearer tokens): see §32.
 
 ### The theme framing — read this before trusting the number
 
@@ -3388,6 +3468,22 @@ The same phase made the undersized-RSA rule identical on both surfaces: an RSA o
 to 2047 bits is HIGH. A recorded key size of 0 means the size could not be determined, not a 0-bit
 key, so it no longer raises the HIGH on the report; an RSA-PSS key under 2048 bits now does.
 
+### RSA-PSS keys (DETECT-18)
+
+A certificate whose public key is an RSA-PSS key (algorithm id-RSASSA-PSS, an RSA key restricted
+to PSS signatures) is stored as `RSA-PSS` with its size, by the TLS, email and broker scanners. A
+PSS signature on an ordinary RSA key stays `RSA`. An RSA-PSS key raises exactly the findings an RSA
+key of that size raises: the MEDIUM "TLS certificate uses quantum-vulnerable RSA key" from 2048 bits
+(before, none), the HIGH "undersized RSA key" below 2048, and the same compliance and PQC deadline
+rows, FIPS status and score. Closure, tickets, Trends and Compare treat RSA and RSA-PSS as one key
+type, so rescanning the same certificate shows no change.
+
+**What you will see after upgrading.** Stored rows are not rewritten, so old scans keep `RSA`. After a
+rescan the Certificates table reads `RSA-PSS 2048b`, and the CBOM names the key component
+`RSA-PSS-2048` instead of `RSA-2048`: an export filtered on the text "RSA-2048" or a CBOM diff by
+component name sees a new name. The findings are unchanged, and 1024-bit RSA-PSS findings still say
+"RSA". The code-signing, S/MIME, AD CS and SAML parsers still call an RSA-PSS key RSA.
+
 ### mTLS required after the handshake (DETECT-06)
 
 A server that requires a client certificate under TLS 1.3 usually completes the handshake and rejects
@@ -3421,3 +3517,214 @@ and the skip counts toward the confidence rating, not the readiness score (§22)
 served from a `.well-known` URL, still reads answered. The dashboard and the Export PDF show the reason
 in words; they do not show the internal outcome code. Scans of SAML or JWT targets that used to read
 `ran` with no results can therefore read skipped from 5.29.
+
+## 32. Identity cards, Findings filter, risk class, Data in Motion and QRAMM areas (Phase 279)
+
+Phase 279 changed what several dashboard pages say. It changed no score: the scoring weights, rules,
+curve and `SCORING_VERSION` (4.3) are untouched, and so are finding titles, severities, descriptions,
+recommendations, finding keys, ticket fingerprints, closure keys and the findings JSON file. Labels,
+counts and filter choices can change after the upgrade although the estate did not (see §32.6).
+
+### 32.1 Identity cards: what each label means
+
+The Identity page shows one card per protocol: Kerberos, SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS.
+The card's number is its count of findings. The old label "Clean" is gone, because a card that holds
+findings is never clean. The label comes from the worst finding on the card, then from what is known
+about its checks:
+
+| Label | When |
+|-------|------|
+| Critical | at least one CRITICAL finding |
+| At Risk | at least one HIGH finding, none CRITICAL |
+| Needs Review | at least one MEDIUM finding (and none worse), or a finding whose severity the page does not know |
+| Low Risk | at least one LOW finding and none worse |
+| Failed | no finding above INFO and the protocol's scanner stopped with an error |
+| Incomplete | no finding above INFO and at least one check did not finish, or the phase tried and has no result |
+| Info only | findings, all of them INFO, and every check finished |
+| Ran | no findings and the phase ran |
+| Skipped | no findings and the phase was not run for a configuration or input reason (for example a missing extra, a missing binary, no eligible targets, missing credentials, an internal target refused, or an entry refused as invalid configuration), with the reason beside the label |
+| Not Scanned | the phase was off, or the scan holds no record of it |
+
+A check that did not finish is shown whatever the findings say. With a worse finding the label stays the
+severity label, and the note under it reads "1 check was not completed" or "{n} checks were not
+completed". The note also appears under Incomplete. Notes for a phase that tried and got no result
+read "no target answered", "credentials rejected", "a target answered with something other than the
+expected document", "a target could not be assessed (scanner error)" or the recorded reason; "reason not
+recorded" appears when the record has none (a phase restored from a resumed scan reads this although the
+earlier run may have been fine). A crashed scanner reads "the scanner stopped with an error".
+
+What counts as a check that did not finish: a failed SAML or JWT target of a phase that ran; a Kerberos
+check that got no usable answer (no reply, an unreadable reply, no encryption types listed, an unknown realm
+or principal); a failed AD CS
+enumeration area or a CA that could not be assessed; a DNSSEC or S/MIME target that could not be checked;
+and a protocol row stored with a scan error. One failed target is one check, however many rows it left.
+The AD CS coverage-gap rows and ADVISORY rows never count. A card whose phase was refused for its
+configuration stays Skipped with its reason, even if refused entries were stored.
+
+**A phase refused for a policy or input reason that also left other targets without a result reads Incomplete,
+not Skipped.** When the phase's recorded detail says that other targets were tried and gave no result (for
+example one SAML target refused by the internal-target guard while another did not answer), the card reads
+Incomplete and the note gives the reason, then "; 1 other target gave no result" or "; {n} other targets gave
+no result". A phase refused as a whole (every target refused for the same reason) and a phase whose only
+entries were refused as invalid configuration (never probed) stay Skipped. The other-targets count never
+includes entries refused as invalid configuration.
+
+A healthy AD CS card reads Info only with one finding: the scanner records the INFO finding "AD CS
+escalation checks not observable over LDAP" (see §5) for classes LDAP cannot show, so the card counts one
+finding and none above INFO.
+
+**What a segment filter does to the cards.** With `?segment=` the findings and the counts of checks that did
+not finish follow the segment, but the phase record ("Ran", "Skipped", "Failed") describes the whole scan.
+A segment card can therefore combine the two scopes: it can read Incomplete from a scan-wide phase that
+failed although the segment's own rows are complete. A pushed sensor scan has no phase record, so there
+only the count of failed checks is known.
+
+**The API field.** `GET /api/scan/latest` has an additive, optional `identity_checks` list. Each item is
+`{protocol, incomplete_count}` for one of KERBEROS, SAML, JWT, DNSSEC, SMIME and ADCS, and a protocol
+with no unfinished check is left out. It holds fixed protocol names and integers only, never row text.
+`quantum_risk_class` (§32.3) is the other additive field, on `findings` and `identity_findings`.
+`docs/api-reference.md` does not exist yet, so these fields are described here only.
+
+### 32.2 Findings page: protocol filter and scan notices
+
+The protocol filter has one definition, `src/dashboard/src/lib/finding-protocols.json`, which the page and
+a repository test both read. The test derives every protocol the scanners can store and the derivers can
+emit from the code and fails when one has no option. The options are always listed, in this order:
+
+- All Protocols
+- Network: TLS, SSH, HTTP, Unknown service
+- Identity: Kerberos, SAML/OIDC, JWT/JWKS, Bearer tokens, DNSSEC, S/MIME, AD CS
+- Messaging: Email, Brokers
+- Applications: API specification, REST fuzzing, Containers, Source code, Code signing
+- Cloud and data: AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage
+- Scan: Scan notices, Other
+
+Other catches a finding whose protocol is blank, missing or not in the list, so no finding is reachable
+only under All Protocols. An option with no rows gives the normal empty state: "No findings match the
+filters." When a protocol is selected the row adds a second sentence: "A protocol with no findings may not
+have been scanned." With only a search text, a severity or a segment set, the row has the first sentence
+alone, because the second is about a protocol. A screen reader hears "{n} findings match the filters." (or
+"1 finding matches the filters.") when a filter, severity or search is set.
+
+**Scan notices** holds the rows whose protocol is ADVISORY or ERROR. That includes the failed SAML and JWT
+targets, and the finding "JWKS fetched with TLS certificate verification disabled" (stored as an ADVISORY
+row). A failed identity target therefore does not show under the SAML/OIDC or JWT/JWKS options.
+The KUBERNETES option and source word is shared by two connectors; the row does not say which wrote it
+(tracked in the ledger).
+
+### 32.3 Quantum Risk class, drawer and Source column
+
+Every finding has `quantum_risk_class`: Vulnerable, At Risk, or null. The server sets it in the same
+statement as the `quantum_risk` sentence, so the badge never depends on matching text. Vulnerable is an RSA,
+elliptic-curve (ECDSA, Ed25519, Ed448 or bare EC), Diffie-Hellman or DSA finding. At Risk is a broken or weak primitive that is a risk today:
+a weak signature hash (MD5, SHA-1), broken or export-grade ciphers (RC4, DES, 3DES) and weak key exchange.
+A finding has no class when its text says it is not a quantum risk (a NULL or anonymous cipher suite, an
+expiring code-signing certificate), for a finding about checks that were not completed, and for findings
+that use the fallback sentence. The one exception is the certificate-key finding "TLS certificate uses
+quantum-vulnerable {algorithm} key": its builder has already decided the key is quantum-vulnerable, so an
+Ed25519, Ed448, DSA or bare EC key finding carries the class Vulnerable although an Ed25519, Ed448 or EC
+finding keeps the fallback sentence as its text. The sentence, recommendation, severity, keys and score are
+unchanged. (The evaluator's LOW finding "TLS certificate uses a weak signature hash" for a self-signed
+certificate has no class in the report data while the dashboard shows At Risk; nothing reads the report
+value.) The Quantum Risk column then shows a dash with the hidden words "No class".
+The page can show a Safe class if a server sends one; no finding carries it today. The column sorts
+Vulnerable, At Risk, Safe, none.
+
+The drawer shows the class word and, under it, the long sentence (the line "Algorithm classified as" is gone).
+`/print` and the HTML report keep showing the sentence as text, so an At Risk finding whose sentence is empty
+shows a dash there although the dashboard badge reads At Risk, and the drawer shows only the class word for
+such a finding, with no sentence under it (both tracked in the ledger).
+
+The Source column names the scanner that produced the row, for every finding including rows with a scan error
+and email, broker, code-signing, bearer-token and container findings, which used to show TLS or nothing.
+Labels come from the same file as the filter: TLS, SSH, Service detection, Kerberos, SAML/OIDC, JWT/JWKS,
+DNSSEC, S/MIME, AD CS, Bearer tokens, Email, Brokers, API specification, REST fuzzing, Containers, Source code,
+Code signing, AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage and Scan run. A blank
+source reads "Not recorded". An ADVISORY or ERROR row takes the source of the scanner it names, else
+Scan run. A finding titled "TLS handshake blocked assessment" can sit on an HTTP row; it then shows Service
+detection as its source beside the TLS protocol option. The Findings search also matches the class word and the source label.
+The findings JSON file does not contain `quantum_risk_class`, and `source` for these rows is set in the
+dashboard adapter only, so the file and every key stay byte-identical.
+
+### 32.4 Data in Motion tab
+
+The tab agrees with the Findings list for the rows it shares. Each table has a Finding column (the title)
+after Protocol. A broker row's severity badge sits in the Protocol column, where the row used to read OK
+for anything that was not plaintext; the last column is still Status (the PLAINTEXT and cloud markers). Beside each broker family title a pill reads "Worst: HIGH" (or the worst severity of its
+rows), and rows are sorted by severity. The old pills "OK" and "AT RISK" are gone.
+
+- A weak-suite verdict is HIGH on the tab as in Findings, for a broker row and for a mail row, also on port
+  25, with the evaluator's own text. It is tested before every exclusion, also when a fallback marker is set.
+- Non-PFS mail is MEDIUM (it used to be LOW), as in Findings.
+- A broker or mail row with no TLS version and no weak suite reads INFO "{protocol} TLS not confirmed" with
+  "No TLS session was recorded on the {protocol} probe of port {port}." and, when the row has a scan error, "The
+  scan recorded an error for this endpoint; see the scan log." It never reads "is using TLS".
+- Rows Findings does not have: the tab still lists every clean TLS endpoint it saw (LOW), a TLS-not-confirmed
+  row without a scan error, and a broker on TLS 1.0 or 1.1, which is HIGH on the tab while no finding exists for
+  it. A mail server on TLS 1.0 or 1.1 with sound suites has no finding and is LOW on the tab. These gaps are
+  ledger rows, not changes.
+- Rows left out, as before: a mail probe nobody answered and a broker row marked as a failed sslyze call
+  with no TLS version, unless a weak verdict is stored.
+- The Cipher Suite column shows the suite the server negotiated, which can be a strong one on a weak-suite
+  row; the weak suites are named in the row's description. A suite name wraps only after an underscore
+  (`TLS_RSA_WITH_` then `AES_128_CBC_SHA`), never inside a word, and it still copies as one name.
+
+### 32.5 QRAMM: state per practice area
+
+A practice area with no answered question is Not assessed even when other areas of its dimension have
+answers, on the Compliance Map, in the API's compliance-map rows and on `/print`. An area with an answer
+keeps the earlier rules, including Stale. The server decides it before staleness, so the three surfaces
+agree. A Not assessed row shows "—" for its scores and is left out of the framework counts, so a framework
+row's four counts (Scanner-measured, Self-assessed, Not assessed, Stale) add up to the 12 practice areas.
+`/print` reads a dimension's state from all of its rows, not the first. The footnote now reads: "CVI rows
+are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice
+area with no answered question reads "Not assessed"."
+
+**An unanswered area counts as 0 in its dimension's score.** This is the existing rule (a dimension scores
+as its weakest practice area), kept on purpose; no QRAMM score, overall or maturity moved. Where a score is
+shown while an area is unanswered, one sentence says so on the Scorecard, the Compliance Map and `/print`:
+"Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3." It names
+the areas of dimensions that have a score, leaves out stale dimensions and wholly unanswered ones, and is
+not shown when every area is answered or the zero comes from the answers. A fully answered area can
+therefore print relevance 0.00 beside an unanswered area of its dimension.
+
+**No report file shows QRAMM.** The HTML, PDF, DOCX and markdown reports and the JSON findings file contain
+no QRAMM assessment (`quirk qramm status` prints only the freshness of the QRAMM model). The change covers
+the API, the Compliance Map, the Scorecard and `/print`.
+
+### 32.6 Executive counts, and what did not move
+
+The Executive page's exposure sentence now counts findings by `quantum_risk_class` instead of searching
+the sentence for the words "vuln" and "risk". The counts change; the score does not. On the project's 171
+fixture families (191 findings on the dashboard):
+
+| | harvest-now | at risk | findings |
+|---|---|---|---|
+| before | 61 | 5 | 191 |
+| after | 67 | 18 | 191 |
+
+28 of the 171 families change a count. DSA findings are now counted as harvest-now (+3), and so are the
+certificate-key findings for Ed25519, Ed448 and bare EC keys (+3). NULL and anonymous
+suites and code-signing expiry, whose text contains the word "risk" but which are not a quantum risk, are no
+longer counted as at risk, and weak hashes, broken ciphers and Kerberos weak encryption types (SHA-1, MD5,
+RC4, DES, 3DES) are counted as at risk, which the old word match missed. The sentence reads, for example,
+"2 of your 4 findings are harvest-now risks, protected by classical crypto that a quantum computer could
+break later. Another 1 is at risk: it uses a hash, cipher or key exchange that is already weak today." and,
+with no harvest-now finding, "2 of your 3 findings are at risk: ... No finding is classed as a harvest-now
+risk." When no finding in the data carries the class field at all (a response from a server older than this
+version), the page says only "{n} findings across the inventory." and does not claim that nothing is classed.
+
+**After the upgrade, the Executive counts, the badges and the Data in Motion severities can change with no
+change in the estate. No score moved:** every readiness score, subscore, driver, finding key, ticket
+fingerprint, closure key and the findings JSON bytes are identical before and after, measured on the 171
+families and three estates (2259 equality checks, none outside the listed label differences).
+
+### 32.7 Colours
+
+The dashboard's label badges (identity card labels, the risk class badge, severity badges) keep their colour
+on hover; before, hover drew the badge at 80 percent opacity over the card, which dropped the contrast of
+its text below 4.5:1 for some labels. On `/print` the HIGH label and the Safe chip use dark text on their orange and green (contrast 2.8:1
+and 2.3:1 before, 7.5:1 and 9.2:1 now). In the HTML and PDF report four colour values changed and
+nothing else: the CRITICAL badge background `#d32f2f`, HIGH and LOW badge text `#111` and INFO badge text `#fff`
+(contrast measured in a browser: CRITICAL 4.23 to 4.98, HIGH 2.70 to 6.98, LOW 2.74 to 6.88, INFO 4.05 to 5.50).
+Report text, structure and data are unchanged.

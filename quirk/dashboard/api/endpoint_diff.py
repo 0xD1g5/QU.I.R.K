@@ -27,6 +27,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Set, Tuple
 from quirk.cbom.builder import MOTION_PLAINTEXT_PROTOCOLS, TLS_FAMILY_PROTOCOLS
 from quirk.engine.findings_evaluator import is_starttls_not_offered_row
 from quirk.util.tls_rows import is_post_handshake_failure, is_pqc_probe_row
+from quirk.util.weak_crypto import is_rsa_key_alg
 
 _ATTRS = ("tls_version", "cipher_suite", "cert_pubkey_alg")
 _ENGINE_DEPENDENT = frozenset({"cipher_suite", "cert_pubkey_alg"})
@@ -85,6 +86,11 @@ def _index(rows: Iterable[Any]) -> Dict[str, _Host]:
             value = getattr(ep, attr)
             if not value or value == "Unknown":
                 continue
+            if attr == "cert_pubkey_alg" and is_rsa_key_alg(value):
+                # Phase 277 D-25: RSA and RSA-PSS are one value. A rescan that
+                # now names an id-RSASSA-PSS key RSA-PSS is the same key, not a
+                # change; RSA to ECDSA is still reported.
+                value = "RSA"
             fallback = attr in _ENGINE_DEPENDENT and bool(ep.sslyze_fallback)
             host.values.setdefault((*slot, protocol, attr, fallback), set()).add(value)
             if attr == "tls_version" and protocol in _TLS:

@@ -1,7 +1,8 @@
-"""QRAMM per-dimension assessed state — Phase 231 QRAMM-18 / QRAMM-19.
+"""QRAMM assessed state — Phase 231 QRAMM-18 / QRAMM-19, per area Phase 279 QRAMM-23.
 
 Pure module. The one Python definition of "assessed / self-assessed / not
-assessed" per dimension (D-09):
+assessed" per dimension (D-09), and per practice area for compliance-map
+rows (Phase 279 D-10, D-11):
 
 - A dimension is assessed when at least one of its questions has an answer
   (D-07, D-08). It is never a score test: SCOREFIX-02 injects 0.0 for
@@ -12,7 +13,15 @@ assessed" per dimension (D-09):
   covers it (CVI: "covered"); an assessed manual dimension (SGRM/DPE/ITR) is
   "self-assessed" (D-02).
 
-Questions are mapped to dimensions through the QRAMM_QUESTIONS catalog (the
+Phase 279 D-10: a compliance-map ROW is told per practice area. An area with
+no answered question is "pending" ("Not assessed") although its dimension has
+answers, and that is decided before staleness; an area with at least one
+answer keeps its dimension's status exactly as above. The dimension-level
+predicate (``is_dimension_assessed``, ``answered_by_dimension``) is unchanged
+and still drives the Scorecard, the stale flag and the overall. No score
+changes: an unanswered area still counts as 0 in its dimension (D-22).
+
+Questions are mapped to dimensions and practice areas through the QRAMM_QUESTIONS catalog (the
 same catalog GET /api/qramm/questions serves and the dashboard's qnToDim
 reads), not through the QRAMMAnswer.dimension column and not through
 question-number range arithmetic, so both dialects count the same way.
@@ -42,6 +51,24 @@ for _q in QRAMM_QUESTIONS:
         _QUESTION_DIMENSION[int(_q["question_number"])] = _q["dimension"]
 
 
+# question_number -> practice area ("1.1" ... "4.3"), derived once from the catalog.
+_QUESTION_AREA: Dict[int, str] = {
+    int(_q["question_number"]): str(_q["practice_area"])
+    for _q in QRAMM_QUESTIONS
+    if _q["dimension"] in DIMENSIONS
+}
+
+# Every practice area the catalog holds, in numeric order.
+_PRACTICE_AREAS: Tuple[str, ...] = tuple(
+    sorted(set(_QUESTION_AREA.values()), key=lambda a: tuple(int(x) for x in a.split(".")))
+)
+
+
+def practice_areas() -> Tuple[str, ...]:
+    """The catalog's practice areas in numeric order (never range arithmetic)."""
+    return _PRACTICE_AREAS
+
+
 def question_dimension_map() -> Dict[int, str]:
     """Return a copy of the catalog's question_number -> dimension map."""
     return dict(_QUESTION_DIMENSION)
@@ -61,6 +88,41 @@ def answered_by_dimension(
         if dim is not None:
             counts[dim] += 1
     return counts
+
+
+def answered_by_area(
+    answered_question_numbers: Iterable[int],
+) -> Dict[str, int]:
+    """Count distinct answered questions per practice area (Phase 279 D-10).
+
+    Keys are always the catalog's practice areas. Duplicates count once;
+    question numbers absent from the catalog are ignored.
+    """
+    counts: Dict[str, int] = {area: 0 for area in _PRACTICE_AREAS}
+    for qn in set(answered_question_numbers):
+        area = _QUESTION_AREA.get(qn)
+        if area is not None:
+            counts[area] += 1
+    return counts
+
+
+def answered_by_area_from_maps(
+    live_answers: Optional[Mapping[str, Mapping[str, Any]]],
+) -> Dict[str, int]:
+    """Answered counts per practice area from the live answer maps.
+
+    ``live_answers`` is ``{dimension: {str(question_number): value}}`` as
+    ``answer_maps_by_dimension`` builds it (None counts as no answers). A key
+    that is not an integer question number is ignored.
+    """
+    numbers = []
+    for per_dimension in (live_answers or {}).values():
+        for key in per_dimension:
+            try:
+                numbers.append(int(key))
+            except (TypeError, ValueError):
+                continue
+    return answered_by_area(numbers)
 
 
 def answer_maps_by_dimension(
@@ -95,11 +157,20 @@ def row_coverage_status(
     score_has_counts: bool = True,
     scored_answers: Optional[Mapping[str, Optional[int]]] = None,
     live_answers: Optional[Mapping[str, int]] = None,
+    area_answered: Optional[int] = None,
 ) -> RowCoverageStatus:
     """Per-session coverage status for a compliance-map row (D-02, D-02a).
 
+    Phase 279 D-10: the row is one PRACTICE AREA. ``area_answered`` is the
+    answered count of that area; when given and zero the area is "pending"
+    whatever its dimension holds. ``area_answered`` None is the dimension rule
+    alone (a direct caller with no answer values cannot tell which area is
+    unanswered); the compliance-map route always passes it.
+
     Precedence (Phase 234 D-15 / D-25):
 
+    0. Phase 279: the area has no answered question -> "pending", before
+       anything else, staleness included.
     1. Not assessed (zero live answers) -> "pending" for every dimension.
        Checked first: nothing was answered, so nothing can be mislabelled.
     2. ``score_has_counts`` False -> "stale" (D-25: the saved score predates
@@ -124,6 +195,8 @@ def row_coverage_status(
     ``score_answer_maps`` (malformed persisted values are already None, so
     they compare unequal and can only make a dimension stale).
     """
+    if area_answered is not None and not is_dimension_assessed(area_answered):
+        return "pending"
     if not is_dimension_assessed(answered):
         return "pending"
     if not score_has_counts:

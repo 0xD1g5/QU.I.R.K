@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from cyclonedx.model.crypto import CryptoPrimitive
 
@@ -19,9 +20,13 @@ from cyclonedx.model.crypto import CryptoPrimitive
 # would close the evaluator -> builder -> evidence -> evaluator cycle.
 from quirk.cbom.classifier import classify_algorithm
 from quirk.compliance import COMPLIANCE_MAP, normalize_finding_title
+from quirk.util.broker_detail import (
+    UNCONFIRMED_SENTENCE, broker_type_unconfirmed, redis_reply_kind,
+)
 from quirk.reports.content_model import (
     ALGO_IMPACT_MAP,
     FALLBACK_QUANTUM_RISK,
+    quantum_risk_for,
     REMEDIATION_CATALOG,
     _classify_finding,
 )
@@ -42,6 +47,11 @@ from quirk.util.jwt_alg import (
     is_unsigned_jwt_alg,
     jwk_has_secret_material,
 )
+from quirk.util.openapi_rows import (
+    SERVICE_SECURITY_SCHEME_PREFIX,
+    read_openapi_rows,
+    scan_identity,
+)
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 from quirk.util.sanitize import sanitize_scanner_text
 from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
@@ -50,15 +60,19 @@ from quirk.util.tls_rows import (  # noqa: F401 - re-exported (Phase 238 WR-07)
     mtls_required_variant,
     runs_tls_certificate_checks,
 )
+from quirk.scanner.tls_suite_check import weak_suite_text  # Phase 278 D-18: one text for broker and email
 from quirk.util.weak_crypto import (
     has_legacy_tls_versions_signal,
+    has_weak_tls_suite,  # Phase 278 D-18/D-35: the one row predicate of the finding and its counter
     is_max_legacy_tls,
     is_quantum_vulnerable_cert_key,
+    is_rsa_key_alg,
     is_undersized_ecdsa,
     is_undersized_rsa,
     is_weak_cipher,
     is_weak_saml_key,
     is_weak_signature_hash,
+    is_weak_tls_suite,  # Phase 278 D-35: the MEDIUM looks at the stored suite only
     kerberos_weak_etype,
 )
 
@@ -181,6 +195,61 @@ def _ssh_name_list(names: List[str], limit: int = 3) -> str:
     return shown
 
 
+# Phase 277 DETECT-16 (D-04): what a plaintext Redis finding may claim is what
+# the server's answer to PING proved, and nothing beyond it. "+PONG" keeps the
+# title "Plaintext Redis listener (no auth)"; every other reading is titled
+# "Plaintext Redis listener". The two titles share one identity
+# (quirk.compliance.TITLE_PREFIX_ALIASES, the dashboard title bridge), so a
+# listener whose answer changes is the same finding. The title literals live at
+# the two emit sites below so the title-extraction gates still see them.
+_REDIS_PLAIN_TEXTS: Dict[Optional[str], Tuple[str, str]] = {
+    "PONG": (
+        "This Redis instance accepts plaintext connections without "
+        "authentication. Cached session data, application secrets, and "
+        "queued jobs are readable and writable by any network reachable "
+        "client.",
+        "Enable TLS on port 6380 and require AUTH; bind plaintext port to "
+        "localhost only or disable.",
+    ),
+    "NOAUTH": (
+        "This Redis instance accepts plaintext connections and answered a "
+        "PING with NOAUTH, so it asks clients for a password. The password, "
+        "and every command and value sent after it, cross the network in "
+        "clear text and can be read by anyone on the network path.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it.",
+    ),
+    "DENIED": (
+        "This Redis instance accepts plaintext connections and answered a "
+        "PING with DENIED: it runs in protected mode and refused this remote "
+        "client. The listener itself is reachable in plaintext, so any "
+        "password or data a permitted client sends crosses the network in "
+        "clear text.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it. Do not switch "
+        "protected mode off to allow remote plaintext access.",
+    ),
+    None: (
+        "This Redis instance accepts plaintext connections. What the server "
+        "answered was not recorded for this row, so whether it asks for a "
+        "password is not known. Anything a client sends crosses the network "
+        "in clear text.",
+        "Enable TLS on port 6380 and require clients to use it; bind the "
+        "plaintext port to localhost only or disable it. Rescan to record "
+        "what the server answers.",
+    ),
+}
+
+
+def redis_plain_finding_text(kind: Optional[str]) -> Tuple[str, str]:
+    """(description, recommendation) for a plaintext Redis row.
+
+    ``kind`` is the value :func:`quirk.util.broker_detail.redis_reply_kind`
+    returned; anything outside the three kinds reads as "not recorded".
+    """
+    return _REDIS_PLAIN_TEXTS.get(kind, _REDIS_PLAIN_TEXTS[None])
+
+
 def _build_finding(
     *,
     severity: str,
@@ -247,11 +316,9 @@ def _build_finding(
         # D-05: no catalog match + quantum_vulnerable → append NIST boilerplate
         rec = f"{rec} {NIST_IR_8547_DEPRECATION}"
 
-    # D-02: attach quantum_risk sentence
-    if crypto_class and crypto_class in ALGO_IMPACT_MAP:
-        quantum_risk = ALGO_IMPACT_MAP[crypto_class][2]
-    else:
-        quantum_risk = FALLBACK_QUANTUM_RISK
+    # D-02: attach quantum_risk sentence. Phase 279 D-18: the class is set by the same
+    # statement, so the two cannot disagree.
+    quantum_risk, quantum_risk_class = quantum_risk_for(crypto_class)
 
     return {
         "severity": severity,
@@ -262,6 +329,7 @@ def _build_finding(
         "recommendation": rec,
         "check_id": check_id,
         "quantum_risk": quantum_risk,
+        "quantum_risk_class": quantum_risk_class,
         # Phase 49 D-02: eager compliance attachment via the chokepoint.
         "compliance": COMPLIANCE_MAP.get(normalize_finding_title(title), []),
     }
@@ -503,7 +571,8 @@ def _normalize_finding(f: Dict[str, Any]) -> Dict[str, Any]:
         out["severity"] = "MEDIUM"
     elif title == "Legacy TLS versions allowed (TLS 1.0/1.1)":
         out["severity"] = "LOW"
-    elif title in {"SSH quantum planning advisory", "mTLS required", "Informational protocol observation"}:
+    elif title in {"SSH quantum planning advisory", "mTLS required", "Informational protocol observation",
+                   "AD CS checks not completed", "DNSSEC checks not completed"}:
         out["severity"] = "INFO"
 
     return out
@@ -622,6 +691,25 @@ def is_starttls_downgrade_row(e: Any) -> bool:
         port == 25
         and getattr(e, "protocol", None) == "SMTP-STARTTLS"
         and bool(getattr(e, "tls_version", None))
+    )
+
+
+def is_non_pfs_email_row(e: Any) -> bool:
+    """True when a mail row raises EMAIL-09 MEDIUM "Non-PFS cipher suite on email
+    TLS endpoint": no forward secrecy on a negotiated TLS version below 1.3, with
+    a stored suite that is not itself flagged weak (the HIGH weak-suite finding
+    covers that one).
+
+    Phase 279 D-23: read by ``_email_pairs`` and by the Motion tab
+    (``routes/scan.py::_derive_motion_findings``), so the tab says MEDIUM where
+    Findings does. Extracted from ``_email_pairs`` unchanged.
+    """
+    tls_version = getattr(e, "tls_version", "") or ""
+    return bool(
+        getattr(e, "tls_pfs_supported", None) is False
+        and tls_version
+        and tls_version != "TLSv1.3"
+        and not is_weak_tls_suite(getattr(e, "cipher_suite", None))
     )
 
 
@@ -975,6 +1063,204 @@ def rest_fuzz_findings(e: Any) -> List[Dict[str, Any]]:
     )]
 
 
+# ---------------------------------------------------------------------------
+# Phase 278 SPEC-04: findings of the OpenAPI document itself (D-04, D-05, D-44, D-49, D-50)
+# ---------------------------------------------------------------------------
+
+TITLE_OPENAPI_PLAINTEXT = "API spec declares a plaintext HTTP server"
+TITLE_OPENAPI_UNAUTH = "API operations without authentication"
+_OPENAPI_NOT_TESTED = "This was read from the spec; it was not tested against the server."
+_OPENAPI_SOURCE = "openapi"
+
+
+def _host_text(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
+def _lowest_id_source(sources: List[Any]) -> Any:
+    return sorted(sources, key=_row_id_order)[0]
+
+
+def _scan_count_sentence(count: int, what: str) -> str:
+    return f" {count} scans declare {what}." if count > 1 else ""
+
+
+def _openapi_auth_identities(endpoints: List[Any]) -> set:
+    """Scan identities (``scan_identity``, None for no key) whose spec declares authentication.
+
+    A ``security_scheme:`` row of the OPENAPI scanner, or a REST fuzz ``http_creds`` row, says
+    so (D-25).
+    """
+    found: set = set()
+    for e in endpoints:
+        if getattr(e, "scan_error", None) or getattr(e, "scan_error_category", None):
+            continue
+        proto = str(getattr(e, "protocol", "") or "").upper()
+        detail = getattr(e, "service_detail", "") or ""
+        if not isinstance(detail, str):
+            continue
+        if (proto == "OPENAPI" and detail.startswith(SERVICE_SECURITY_SCHEME_PREFIX)) or (
+            proto == "REST_FUZZ" and detail.strip() == "http_creds"
+        ):
+            found.add(scan_identity(e))
+    return found
+
+
+def suppressed_http_creds_rows(endpoints) -> set:
+    """``id(row)`` of the REST fuzz ``http_creds`` rows that must raise no finding (D-25, D-44).
+
+    The OPENAPI finding says the same thing and wins. A row is suppressed only when it has a
+    scan identity (``scan_run_id``, else ``push_payload_id``) and an OPENAPI ``plaintext_server``
+    row of the same identity is in the list; loopback rows count. Without an identity on
+    either side nothing is suppressed. Both derivers call this once per list.
+    """
+    eps = list(endpoints)
+    wanted = {
+        (f.scan_kind, f.scan_key) for f in read_openapi_rows(eps).plaintext if f.scan_key is not None
+    }
+    if not wanted:
+        return set()
+    out: set = set()
+    for e in eps:
+        if str(getattr(e, "protocol", "") or "").upper() != "REST_FUZZ":
+            continue
+        if (getattr(e, "service_detail", "") or "").strip() != "http_creds":
+            continue
+        identity = scan_identity(e)
+        if identity is not None and identity in wanted:
+            out.add(id(e))
+    return out
+
+
+def _openapi_plaintext_pairs(facts, auth: set) -> List[Tuple[Dict[str, Any], Any]]:
+    groups: Dict[Tuple[str, int], list] = {}
+    for fact in facts.plaintext:
+        if fact.loopback:  # D-07: a development entry, no finding
+            continue
+        groups.setdefault((fact.host, fact.port), []).append(fact)
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    for (host, port) in sorted(groups):
+        members = groups[(host, port)]
+        scans = {(f.scan_kind, f.scan_key) for f in members}
+        credentials = any(
+            ((f.scan_kind, f.scan_key) if f.scan_key is not None else None) in auth for f in members
+        )
+        unresolved = any(f.host_unresolved for f in members)
+        bad_port = any(f.port_invalid for f in members)
+        if unresolved:
+            text = (
+                "The API specification lists one or more plain-HTTP servers that do not name a "
+                "usable host, so QUIRK cannot say which server they point to. A client that "
+                f"follows such an entry sends its requests and the answers without encryption "
+                f"(port {port})."
+            )
+            text += _scan_count_sentence(len(scans), "such a server")
+        else:
+            text = (
+                f"The API specification lists a plain-HTTP server at {_host_text(host)}:{port}, "
+                "so a client that follows it sends its requests and the answers without "
+                "encryption, where anyone on the network path can read or change them."
+            )
+            text += _scan_count_sentence(len(scans), "this server")
+        if bad_port:
+            text += f" The spec gives a port QUIRK cannot use, so the default port {port} is assumed."
+        left_out = max(f.omitted_servers for f in members)
+        if left_out:
+            text += (
+                f" The spec lists {left_out} more plain-HTTP servers that are not listed here: "
+                "QUIRK reports at most 200 servers per spec."
+            )
+        if credentials:
+            text += (
+                " The spec also declares authentication, so credentials sent to this server "
+                "would travel unencrypted."
+            )
+        text += " " + _OPENAPI_NOT_TESTED
+        finding = _build_finding(
+            severity="HIGH",
+            host=host,
+            port=port,
+            title=TITLE_OPENAPI_PLAINTEXT,
+            description=text,
+            recommendation=(
+                "Serve the API over HTTPS only: change the server entry in the spec to the "
+                "HTTPS scheme, and redirect or close the plaintext HTTP port."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk="",
+                          quantum_risk_class=None),
+                      _lowest_id_source([f.source for f in members])))
+    return pairs
+
+
+def _openapi_operation_pairs(facts) -> List[Tuple[Dict[str, Any], Any]]:
+    groups: Dict[Tuple[str, int], list] = {}
+    for fact in facts.operations:
+        groups.setdefault((fact.host, fact.port), []).append(fact)
+    pairs: List[Tuple[Dict[str, Any], Any]] = []
+    for (host, port) in sorted(groups):
+        members = groups[(host, port)]
+        scans = {(f.scan_kind, f.scan_key) for f in members}
+
+        def _rank(f):
+            sid = _row_id_order(f.source)
+            return (-(f.total if f.total is not None else -1), sid, f.scan_kind or "", f.scan_key or "")
+
+        best = sorted(members, key=_rank)[0]
+        where = (
+            "The spec names no usable server for this API."
+            if any(f.host_unresolved for f in members)
+            else f"The API is at {_host_text(host)}:{port}."
+        )
+        if best.total is None:
+            count = "Some operations (the count was not recorded)"
+        else:
+            count = f"{best.total} operation{'s' if best.total != 1 else ''}"
+        text = f"The API specification declares no security requirement for {count}. {where}"
+        if best.operations:
+            text += " Operations: " + "; ".join(best.operations) + "."
+        if best.omitted:
+            text += f" {best.omitted} more are not listed."
+        text += _scan_count_sentence(
+            len(scans), "this API; the largest count and its operations are shown"
+        )
+        text += " " + _OPENAPI_NOT_TESTED
+        finding = _build_finding(
+            severity="MEDIUM",
+            host=host,
+            port=port,
+            title=TITLE_OPENAPI_UNAUTH,
+            description=text,
+            recommendation=(
+                "Confirm that each listed operation is meant to be public. For the others, "
+                "declare a security requirement in the spec and enforce it on the server."
+            ),
+            use_catalog_recommendation=False,
+            quantum_vulnerable=False,
+        )
+        pairs.append((dict(finding, protocol="OPENAPI", source=_OPENAPI_SOURCE, quantum_risk="",
+                          quantum_risk_class=None),
+                      _lowest_id_source([f.source for f in members])))
+    return pairs
+
+
+def _openapi_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
+    """The two OpenAPI findings of a list of rows, each with its source row (D-05).
+
+    The one builder both derivers reach through the list-level compositions. One HIGH per
+    (host, port) and one MEDIUM per (host, port) of the whole list, so a merged view of
+    several scans reads like one scan (D-44, D-50).
+    """
+    eps = list(endpoints)
+    if not any(str(getattr(e, "protocol", "") or "").upper() == "OPENAPI" for e in eps):
+        return []
+    facts = read_openapi_rows(eps)
+    return _openapi_plaintext_pairs(facts, _openapi_auth_identities(eps)) + _openapi_operation_pairs(facts)
+
+
+
 def legacy_suite_findings(e: Any) -> List[Dict[str, Any]]:
     """LOW "Legacy TLS cipher suites accepted" for one TLS row (Phase 256 D-12).
 
@@ -1017,17 +1303,27 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
     host = getattr(e, "host", "")
     port = int(getattr(e, "port", 0) or 0)
     family = raw_alg.upper()
-    if family == "RSA":
+    if is_rsa_key_alg(family):
+        # Phase 277 D-13/D-15: an RSA-PSS key keeps the RSA title word for word,
+        # so its COMPLIANCE_MAP rows, closure and ticket identity are the RSA
+        # finding's. Only the description says which RSA key it is.
+        lead = (
+            "This certificate uses an RSA-PSS key (an RSA key restricted to "
+            "RSASSA-PSS signatures). RSA is an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer via Shor's algorithm. "
+            if family == "RSA-PSS" else
+            "This certificate uses RSA, an algorithm vulnerable to attack "
+            "by a sufficiently large quantum computer via Shor's algorithm. "
+        )
         return [_build_finding(
             severity="MEDIUM",
             host=host,
             port=port,
             title="TLS certificate uses quantum-vulnerable RSA key",
             description=(
-                "This certificate uses RSA, an algorithm vulnerable to attack "
-                "by a sufficiently large quantum computer via Shor's algorithm. "
-                "Captured ciphertext today can be decrypted retroactively once "
-                "such a computer exists ('harvest now, decrypt later')."
+                lead
+                + "Captured ciphertext today can be decrypted retroactively "
+                "once such a computer exists ('harvest now, decrypt later')."
             ),
             recommendation=(
                 "Plan migration to ML-KEM (FIPS 203) for key exchange and "
@@ -1053,7 +1349,7 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
             ),
             quantum_vulnerable=True,
         )]
-    return [_build_finding(
+    finding = _build_finding(
         severity="MEDIUM",
         host=host,
         port=port,
@@ -1068,7 +1364,13 @@ def cert_key_quantum_findings(e: Any) -> List[Dict[str, Any]]:
             "for signatures."
         ),
         quantum_vulnerable=True,
-    )]
+    )
+    # Phase 279 D-34: is_quantum_vulnerable_cert_key has decided this key is quantum-vulnerable and
+    # the title says so, but the Ed25519, Ed448 and bare EC names are not in the keyword map, so the
+    # builder gave the fallback sentence and no class. The class is set here, where the finding is
+    # built, and nowhere else: the sentence, recommendation and score do not change.
+    finding["quantum_risk_class"] = "Vulnerable"
+    return [finding]
 
 
 def scan_error_is_terminal(e) -> bool:
@@ -1079,6 +1381,358 @@ def scan_error_is_terminal(e) -> bool:
     failure is not terminal; it keeps its observed-field findings.
     """
     return bool(getattr(e, "scan_error", None)) and not is_post_handshake_failure(e)
+
+
+ADCS_NOT_COMPLETED_TITLE = "AD CS checks not completed"
+DNSSEC_NOT_COMPLETED_TITLE = "DNSSEC checks not completed"
+
+# Phase 276 D-04/D-21/D-31: what each lost AD CS area covers. Keyed by the
+# ``not_assessed`` value of ``adcs_scan_json`` (the row contract of the AD CS
+# scanner), never by parsing error prose.
+_ADCS_LOST_AREAS = {
+    "all": (
+        "all AD CS checks on this target (the CA certificate checks and the "
+        "certificate template checks)",
+        "all AD CS checks", "all-checks"),
+    "ca-enumeration": (
+        "the search for certificate authorities, so the CA certificate checks "
+        "(weak signature hash, undersized RSA key) were not run",
+        "the CA search", "ca-enumeration"),
+    "template-enumeration": (
+        "the search for certificate templates, so the template checks "
+        "(ESC1, ESC2, ESC3 and the ESC6 signal) were not run",
+        "the template search", "template-enumeration"),
+    "ca-attributes": (
+        "the CA attribute checks, because the directory schema lacks "
+        "attributes they read",
+        "the CA attribute checks", "ca-attributes"),
+    "template-attributes": (
+        "the template attribute checks, because the directory schema lacks "
+        "attributes they read",
+        "the template attribute checks", "template-attributes"),
+}
+
+
+# What a search that ended in a non-success LDAP result code covers.
+_ADCS_SEARCH_PARTS = {
+    "ca-enumeration": (
+        "certificate authorities",
+        "CA certificate checks (weak signature hash, undersized RSA key)"),
+    "template-enumeration": (
+        "certificate templates",
+        "template checks (ESC1, ESC2, ESC3 and the ESC6 signal)"),
+}
+
+
+def _json_dict(raw: Any) -> Dict[str, Any]:
+    """``raw`` parsed as a JSON object, or ``{}`` for anything else."""
+    if not raw or not isinstance(raw, str):
+        return {}
+    try:
+        val = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def _clean_list(val: Any) -> List[str]:
+    if not isinstance(val, (list, tuple)):
+        return []
+    return [sanitize_scanner_text(str(v)) for v in val if str(v).strip()]
+
+
+def _join_names(names: List[str]) -> str:
+    return ", ".join(names)
+
+
+def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
+    """The INFO finding for an AD CS row whose checks gave no result.
+
+    Phase 276 ADCS-12 (D-04, D-21, D-24, D-31). Reads the structured
+    ``adcs_scan_json`` keys; a row stored before they existed (no JSON) is
+    worded from the base DN in ``service_detail``.
+    """
+    data = _json_dict(getattr(e, "adcs_scan_json", None))
+    sd = getattr(e, "service_detail", "") or ""
+    area = data.get("not_assessed") if isinstance(
+        data.get("not_assessed"), str) else None
+    if area is None:
+        # D-21: old rows carry no structure; infer the lost check from the
+        # base DN. The cause (D-31) is never inferred, only read.
+        base = (_sd_token(sd, "base=") or "").strip().lower()
+        if base.startswith("cn=enrollment services"):
+            area = "ca-enumeration"
+        elif base.startswith("cn=certificate templates"):
+            area = "template-enumeration"
+        else:
+            area = "all"
+    cause = data.get("cause") if isinstance(data.get("cause"), str) else None
+    instance = None
+
+    if cause == "container-not-found" and area in (
+            "all", "ca-enumeration", "template-enumeration"):
+        bases = _clean_list(data.get("bases"))
+        named = " and ".join(bases) if bases else "the AD CS container"
+        verb = "do" if len(bases) > 1 else "does"
+        lost_long, lost_short, label = _ADCS_LOST_AREAS[area]
+        if area == "all":
+            # "could not run all checks" would read as "ran some of them".
+            lost_long = ("any AD CS check on this target (neither the CA "
+                         "certificate checks nor the certificate template "
+                         "checks)")
+        description = (
+            f"The directory reported that {named} {verb} not exist. QUIRK "
+            f"therefore could not run {lost_long}. AD CS may not be installed here, "
+            "the scan account may not be allowed to see the container (Active "
+            "Directory reports a hidden object as missing), or the search base "
+            "may be wrong. QUIRK cannot tell which. This "
+            "is neither a scan failure nor a clean result: the directory "
+            "answered, but the checks asked for produced no result, and no AD "
+            "CS finding exists for the part that was not searched."
+        )
+        recommendation = (
+            f"If AD CS is not used here, no certificate authority or template "
+            f"action is needed for {lost_short} and the AD CS target can be "
+            "removed from the scan. If AD CS is used here, check that the "
+            "target is a domain controller of the forest where it is installed "
+            "and that the scan account can read CN=Public Key Services in that "
+            "forest's configuration, then re-scan. adcs_search_base matters "
+            "only when the directory does not publish its own configuration "
+            "naming context."
+        )
+        instance = label
+    elif area == "ca-certificate":
+        ca = sanitize_scanner_text(
+            str(data.get("ca_cn") or _sd_token(sd, "cn=") or "")) or "unnamed CA"
+        why = {
+            "absent": "the CA publishes no certificate in the directory",
+            "partly-unreadable": ("some of the certificates published for the "
+                                  "CA could not be read"),
+        }.get(cause, "the CA certificate could not be read")
+        if cause == "partly-unreadable":
+            assessed = (
+                "The certificates that could be read were assessed; the "
+                "signature hash and RSA key size of the others were not.")
+        else:
+            assessed = "Its signature hash and RSA key size were not assessed."
+        description = (
+            f"The certificate checks for the CA {ca} did not complete: {why}. "
+            f"{assessed} Other checks on this target still ran. The absence "
+            "of an AD CS finding for this CA is not a clean result."
+        )
+        recommendation = (
+            f"Check that the CA {ca} publishes a readable certificate in its "
+            "enrollment services entry, grant the scan account read access, "
+            "and re-scan."
+        )
+        instance = ca
+    elif area in _ADCS_LOST_AREAS:
+        lost_long, lost_short, label = _ADCS_LOST_AREAS[area]
+        missing = _clean_list(data.get("missing_attributes"))
+        lost = _clean_list(data.get("lost_checks"))
+        partial = _clean_list(data.get("partial_checks"))
+        description = (
+            f"AD CS checks were not completed: QUIRK could not complete "
+            f"{lost_long}."
+        )
+        if missing:
+            description += f" Missing attributes: {_join_names(missing)}."
+        if lost:
+            description += f" Checks lost: {_join_names(lost)}."
+        if partial:
+            description += f" Checks only partly run: {_join_names(partial)}."
+        description += (
+            " Other checks on this target still ran. The absence of an AD CS "
+            "finding for the lost part is not a clean result."
+        )
+        code = data.get("result_code")
+        if not (isinstance(code, int) and not isinstance(code, bool)):
+            code = None
+        read = data.get("entries_read")
+        if not (isinstance(read, int) and not isinstance(read, bool)):
+            read = None     # a row stored before the count existed
+        if area in _ADCS_SEARCH_PARTS and (code is not None or read):
+            # 276 D-40 (review WR-03): a search that stopped after returning
+            # entries assessed them, whether it stopped by result code or by
+            # exception, so its checks "may be incomplete", never "were not run".
+            what, checks = _ADCS_SEARCH_PARTS[area]
+            stopped = (f"ended with LDAP result {code}" if code is not None
+                       else "failed with an error")
+            if read == 0:
+                # 276 D-44: the count proves that nothing was assessed.
+                outcome = (f"{stopped} before any entry was assessed, so the "
+                           f"{checks} were not run.")
+            else:
+                outcome = (f"{stopped} before it finished, so the {checks} "
+                           "may be incomplete. Entries the directory returned "
+                           "before it stopped were assessed.")
+            description = (
+                f"AD CS checks were not completed: the search for {what} "
+                f"{outcome} Other checks on this target "
+                "still ran. The absence of an AD CS finding for the lost "
+                "part is not a clean result."
+            )
+        if area == "all":
+            description = (
+                "AD CS checks were not completed: all AD CS checks on this "
+                "target gave no result (the bind failed or no configuration "
+                "naming context was found), so neither the CA certificate "
+                "checks nor the certificate template checks ran. The absence "
+                "of AD CS findings is not a clean result."
+            )
+        if area in ("ca-attributes", "template-attributes"):
+            recommendation = (
+                "Scan a directory server that publishes the full AD CS schema "
+                "(or add the missing attributes to the schema it publishes) so "
+                f"that {lost_short} can run on the certificate authorities "
+                "and certificate templates, then re-scan."
+            )
+        else:
+            recommendation = (
+                f"Restore {lost_short} on this AD CS target (check the "
+                "directory bind, the account's read access to the certificate "
+                "authority and template containers, and the schema) and "
+                "re-scan."
+            )
+        instance = label
+    else:
+        description = (
+            "AD CS checks were not completed: the AD CS checks on this target "
+            "gave no result. The absence of an AD CS finding is not a clean "
+            "result."
+        )
+        recommendation = (
+            "Check the directory bind and the account's read access to the "
+            "certificate authority and template containers, and re-scan."
+        )
+        instance = "all-checks"
+    f = _build_finding(
+        severity="INFO", host=host, port=port, title=ADCS_NOT_COMPLETED_TITLE,
+        description=description, recommendation=recommendation,
+        quantum_vulnerable=False, use_catalog_recommendation=False)
+    f["quantum_risk"] = ""
+    f["quantum_risk_class"] = None
+    f["source"] = "adcs"
+    if instance:
+        f["instance"] = instance
+    return f
+
+
+def _dnskey_gap_causes(data: Dict[str, Any]) -> Tuple[bool, bool, bool]:
+    """Why the DNSKEY check is incomplete (276 D-45): a nameserver was asked and
+    gave no usable answer, a nameserver name could not be looked up, a DNSKEY
+    record could not be read. What was never asked for want of time is none of
+    these. With no lists to read, a nameserver is assumed."""
+    def names(key):
+        value = data.get(key)
+        return {str(v) for v in value} if isinstance(value, list) else set()
+    late = names("ns_not_asked")
+    silent = bool(names("ns_unanswered") - late)
+    unresolved = bool(names("ns_unresolved") - late)
+    bad_keys = bool(names("ns_bad_keys"))
+    if not (silent or unresolved or bad_keys or late):
+        silent = True
+    return silent, unresolved, bad_keys
+
+
+def _dnssec_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
+    """The INFO finding for a DNSSEC row whose checks gave no result
+    (Phase 276 DNSSEC-10, D-10, D-37). Reads ``dnssec_scan_json["not_checked"]``.
+
+    DS and NSEC are checks that gave no result. DNSKEY is different: it ran, but
+    some nameservers were not heard, so keys served only by them were not seen.
+    The detail names them (cleaned and cut here; it came from DNS).
+    """
+    data = _json_dict(getattr(e, "dnssec_scan_json", None))
+    raw = data.get("not_checked")
+    checks: List[str] = []
+    dnskey_detail = ""
+    out_of_time = False
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and re.search(
+                    r"no time left|ran out of time", str(item.get("reason") or "")):
+                out_of_time = True
+            name = str(item.get("check") if isinstance(item, dict) else item
+                       or "").strip().upper()
+            if name in ("DS", "NSEC", "DNSKEY") and name not in checks:
+                checks.append(name)
+            if name == "DNSKEY" and isinstance(item, dict):
+                dnskey_detail = sanitize_scanner_text(
+                    str(item.get("reason") or ""))[:240]
+    meaning = {"DS": "the DS chain of trust and digest check",
+               "NSEC": "the NSEC zone-walking exposure check"}
+    lost_checks = [c for c in checks if c in meaning]
+    if checks:
+        sentences = []
+        if lost_checks:
+            lost = " and ".join(meaning[c] for c in lost_checks)
+            sentences.append(
+                f"{lost} gave no result for this zone. The absence of a "
+                "DNSSEC finding for the lost part is not a clean result.")
+        silent, unresolved, bad_keys = _dnskey_gap_causes(data)
+        if "DNSKEY" in checks and bad_keys and not (
+                data.get("ns_unanswered") or data.get("ns_unresolved")):
+            sentences.append(
+                "Not every DNSKEY record of this zone could be read "
+                f"({dnskey_detail}), so a weak key among the unreadable ones "
+                "was not examined. The absence of a DNSSEC finding for them is not a "
+                "clean result.")
+        elif "DNSKEY" in checks:
+            detail = f" ({dnskey_detail})" if dnskey_detail else ""
+            sentences.append(
+                "Some of this zone's nameservers were not heard in the "
+                f"DNSKEY check{detail}, so a weak key, a broken DS chain or "
+                "DNSSEC signing served only by them was not examined. The "
+                "absence of a DNSSEC finding for them is not a clean result.")
+        description = "DNSSEC checks were not completed: " + " ".join(sentences)
+        parts = []
+        if lost_checks:
+            parts.append(
+                f"Re-scan once the parent zone's or the zone's nameservers "
+                f"answer so that the {' and '.join(lost_checks)} "
+                f"{'check' if len(lost_checks) == 1 else 'checks'} can be "
+                "completed.")
+        if "DNSKEY" in checks:
+            # 276 D-45: the advice follows the cause.
+            if silent:
+                parts.append(
+                    "Check that every nameserver of the zone answers "
+                    "authoritative DNSKEY queries from the scanner, then "
+                    "re-scan so the DNSKEY check hears all of them.")
+            if unresolved:
+                parts.append(
+                    "Check that the scanner's DNS resolver can look up the "
+                    "address of every nameserver of the zone, then re-scan.")
+            if bad_keys:
+                parts.append(
+                    "Correct the DNSKEY records that cannot be read, then "
+                    "re-scan.")
+        if out_of_time:
+            # 276 review IN-05: the scan's own deadline ended the check, so
+            # waiting for a nameserver will not help.
+            parts.append(
+                "The check ran out of the scan's own time budget: raise "
+                "scan.timeouts.dnssec_seconds.")
+        recommendation = " ".join(parts)
+    else:
+        description = (
+            "DNSSEC checks were not completed: the DNSSEC checks for this "
+            "zone gave no result. The absence of a DNSSEC finding is not a "
+            "clean result."
+        )
+        recommendation = (
+            "Re-scan once the parent zone's and the zone's nameservers answer."
+        )
+    f = _build_finding(
+        severity="INFO", host=host, port=port,
+        title=DNSSEC_NOT_COMPLETED_TITLE, description=description,
+        recommendation=recommendation, quantum_vulnerable=False,
+        use_catalog_recommendation=False)
+    f["quantum_risk"] = ""
+    f["quantum_risk_class"] = None
+    f["source"] = "dnssec"
+    return f
 
 
 def scan_error_findings(e) -> List[Dict[str, Any]]:
@@ -1133,6 +1787,24 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
             recommendation=(
                 "Add the mail ports to scan.ports_tls for any host that "
                 "should be checked for mail, then re-scan."
+            ),
+        )
+        adv["category"] = "coverage_gap"
+        return [adv]
+    # Phase 277 D-02 (DETECT-15): the broker stage's twin of the notice above.
+    if proto == "ADVISORY" and (
+        getattr(e, "scan_error_category", "") == "broker_hosts_not_probed"
+    ):
+        adv = _build_finding(
+            severity="INFO",
+            host=host,
+            port=port,
+            title="Broker scanner did not probe some target hosts",
+            description=scan_err,
+            recommendation=(
+                "Name any host that should be checked for message brokers in "
+                "connectors.broker_targets (host, or host:port for a "
+                "non-default port), then re-scan."
             ),
         )
         adv["category"] = "coverage_gap"
@@ -1206,6 +1878,12 @@ def scan_error_findings(e) -> List[Dict[str, Any]]:
                 "output, ruleset availability) and re-run the scan."
             ),
         )
+    elif proto == "ADCS":
+        # Phase 276 D-04: lost AD CS checks are not a benign observation.
+        f = _adcs_not_completed_finding(e, host, port)
+    elif proto == "DNSSEC":
+        # Phase 276 D-10: same for DNSSEC.
+        f = _dnssec_not_completed_finding(e, host, port)
     else:
         f = _build_finding(
             severity="INFO",
@@ -1323,6 +2001,9 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
     If you have a richer ruleset, keep it and call _postprocess_findings() at the end.
     """
     findings: List[Dict[str, Any]] = []
+    endpoints = list(endpoints)
+    # Phase 278 D-25: one finding for one plaintext spec server, whoever saw it.
+    suppressed_creds = suppressed_http_creds_rows(endpoints)
 
     for e in endpoints:
         host = getattr(e, "host", "")
@@ -1491,7 +2172,8 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
         # Phase 271 D-06: REST fuzz rows get their findings from the one
         # builder the dashboard also calls, then skip the generic branches.
         if proto == "REST_FUZZ":
-            findings.extend(rest_fuzz_findings(e))
+            if id(e) not in suppressed_creds:
+                findings.extend(rest_fuzz_findings(e))
             continue
 
         if proto == "HTTP":
@@ -1768,12 +2450,15 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         # 272 IN-01: the source row is passed in, never read from the loop.
         pairs.append((finding, row))
 
+    # Phase 278 D-19: the email TLS rows of one host:port, so the text names the weak suites every row recorded.
+    tls_rows: Dict[Tuple[Any, int], List[Any]] = {}
+    for e in endpoints:
+        if (getattr(e, "protocol", "") or "") in EMAIL_PROTOCOLS:
+            tls_rows.setdefault((getattr(e, "host", ""), int(getattr(e, "port", 0) or 0)), []).append(e)
+
     for e in endpoints:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
-        cipher = (getattr(e, "cipher_suite", "") or "").upper()
-        tls_version = getattr(e, "tls_version", "") or ""
-        pfs = getattr(e, "tls_pfs_supported", None)
 
         # Phase 265 D-02: a mail server that answered on a STARTTLS port
         # without offering STARTTLS. Same rating as plaintext HTTP and
@@ -1812,36 +2497,26 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
                 ),
             ))
 
-        # EMAIL-09: Weak RSA key exchange / 3DES / RC4 = HIGH
-        is_rsa_kex = (
-            cipher.startswith("TLS_RSA_WITH_")
-            or "AES128-SHA" in cipher
-            or "AES256-SHA" in cipher
-            or "3DES" in cipher
-            or "RC4" in cipher
-        ) and "ECDHE" not in cipher and "DHE-" not in cipher
-
-        if is_rsa_kex and tls_version:
-            _add(e, _build_finding(
+        # EMAIL-09: weak suite = HIGH. Phase 278 D-19/D-35/D-40: the row predicate and the text of the
+        # broker. A weak verdict of the complete check raises it also when the stored suite is better,
+        # and with no tls_version (a server that speaks only TLS 1.0 or 1.1); a flagged stored suite
+        # raises it when the row has a version. The MEDIUM below never fires for the same suite.
+        if has_weak_tls_suite(e):
+            text = weak_suite_text(tls_rows.get((host, port), [e]))
+            _finding = _build_finding(
                 severity="HIGH",
                 host=host,
                 port=port,
                 title="Weak cipher suite on email TLS endpoint",
-                description=(
-                    "This email TLS endpoint negotiates a non-PFS RSA key-exchange "
-                    "or legacy 3DES/RC4 cipher suite. Sessions lack forward secrecy "
-                    "and the underlying RSA key exchange is quantum-vulnerable: "
-                    "captured traffic can be decrypted retroactively."
-                ),
-                recommendation=(
-                    "TLS_RSA_WITH_* suites use RSA key exchange (no forward secrecy) and are "
-                    "quantum-vulnerable. Disable non-PFS suites and require ECDHE or TLS 1.3 "
-                    "cipher suites across all email protocol ports. Plan migration to "
-                    "ML-KEM (FIPS 203) for key exchange."
-                ),
-                quantum_vulnerable=True,
-            ))
-        elif pfs is False and tls_version and tls_version != "TLSv1.3":
+                description=text.description,
+                recommendation=text.recommendation,
+                quantum_vulnerable=text.quantum_vulnerable,
+                use_catalog_recommendation=False,
+            )
+            _finding["quantum_risk"] = text.quantum_risk
+            _finding["quantum_risk_class"] = text.quantum_risk_class
+            _add(e, _finding)
+        if is_non_pfs_email_row(e):
             # EMAIL-09 MEDIUM: Non-PFS ECDHE without TLS 1.3 (D-13)
             _add(e, _build_finding(
                 severity="MEDIUM",
@@ -1864,25 +2539,14 @@ def _email_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     return pairs
 
 
-# Phase 256 D-22: the eight broker protocol labels. Must equal BROKER_PROTOCOLS in
-# src/dashboard/src/pages/findings.tsx (tests/test_broker_duplicate_256.py).
+# Phase 256 D-22: the eight broker protocol labels. Must equal the BROKER option of
+# src/dashboard/src/lib/finding-protocols.json (tests/test_broker_duplicate_256.py; 279 D-05).
 BROKER_TLS_PROTOCOLS = frozenset({
     "KAFKA-TLS", "AMQPS", "AMQPS/Azure-ServiceBus", "HTTPS/AWS-SQS", "REDIS-TLS",
 })
 BROKER_PROTOCOLS = BROKER_TLS_PROTOCOLS | frozenset({
     "KAFKA-PLAIN", "AMQP-PLAIN", "REDIS-PLAIN",
 })
-
-
-def is_weak_broker_cipher(cipher: Optional[str]) -> bool:
-    """The broker "Weak cipher suite" HIGH predicate (non-PFS RSA key
-    exchange, 3DES, RC4, weak CBC). Shared with run_scan's D-20 row merge so
-    the kept row carries a suite this predicate would flag."""
-    c = (cipher or "").upper()
-    return (
-        c.startswith("TLS_RSA_WITH_")
-        or any(s in c for s in ("AES128-SHA", "AES256-SHA", "3DES", "RC4", "DES-CBC"))
-    ) and "ECDHE" not in c and "DHE" not in c
 
 
 def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
@@ -1893,8 +2557,10 @@ def evaluate_broker_endpoints(endpoints) -> List[Dict[str, Any]]:
       - amqp-plaintext-listener   (ep.protocol == "AMQP-PLAIN")
       - redis-plaintext-no-auth   (ep.protocol == "REDIS-PLAIN")
 
-    Weak-cipher findings (HIGH) for TLS_RSA_WITH_*, 3DES, RC4, or non-AEAD *-SHA on
-    any broker TLS protocol (KAFKA-TLS, AMQPS, AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS).
+    Weak-cipher findings (HIGH) on any broker TLS protocol (KAFKA-TLS, AMQPS,
+    AMQPS/Azure-ServiceBus, HTTPS/AWS-SQS, REDIS-TLS) when ``has_weak_tls_suite`` holds for
+    a row: a weak verdict of the complete suite check (also when the stored suite is better),
+    or a flagged stored suite (Phase 278 D-18, D-35, D-40).
     """
     return [d for d, _ in _broker_pairs(endpoints)]
 
@@ -1906,6 +2572,12 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
     # drivers share one port_overrides map, so one endpoint can arrive as rows
     # under several broker labels.
     seen: set = set()
+    # Phase 278 D-18: the TLS rows of one host:port, so one finding (and one text, whatever the row
+    # order) covers the names every row recorded.
+    tls_rows: Dict[Tuple[Any, int], List[Any]] = {}
+    for e in endpoints:
+        if (getattr(e, "protocol", "") or "") in BROKER_TLS_PROTOCOLS:
+            tls_rows.setdefault((getattr(e, "host", ""), int(getattr(e, "port", 0) or 0)), []).append(e)
 
     def _emit(row: Any, finding: Dict[str, Any], label: str) -> None:
         key = (finding.get("host"), finding.get("port"), finding.get("title"))
@@ -1919,8 +2591,6 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
         host = getattr(e, "host", "")
         port = int(getattr(e, "port", 0) or 0)
         protocol = getattr(e, "protocol", "") or ""
-        cipher = (getattr(e, "cipher_suite", "") or "").upper()
-        tls_version = getattr(e, "tls_version", "") or ""
 
         if protocol == "KAFKA-PLAIN":
             _emit(e, _build_finding(
@@ -1947,38 +2617,41 @@ def _broker_pairs(endpoints) -> List[Tuple[Dict[str, Any], Any]]:
             ), protocol)
             continue
         if protocol == "REDIS-PLAIN":
-            _emit(e, _build_finding(
-                severity="HIGH", host=host, port=port,
-                title="Plaintext Redis listener (no auth)",
-                description=(
-                    "This Redis instance accepts plaintext connections without "
-                    "authentication. Cached session data, application secrets, and "
-                    "queued jobs are readable and writable by any network reachable "
-                    "client."
-                ),
-                recommendation="Enable TLS on port 6380 and require AUTH; bind plaintext port to localhost only or disable.",
-            ), protocol)
-            continue
-
-        # Weak-cipher detection on any broker TLS protocol
-        broker_tls = protocol in BROKER_TLS_PROTOCOLS
-        if broker_tls and tls_version:
-            if is_weak_broker_cipher(cipher):
+            _kind = redis_reply_kind(getattr(e, "service_detail", None))
+            _desc, _rec = redis_plain_finding_text(_kind)
+            if _kind == "PONG":
                 _emit(e, _build_finding(
                     severity="HIGH", host=host, port=port,
-                    title="Weak cipher suite on broker TLS endpoint",
-                    description=(
-                        "This broker TLS endpoint negotiates a non-PFS RSA key-exchange "
-                        "or legacy 3DES/RC4/weak-CBC cipher suite. Sessions lack forward "
-                        "secrecy and the underlying RSA key exchange is quantum-vulnerable."
-                    ),
-                    recommendation=(
-                        "Broker is negotiating non-PFS RSA / 3DES / RC4 / weak-CBC suites. "
-                        "Disable TLS_RSA_WITH_* and legacy ciphers; require TLS 1.2+ AEAD or "
-                        "TLS 1.3. Plan migration to ML-KEM (FIPS 203) for key exchange."
-                    ),
-                    quantum_vulnerable=True,
+                    title="Plaintext Redis listener (no auth)",
+                    description=_desc, recommendation=_rec,
                 ), protocol)
+            else:
+                _emit(e, _build_finding(
+                    severity="HIGH", host=host, port=port,
+                    title="Plaintext Redis listener",
+                    description=_desc, recommendation=_rec,
+                ), protocol)
+            continue
+
+        # Weak-cipher detection on any broker TLS protocol (Phase 278 D-18, D-35, D-40)
+        if protocol in BROKER_TLS_PROTOCOLS and has_weak_tls_suite(e):
+            text = weak_suite_text(tls_rows.get((host, port), [e]))
+            _desc = text.description
+            if broker_type_unconfirmed(getattr(e, "service_detail", None)):
+                # Phase 277 D-10/D-23: one sentence, same on every surface.
+                # Title, severity and identity are unchanged.
+                _desc = f"{_desc} {UNCONFIRMED_SENTENCE}"
+            _finding = _build_finding(
+                severity="HIGH", host=host, port=port,
+                title="Weak cipher suite on broker TLS endpoint",
+                description=_desc,
+                recommendation=text.recommendation,
+                quantum_vulnerable=text.quantum_vulnerable,
+                use_catalog_recommendation=False,
+            )
+            _finding["quantum_risk"] = text.quantum_risk
+            _finding["quantum_risk_class"] = text.quantum_risk_class
+            _emit(e, _finding, protocol)
     return pairs
 
 
@@ -2331,6 +3004,38 @@ _DNSSEC_WEAK_MAP = {
     "NSEC": ("MEDIUM", "Zone uses NSEC records — enables zone enumeration by walking"),
 }
 
+class DnssecFact(NamedTuple):
+    """One DNSSEC condition of a zone (Phase 278 D-12, D-33).
+
+    ``key`` is the finding's identity, (host, port, condition): the finding is one per (host,
+    port, title) and the title is one-to-one with the condition, so the KSK and the ZSK of one
+    zone that share a condition are one fact and two different conditions are two. The evidence
+    counter counts distinct keys, so it follows the finding's grouping.
+    """
+
+    host: str
+    port: int
+    alg: str
+    severity: str
+    key: Tuple[str, int, str]
+
+
+def dnssec_weak_fact(e: Any) -> Optional[DnssecFact]:
+    """The weak condition of one DNSSEC row, or None (no condition, or a row with a scan_error).
+
+    Every condition of ``_DNSSEC_WEAK_MAP`` counts: a weak algorithm, an unsigned zone, a SHA-1
+    DS digest, a broken chain (DS-MISMATCH) and NSEC.
+    """
+    if getattr(e, "scan_error", None):
+        return None
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
+    if alg not in _DNSSEC_WEAK_MAP:
+        return None
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    return DnssecFact(host, port, alg, _DNSSEC_WEAK_MAP[alg][0], (host, port, alg))
+
+
 # Phase 256 D-05: remediation per DNSSEC condition. The CRITICAL text is the
 # locked sentence pair; emitted with use_catalog_recommendation=False.
 _DNSSEC_REMEDIATION = {
@@ -2344,6 +3049,58 @@ _DNSSEC_REMEDIATION = {
     ),
     "NSEC": "Consider using NSEC3 with opt-out to prevent zone walking.",
 }
+
+
+_DS_MISMATCH_PARTIAL_BASE = (
+    "Some of this zone's nameservers break the DNSSEC chain of trust."
+)
+
+
+def _ds_mismatch_partial(e: Any) -> Optional[Tuple[str, str]]:
+    """Description and recommendation when the DS records match some of the zone's
+    nameservers and not others (Phase 276 D-32, D-39), else None.
+
+    Used only when ``dnssec_scan_json["chain_broken_at"]`` is a non-empty list
+    shorter than the servers that answered (``ns_answered``). When every server
+    fails, or the row predates the keys, the caller keeps the base text and
+    recommendation. The base sentence is replaced, not extended: "does not match
+    any DNSKEY" is false here, and the usual advice (change the DS) would break
+    the nameservers that work. The addresses are scanner-recorded strings,
+    sanitised and bounded here.
+    """
+    data = _json_dict(getattr(e, "dnssec_scan_json", None))
+    broken = data.get("chain_broken_at")
+    answered = data.get("ns_answered")
+    if not (isinstance(broken, list) and broken and isinstance(answered, list)
+            and len(broken) < len(answered)):
+        return None
+    shown = [sanitize_scanner_text(str(a))[:64] for a in broken[:8]]
+    names = _join_names(shown) + (f" and {len(broken) - 8} more" if len(broken) > 8 else "")
+    if len(broken) == 1:
+        detail = (
+            f"The DS records match the keys of the other nameservers that "
+            f"answered but not those of {names}: it serves keys that no DS record matches, or "
+            f"answers without DNSSEC keys. A resolver that asks it cannot "
+            f"validate this zone."
+        )
+        subject = "it serves"
+    else:
+        detail = (
+            f"The DS records match the keys of the other nameservers that "
+            f"answered but not those of {names}: they serve keys that no DS record matches, or "
+            f"answer without DNSSEC keys. A resolver that asks one of them "
+            f"cannot validate this zone."
+        )
+        subject = "they serve"
+    recommendation = (
+        f"Bring {names} in line with the zone's current signed copy, so that "
+        f"{subject} the same DNSKEY "
+        f"records as the nameservers the DS records match. Leave the DS "
+        f"records unchanged unless a key rollover is in progress or the zone "
+        f"is signed by more than one DNS provider, where each provider's key "
+        f"needs its own DS record."
+    )
+    return f"{_DS_MISMATCH_PARTIAL_BASE} {detail}", recommendation
 
 
 def _sd_token(service_detail: str, prefix: str) -> Optional[str]:
@@ -2364,17 +3121,86 @@ def _identity_extra(f: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
     return out
 
 
-def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
-    """Phase 256 D-07 / OQ11: one finding per (host, port, serial).
+class SmimeFact(NamedTuple):
+    """What one S/MIME row says about its certificate (Phase 278 D-12, D-33, D-58).
 
-    Re-derived from columns with the same predicates evidence.py uses for
-    ``smime_weak_signing_count`` (``is_weak_cipher`` on cert_sig_alg or
-    cert_pubkey_alg) and the undersized-RSA predicate; expiry is the
-    ``expired=true`` service_detail sentinel. Primary reason order matches the
-    scanner: weak hash, undersized RSA, expired.
+    The one classifier of the S/MIME finding and of the three evidence counters, so a counter
+    cannot count a certificate the finding does not report, or twice. ``key`` is the dedupe
+    identity: ``(host, port, "sha256:<fingerprint>")`` when the row's ``smime_scan_json`` holds a
+    valid fingerprint, else ``(host, port, "serial:<serial>")`` (a row written before D-58, or a
+    pushed row without one). The two forms cannot collide. ``primary`` is the one reason the
+    finding is raised for, in the scanner's order: weak hash, undersized RSA, expired.
+    """
+
+    host: str
+    port: int
+    serial: str
+    key: Tuple[str, int, str]
+    weak_hash: bool
+    weak_rsa: bool
+    expired: bool
+    primary: str
+
+
+_SMIME_FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}")
+_SMIME_JSON_MAX = 65536
+_SMIME_PRIMARY_RANK = {"weak_hash": 0, "weak_rsa": 1, "expired": 2}
+
+
+def _smime_fingerprint(e: Any) -> Optional[str]:
+    """The certificate's SHA-256 fingerprint from ``smime_scan_json``, or None.
+
+    The JSON can come from a pushed payload, so anything but a string of at most 64 KiB holding an
+    object whose ``fingerprint_sha256`` is exactly 64 lowercase hex characters is ignored, with no
+    exception and no log of its content.
+    """
+    raw = getattr(e, "smime_scan_json", None)
+    if not isinstance(raw, str) or not raw or len(raw) > _SMIME_JSON_MAX:
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    fp = data.get("fingerprint_sha256")
+    if isinstance(fp, str) and _SMIME_FINGERPRINT_RE.fullmatch(fp):
+        return fp
+    return None
+
+
+def _smime_detail_tokens(sd: str) -> Tuple[Optional[str], bool]:
+    """(serial, expired) of an S/MIME detail ``DN|attr=NAME|serial=X[|expired=true]``.
+
+    Read from the tokens after the LAST ``|attr=``, expiry as an exact ``expired=true`` token, so a
+    DN holding ``|serial=x`` or ``expired=true`` decides neither. A row without ``|attr=`` (hand-built
+    or pushed; the scanner always writes it) is read over the whole detail, first ``serial=`` token,
+    as it always was: nothing there says where a DN ends. ``_saml_cert_serial`` is left alone, SAML
+    and others use it.
+    """
+    _head, sep, tail = (sd or "").rpartition("|attr=")
+    tokens = tail.split("|")[1:] if sep else (sd or "").split("|")
+    serial: Optional[str] = None
+    expired = False
+    for token in tokens:
+        low = token.strip().lower()
+        if serial is None and low.startswith("serial=") and low[7:].strip():
+            serial = low[7:].strip()
+        if low == "expired=true":
+            expired = True
+    return serial, expired
+
+
+def smime_row_fact(e: Any) -> Optional[SmimeFact]:
+    """The S/MIME fact of one row, or None for a row that is no finding.
+
+    A row with a ``scan_error`` counts nothing (D-33). A weak hash is
+    ``is_weak_cipher`` on the signature or the key algorithm; an undersized key is RSA below
+    2048 bits (``is_undersized_rsa``), so an EC-256 key is never weak; expiry is the exact
+    ``expired=true`` token the scanner writes after its last ``|attr=``.
     """
     if getattr(e, "scan_error", None):
-        return []
+        return None
     host = getattr(e, "host", "") or ""
     port = int(getattr(e, "port", 0) or 0)
     sd = getattr(e, "service_detail", "") or ""
@@ -2383,15 +3209,73 @@ def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
     sig = str(getattr(e, "cert_sig_alg", "") or "")
     weak_hash = is_weak_cipher(sig) or is_weak_cipher(alg)
     weak_rsa = is_undersized_rsa(alg, size)
-    expired = "expired=true" in sd.lower()
+    detail_serial, expired = _smime_detail_tokens(sd)
     if not (weak_hash or weak_rsa or expired):
+        return None
+    serial = (detail_serial or str(getattr(e, "cert_serial", "") or "")).lower()
+    fingerprint = _smime_fingerprint(e)
+    key = (host, port, "sha256:" + fingerprint) if fingerprint else (host, port, "serial:" + serial)
+    primary = "weak_hash" if weak_hash else ("weak_rsa" if weak_rsa else "expired")
+    return SmimeFact(host, port, serial, key, weak_hash, weak_rsa, expired, primary)
+
+
+def smime_representatives(rows: Iterable[Any]) -> Dict[Tuple[str, int, str], Any]:
+    """One row per S/MIME certificate key, chosen without regard to row order (Phase 278 D-58).
+
+    The row holding the most severe reason wins; among equals the lowest detail text (then key
+    algorithm, size and signature) wins, so the DN that becomes the finding's instance, which is
+    stored finding identity, never depends on the order the rows arrive in. Rows of one key normally
+    agree (same fingerprint, one certificate); on the serial fallback two certificates can share a
+    key and disagree, and the finding and the counter then both report the most severe reason.
+    """
+    best: Dict[Tuple[str, int, str], Tuple[Tuple[Any, ...], Any]] = {}
+    for row in rows:
+        if str(getattr(row, "protocol", "") or "").upper() != "SMIME":
+            continue
+        fact = smime_row_fact(row)
+        if fact is None:
+            continue
+        order = (
+            _SMIME_PRIMARY_RANK[fact.primary],
+            str(getattr(row, "service_detail", "") or ""),
+            str(getattr(row, "cert_pubkey_alg", "") or ""),
+            str(getattr(row, "cert_pubkey_size", "") or ""),
+            str(getattr(row, "cert_sig_alg", "") or ""),
+        )
+        held = best.get(fact.key)
+        if held is None or order < held[0]:
+            best[fact.key] = (order, row)
+    return {key: row for key, (_order, row) in best.items()}
+
+
+def _evaluate_smime_row(
+    e: Any, seen: set, representatives: Optional[Dict[Tuple[str, int, str], Any]] = None
+) -> List[Dict[str, Any]]:
+    """Phase 256 D-07 / OQ11: one finding per certificate (D-58: per fingerprint, else per serial).
+
+    Classified by ``smime_row_fact``, the same function evidence.py counts with (Phase 278
+    D-12). Primary reason order matches the scanner: weak hash, undersized RSA, expired. With
+    ``representatives`` (``smime_representatives`` over the same rows) only the representative row
+    of a key raises its finding, so rows that disagree on one key give the most severe reason.
+    """
+    fact = smime_row_fact(e)
+    if fact is None:
         return []
-    serial = (_saml_cert_serial(sd) or str(getattr(e, "cert_serial", "") or "")).lower()
-    key = (host, port, serial)
-    if key in seen:
+    if representatives is not None and representatives.get(fact.key) is not e:
         return []
-    seen.add(key)
-    dn = sanitize_scanner_text(sd.split("|attr=")[0].split("|serial=")[0]) if sd else ""
+    host, port = fact.host, fact.port
+    sd = getattr(e, "service_detail", "") or ""
+    alg = str(getattr(e, "cert_pubkey_alg", "") or "")
+    size = getattr(e, "cert_pubkey_size", None)
+    sig = str(getattr(e, "cert_sig_alg", "") or "")
+    weak_hash, weak_rsa, expired = fact.weak_hash, fact.weak_rsa, fact.expired
+    if fact.key in seen:
+        return []
+    seen.add(fact.key)
+    # The DN is what precedes the LAST "|attr=" (the scanner's own); a row without one is cut at its
+    # first "|serial=" as before. A DN with no "|" reads as it always did (instance is stored identity).
+    dn_part = sd.rpartition("|attr=")[0] if "|attr=" in sd else sd.split("|serial=")[0]
+    dn = sanitize_scanner_text(dn_part) if sd else ""
     who = f" for {dn}" if dn else ""
     tail = (" The certificate has also expired." if expired and (weak_hash or weak_rsa)
             else "")
@@ -2434,39 +3318,104 @@ def _evaluate_smime_row(e: Any, seen: set) -> List[Dict[str, Any]]:
     return [_identity_extra(f, **extra)]
 
 
+class AdcsFact(NamedTuple):
+    """What one AD CS row says (Phase 278 D-13, D-36).
+
+    The one classifier of the AD CS findings and of the four evidence counters. A fact is
+    matched on the delimited tokens of the detail, never on a substring: a CA or template NAME
+    that looks like a reason (``esc2-web``, ``weak-signing-alg``) ticks nothing. ``kind`` is
+    ``ca`` (``variant`` ``hash`` or ``rsa``), ``template`` (``variant`` the ESC class,
+    ``ESC1``, ``ESC2``, ``ESC3`` or ``ESC6``) or ``gap`` (``variant`` the ESC class that
+    cannot be read over LDAP). ``key`` is the finding's dedupe identity.
+    """
+
+    kind: str
+    variant: str
+    host: str
+    port: int
+    cn: str
+    key: Tuple[Any, ...]
+
+
+_ADCS_ESC_TEMPLATE = ("esc1", "esc2", "esc3", "esc6")
+
+
+def adcs_row_fact(e: Any) -> Optional[AdcsFact]:
+    """The AD CS fact of one row, or None. A row with a ``scan_error`` is no evidence (D-14).
+
+    Detail formats: ``ca|cn=NAME|reason=weak-signing-alg`` (or ``weak-rsa-key``),
+    ``template|cn=NAME|esc1-...``, ``coverage-gap|ESC4|reason=not-ldap-observable``. The head is
+    the first ``|`` token; a CA is weak by its ``reason=`` token (or a bare reason token) or by
+    its signature hash and key columns; a template by an ``escN-`` token that is not the
+    ``cn=`` token.
+    """
+    if getattr(e, "scan_error", None):
+        return None
+    host = getattr(e, "host", "") or ""
+    port = int(getattr(e, "port", 0) or 0)
+    sd = getattr(e, "service_detail", "") or ""
+    tokens = [t.strip() for t in sd.split("|")]
+    head = tokens[0].lower() if tokens else ""
+    if head == "coverage-gap":
+        if len(tokens) > 1 and tokens[1]:
+            esc = tokens[1].upper()
+            return AdcsFact("gap", esc, host, port, "", ("gap", host, port, esc))
+        return None
+    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
+    if head == "ca":
+        reasons = set()
+        for token in tokens[1:]:
+            token = token.lower()
+            reasons.add(token[len("reason="):].strip() if token.startswith("reason=") else token)
+        sig = str(getattr(e, "cert_sig_alg", "") or "")
+        alg = getattr(e, "cert_pubkey_alg", None)
+        size = getattr(e, "cert_pubkey_size", None)
+        if "weak-signing-alg" in reasons or is_weak_cipher(sig):
+            variant = "hash"
+        elif "weak-rsa-key" in reasons or is_undersized_rsa(alg, size):
+            variant = "rsa"
+        else:
+            return None
+        return AdcsFact("ca", variant, host, port, cn, (host, port, cn, variant))
+    if head == "template":
+        esc = ""
+        for token in tokens[1:]:
+            token = token.lower()
+            if token[:4] in _ADCS_ESC_TEMPLATE and token[4:5] == "-":
+                esc = token[:4].upper()
+        if not esc:
+            return None
+        return AdcsFact("template", esc, host, port, cn, (host, port, cn, esc))
+    return None
+
+
 def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                        ) -> List[Dict[str, Any]]:
     """Phase 256 D-07 / A-02: AD CS CA, template and coverage-gap rows.
 
     CA rows -> one finding per CA by primary reason; template rows -> ESC1/2/3
     HIGH and the ESC6 partial signal MEDIUM; coverage-gap rows are collected
-    into ``gaps`` and emitted once per (host, port) by the caller.
+    into ``gaps`` and emitted once per (host, port) by the caller. Classified by
+    ``adcs_row_fact``, the function evidence.py counts with (Phase 278 D-13, D-36).
     """
-    if getattr(e, "scan_error", None):
+    fact = adcs_row_fact(e)
+    if fact is None:
         return []
-    host = getattr(e, "host", "") or ""
-    port = int(getattr(e, "port", 0) or 0)
-    sd = getattr(e, "service_detail", "") or ""
-    head = sd.split("|", 1)[0].strip().lower()
-    if head == "coverage-gap":
-        toks = [t.strip() for t in sd.split("|")]
-        if len(toks) > 1 and toks[1]:
-            gaps.setdefault((host, port), [])
-            if toks[1].upper() not in gaps[(host, port)]:
-                gaps[(host, port)].append(toks[1].upper())
+    host, port, cn = fact.host, fact.port, fact.cn
+    if fact.kind == "gap":
+        gaps.setdefault((host, port), [])
+        if fact.variant not in gaps[(host, port)]:
+            gaps[(host, port)].append(fact.variant)
         return []
-    cn = sanitize_scanner_text(_sd_token(sd, "cn=") or "")
-    if head == "ca":
+    if fact.kind == "ca":
         sig = str(getattr(e, "cert_sig_alg", "") or "")
         alg = getattr(e, "cert_pubkey_alg", None)
         size = getattr(e, "cert_pubkey_size", None)
-        weak_hash = "weak-signing-alg" in sd.lower() or is_weak_cipher(sig)
-        weak_rsa = ("weak-rsa-key" in sd.lower()) or is_undersized_rsa(alg, size)
+        weak_hash = fact.variant == "hash"
         extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
                      algorithm=(f"{alg}-{size}" if alg and size else alg) or None)
         who = f" '{cn}'" if cn else ""
         if weak_hash:
-            title_key = "hash"
             f = _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="AD CS CA certificate uses a weak signature hash",
@@ -2479,8 +3428,7 @@ def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                     "reissue the CA hierarchy and retire the weak-hash CA "
                     "certificate."),
                 quantum_vulnerable=False, use_catalog_recommendation=False)
-        elif weak_rsa:
-            title_key = "rsa"
+        else:
             f = _build_finding(
                 severity="HIGH", host=host, port=port,
                 title="AD CS CA certificate uses undersized RSA key",
@@ -2495,25 +3443,15 @@ def _evaluate_adcs_row(e: Any, seen: set, gaps: Dict[Tuple[str, int], List[str]]
                     "2048 bits, reissue the CA hierarchy and retire the "
                     "undersized CA certificate."),
                 quantum_vulnerable=False, use_catalog_recommendation=False)
-        else:
+        if fact.key in seen:
             return []
-        key = (host, port, cn, title_key)
-        if key in seen:
-            return []
-        seen.add(key)
+        seen.add(fact.key)
         return [_identity_extra(f, **extra)]
-    if head == "template":
-        esc = ""
-        for token in sd.split("|")[1:]:
-            token = token.strip().lower()
-            if token[:4] in ("esc1", "esc2", "esc3", "esc6") and token[4:5] == "-":
-                esc = token[:4].upper()
-        if not esc:
+    if fact.kind == "template":
+        esc = fact.variant
+        if fact.key in seen:
             return []
-        key = (host, port, cn, esc)
-        if key in seen:
-            return []
-        seen.add(key)
+        seen.add(fact.key)
         extra = dict(protocol="ADCS", source="adcs", instance=cn or None,
                      algorithm=esc)
         who = f" '{cn}'" if cn else ""
@@ -2582,7 +3520,7 @@ def _adcs_coverage_gap_finding(host: str, port: int, escs: List[str]) -> Dict[st
         description=(
             "These AD CS escalation classes cannot be observed over LDAP and "
             f"were not checked: {', '.join(sorted(escs))}. The gap counts in "
-            "the identity score."),
+            "the identity score only where AD CS is installed."),
         recommendation=(
             "Assess the CA and certificate templates for these escalation "
             "classes with a tool that can read the CA's RPC, web enrollment "
@@ -2633,8 +3571,9 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
     seen: set = set()  # (host, port, serial) — dedupe guard, weak-key branch only
     jwt_seen: set = set()  # full JWKS key identity — dedupe guard (238 D-02, CR-01)
     krb_seen: set = set()  # (host, port, title) — Kerberos dedupe guard (256 D-02)
-    dnssec_seen: set = set()  # (host, port, title) — one DNSSEC finding per zone (256 OQ3)
-    smime_seen: set = set()  # (host, port, serial) — one S/MIME finding per certificate
+    dnssec_seen: set = set()  # (host, port, condition) — one DNSSEC finding per zone and title (256 OQ3)
+    smime_seen: set = set()  # (host, port, fingerprint-or-serial) — one S/MIME finding per certificate
+    smime_best = smime_representatives(endpoints)  # D-58: most severe reason per key, any row order
     adcs_seen: set = set()  # (host, port, cn, kind) — one AD CS finding per CA/template
     adcs_gaps: Dict[Tuple[str, int], List[str]] = {}  # (host, port) -> ESC classes
 
@@ -2690,21 +3629,23 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
             continue
         if protocol == "DNSSEC":
-            if getattr(e, "scan_error", None):
+            dfact = dnssec_weak_fact(e)
+            if dfact is None:
                 continue
-            dalg = str(getattr(e, "cert_pubkey_alg", "") or "").upper()
-            if dalg not in _DNSSEC_WEAK_MAP:
-                continue
+            dalg = dfact.alg
             dsev, ddesc = _DNSSEC_WEAK_MAP[dalg]
-            dhost = getattr(e, "host", "") or ""
-            dport = int(getattr(e, "port", 0) or 0)
-            dtitle = f"DNSSEC: {dalg.replace('-', ' ').replace('_', ' ')}"
-            if (dhost, dport, dtitle) in dnssec_seen:
+            partial = _ds_mismatch_partial(e) if dalg == "DS-MISMATCH" else None
+            if partial is not None:
+                ddesc = partial[0]
+            dhost, dport = dfact.host, dfact.port
+            if dfact.key in dnssec_seen:
                 continue
-            dnssec_seen.add((dhost, dport, dtitle))
+            dnssec_seen.add(dfact.key)
             drem = _DNSSEC_REMEDIATION.get(
                 dalg, _DNSSEC_REMEDIATION["CRITICAL"] if dsev == "CRITICAL"
                 else _DNSSEC_REMEDIATION["NSEC"])
+            if partial is not None:
+                drem = partial[1]
             findings.append(dict(
                 _build_finding(
                     severity=dsev,
@@ -2722,7 +3663,7 @@ def evaluate_identity_endpoints(endpoints) -> List[Dict[str, Any]]:
             ))
             continue
         if protocol == "SMIME":
-            findings.extend(_evaluate_smime_row(e, smime_seen))
+            findings.extend(_evaluate_smime_row(e, smime_seen, smime_best))
             continue
         if protocol == "ADCS":
             findings.extend(_evaluate_adcs_row(e, adcs_seen, adcs_gaps))
@@ -2947,6 +3888,7 @@ def evaluate_protocol_service_endpoints(endpoints) -> List[Dict[str, Any]]:
         + evaluate_broker_endpoints(eps)
         + evaluate_codesign_endpoints([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + evaluate_bearer_token_endpoints([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+        + [d for d, _ in _openapi_pairs(eps)]
     )
 
 
@@ -2977,6 +3919,7 @@ def evaluate_protocol_service_endpoints_with_rows(endpoints) -> List[Tuple[Dict[
         + _broker_pairs(sorted(eps, key=_row_id_order))
         + _codesign_pairs([e for e in eps if getattr(e, "protocol", "") == "CODE_SIGNING"])
         + _bearer_token_pairs([e for e in eps if getattr(e, "protocol", "") == "BEARER_TOKEN"])
+        + _openapi_pairs(sorted(eps, key=_row_id_order))
     )
 
 

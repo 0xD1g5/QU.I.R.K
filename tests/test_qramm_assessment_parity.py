@@ -32,6 +32,15 @@ Phase 257 SCORE-21 (D-26 / D-27) adds ``changed_value_case`` (same counts,
 one answer value changed -> that dimension ``stale``, overall ``stale``),
 ``legacy_counts_only_case`` (a score without ``answers_by_dimension`` keeps
 the count comparison) and ``non_integer_answer_values_case``.
+
+Phase 279 plan 07 (D-10, D-11, D-12, QRAMM-23): the state of a compliance row
+is per PRACTICE AREA. An area with no answered question reads ``pending``
+(Not assessed) although its dimension has answers, and that is decided before
+staleness. Every case therefore carries ``expected_area_coverage_status`` (12
+areas); ``expected_dimension_state`` stays the per-dimension display state the
+Scorecard and /print show, which this half derives from the rows with the
+same rule as ``dimensionStateFromRows`` (any stale row, else the first
+assessed state, else not assessed). QRAMM scores are unchanged (D-22).
 """
 from __future__ import annotations
 
@@ -125,14 +134,77 @@ def _seed_and_score(answers: list) -> Tuple[object, int, object, dict]:
     return client, sid, testing_session, resp.json()
 
 
-def _dimension_statuses(rows: list) -> Dict[str, str]:
-    """One coverage_status per dimension (the state is a dimension property)."""
-    statuses: Dict[str, set] = {d: set() for d in _DIMS}
+def _area_statuses(rows: list) -> Dict[str, str]:
+    """One coverage_status per practice area (D-10: the state is an AREA property).
+
+    All eight framework rows of an area must carry the same status.
+    """
+    statuses: Dict[str, set] = {}
     for r in rows:
-        statuses[r["dimension"]].add(r["coverage_status"])
+        statuses.setdefault(r["practice_area"], set()).add(r["coverage_status"])
+    assert len(statuses) == 12, sorted(statuses)
+    for area, found in statuses.items():
+        assert len(found) == 1, (area, found)
+    return {a: next(iter(s)) for a, s in sorted(statuses.items())}
+
+
+def _dimension_states_from_rows(rows: list) -> Dict[str, str]:
+    """A dimension's display state from ALL its rows, never the first.
+
+    Python reference of dimensionStateFromRows in qramm-assessment.ts: any
+    stale row gives stale; else the first assessed state; else not-assessed.
+    """
+    out: Dict[str, str] = {}
     for dim in _DIMS:
-        assert len(statuses[dim]) == 1, (dim, statuses[dim])
-    return {d: next(iter(statuses[d])) for d in _DIMS}
+        state = None
+        for r in rows:
+            if r["dimension"] != dim:
+                continue
+            s = _STATUS_TO_STATE[r["coverage_status"]]
+            if s == "stale":
+                state = "stale"
+                break
+            if state is None and s != "not-assessed":
+                state = s
+        out[dim] = state or "not-assessed"
+    return out
+
+
+def _assert_area_expectations(rows: list, case: dict) -> None:
+    """Rows of an endpoint response against one contract case."""
+    assert len(rows) == 96
+    got = _area_statuses(rows)
+    assert got == case["expected_area_coverage_status"]
+    assert _dimension_states_from_rows(rows) == case["expected_dimension_state"]
+    for r in rows:
+        # pending, n/a and stale rows never carry a score.
+        if got[r["practice_area"]] in ("pending", "n/a", "stale"):
+            assert r["relevance_score"] is None, r["practice_number"]
+        else:
+            assert r["relevance_score"] is not None, r["practice_number"]
+
+
+def _area_of_question() -> Dict[int, str]:
+    return {int(k): v for k, v in _contract()["question_practice_areas"].items()}
+
+
+def _expected_areas_from_rule(live_answers: list, dimension_state: Dict[str, str]) -> Dict[str, str]:
+    """The D-10 rule written out independently of the fixture and the server.
+
+    An area with no live answer is pending; otherwise the area keeps the status
+    of its dimension (scanner-measured -> covered, self-assessed, stale).
+    """
+    area_of = _area_of_question()
+    answered = {area_of[a["question_number"]] for a in live_answers}
+    dim_status = {"scanner-measured": "covered", "self-assessed": "self-assessed", "stale": "stale"}
+    out: Dict[str, str] = {}
+    for area in sorted(set(area_of.values())):
+        dim = _DIMS[int(area[0]) - 1]
+        if area not in answered:
+            out[area] = "pending"
+        else:
+            out[area] = dim_status[dimension_state[dim]]
+    return out
 
 
 def _assert_rows_equal(got: list, want: list) -> None:
@@ -156,6 +228,11 @@ def test_contract_catalog_matches_question_catalog() -> None:
     contract = _contract()
     got = {int(k): v for k, v in contract["question_dimensions"].items()}
     assert got == question_dimension_map()
+    # Phase 279 D-10: the question -> practice area map is pinned to the catalog too.
+    from quirk.qramm.questions import QRAMM_QUESTIONS
+
+    areas = {int(k): v for k, v in contract["question_practice_areas"].items()}
+    assert areas == {int(q["question_number"]): q["practice_area"] for q in QRAMM_QUESTIONS}
     # Every answered question in the contract maps through that catalog.
     for a in contract["answers"]:
         assert a["question_number"] in got
@@ -170,45 +247,65 @@ def test_endpoint_rows_match_contract() -> None:
 
 
 def test_endpoint_dimension_states_match_contract() -> None:
+    """D-10: every practice area's status and each dimension's display state."""
     contract = _contract()
     client, sid = _seed_contract_session(contract)
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
-    statuses: Dict[str, set] = {d: set() for d in _DIMS}
-    for r in rows:
-        statuses[r["dimension"]].add(r["coverage_status"])
-    # One status per dimension: the state is a dimension property.
-    for dim in _DIMS:
-        assert len(statuses[dim]) == 1, (dim, statuses[dim])
-    got_status = {d: next(iter(statuses[d])) for d in _DIMS}
-    assert got_status == contract["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == contract["expected_dimension_state"]
+    _assert_area_expectations(rows, contract)
     assert contract["expected_dimension_state"] == {
         "CVI": "scanner-measured",
         "SGRM": "self-assessed",
         "DPE": "self-assessed",
         "ITR": "not-assessed",
     }
+    # The four areas with no answer are pending although CVI and DPE have answers.
+    pending = {a for a, s in _area_statuses(rows).items() if s == "pending"}
+    assert pending == {"1.2", "1.3", "3.2", "3.3", "4.1", "4.2", "4.3"}
+
+
+def test_contract_area_expectations_follow_the_d10_rule() -> None:
+    """The fixture's per-area expectations are not just a recording: each is
+    re-derived from the case's own live answers and its dimension state."""
+    contract = _contract()
+    cases = [
+        (contract, contract["answers"]),
+        (contract["stale_case"], contract["stale_case"]["answers_before_score"] + contract["stale_case"]["answers_after_score"]),
+        (contract["non_integer_counts_case"], contract["answers"]),
+        (contract["legacy_score_json"], contract["legacy_score_json"]["answers"]),
+        (contract["changed_value_case"], contract["changed_value_case"]["answers_before_score"]),
+        (contract["legacy_counts_only_case"], contract["legacy_counts_only_case"]["answers"]),
+        (contract["non_integer_answer_values_case"], contract["answers"]),
+        (contract["first_area_unanswered_case"], contract["first_area_unanswered_case"]["answers"]),
+        (contract["stale_area_case"], contract["stale_area_case"]["answers_before_score"] + contract["stale_area_case"]["answers_after_score"]),
+    ]
+    for case, live in cases:
+        want = _expected_areas_from_rule(live, case["expected_dimension_state"])
+        assert case["expected_area_coverage_status"] == want
+    # Top-level rows agree with the top-level area expectations.
+    assert _area_statuses(contract["rows"]) == contract["expected_area_coverage_status"]
+    assert _dimension_states_from_rows(contract["rows"]) == contract["expected_dimension_state"]
 
 
 def test_contract_self_assessed_rows_follow_d03_formula() -> None:
     """Independent of the endpoint, so the fixture is not just a recording."""
     contract = _contract()
-    states = contract["expected_dimension_state"]
+    areas = contract["expected_area_coverage_status"]
     checked = 0
     for r in contract["rows"]:
-        state = states[r["dimension"]]
-        if state == "self-assessed":
+        status = areas[r["practice_area"]]
+        assert r["coverage_status"] == status, r["practice_number"]
+        if status == "self-assessed":
             dim_score = contract["score"][r["dimension"]]["score"]
             expected = r["static_weight"] * dim_score / 4.0
             assert r["relevance_score"] == pytest.approx(expected, abs=1e-9)
             assert r["scanner_informed"] is False
-            assert r["coverage_status"] == "self-assessed"
             checked += 1
-        elif state == "not-assessed":
-            assert r["relevance_score"] is None
-            assert r["coverage_status"] in ("pending", "n/a")
-    assert checked == 2 * 3 * 8  # SGRM + DPE, 3 practice areas, 8 frameworks
+        elif status == "pending":
+            # Phase 279 D-10: an area with no answer has no score, even when
+            # its dimension is assessed (1.2, 1.3, 3.2 and 3.3 here).
+            assert r["relevance_score"] is None, r["practice_number"]
+    # Phase 279 D-10: SGRM 2.1-2.3 plus DPE 3.1 (3.2 and 3.3 have no answer), 8 frameworks.
+    assert checked == 4 * 8
     # The SGRM self-assessed rows carry real, non-zero scores.
     assert any(
         r["relevance_score"] for r in contract["rows"]
@@ -274,13 +371,7 @@ def test_stale_case_rows_and_session_flag_match_contract() -> None:
     assert resp.status_code == 200, resp.text
 
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
-    got_status = _dimension_statuses(rows)
-    assert got_status == case["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == case["expected_dimension_state"]
-    for r in rows:
-        if got_status[r["dimension"]] == "stale":
-            assert r["relevance_score"] is None, r["practice_number"]
+    _assert_area_expectations(rows, case)
 
     session = client.get(f"/api/qramm/sessions/{sid}").json()
     assert session["score_stale"] is case["expected_score_stale"]
@@ -309,14 +400,11 @@ def test_legacy_score_json_rows_and_overall_read_recalculate() -> None:
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
     assert len(rows) == 96
     for r in rows:
-        want = case["expected_coverage_status"][r["dimension"]]
+        want = case["expected_area_coverage_status"][r["practice_area"]]
         assert r["coverage_status"] == want, (r["practice_number"], want)
         assert r["coverage_status"] != "self-assessed", r["practice_number"]
         assert r["relevance_score"] is None, r["practice_number"]
-    got_state = {
-        d: _STATUS_TO_STATE[s] for d, s in _dimension_statuses(rows).items()
-    }
-    assert got_state == case["expected_dimension_state"]
+    _assert_area_expectations(rows, case)
 
     session_body = client.get(f"/api/qramm/sessions/{sid}").json()
     assert session_body["score_stale"] is case["expected_score_stale"]
@@ -370,10 +458,7 @@ def test_non_integer_persisted_counts_read_stale_like_the_ts_twin() -> None:
         db.close()
 
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
-    got_status = _dimension_statuses(rows)
-    assert got_status == case["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == case["expected_dimension_state"]
+    _assert_area_expectations(rows, case)
     session_body = client.get(f"/api/qramm/sessions/{sid}").json()
     assert session_body["score_stale"] is case["expected_score_stale"]
     assert session_body["score_overall_state"] == case["expected_overall_state"]
@@ -382,19 +467,15 @@ def test_non_integer_persisted_counts_read_stale_like_the_ts_twin() -> None:
 # ---------- Phase 257 SCORE-21 (D-26 / D-27) ----------
 
 
-def _set_answers_and_read(client, sid: int, answers: list) -> Tuple[dict, dict]:
-    """Save ``answers`` WITHOUT rescoring; return (dimension statuses, session)."""
+def _set_answers_and_read(client, sid: int, answers: list) -> Tuple[list, dict]:
+    """Save ``answers`` WITHOUT rescoring; return (compliance rows, session)."""
     resp = client.post(
         f"/api/qramm/sessions/{sid}/answers", json={"answers": answers}
     )
     assert resp.status_code == 200, resp.text
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
     assert len(rows) == 96
-    statuses = _dimension_statuses(rows)
-    for r in rows:
-        if statuses[r["dimension"]] == "stale":
-            assert r["relevance_score"] is None, r["practice_number"]
-    return statuses, client.get(f"/api/qramm/sessions/{sid}").json()
+    return rows, client.get(f"/api/qramm/sessions/{sid}").json()
 
 
 def test_score_persists_answer_values_per_dimension() -> None:
@@ -418,14 +499,12 @@ def test_changed_value_case_reads_stale_with_unchanged_counts() -> None:
     client, sid, _, body = _seed_and_score(case["answers_before_score"])
     counts_before = body["answered_by_dimension"]
 
-    got_status, session = _set_answers_and_read(
+    rows, session = _set_answers_and_read(
         client, sid, case["answers_after_score"]
     )
     # The counts really are unchanged: the count rule alone cannot see this.
     assert session["score"]["answered_by_dimension"] == counts_before
-    assert got_status == case["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == case["expected_dimension_state"]
+    _assert_area_expectations(rows, case)
     assert session["score_stale"] is case["expected_score_stale"]
     assert session["score_overall_state"] == case["expected_overall_state"]
 
@@ -450,12 +529,10 @@ def test_legacy_counts_only_case_falls_back_to_the_count_rule() -> None:
     finally:
         db.close()
 
-    got_status, session_body = _set_answers_and_read(
+    rows, session_body = _set_answers_and_read(
         client, sid, case["answers_after_score"]
     )
-    assert got_status == case["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == case["expected_dimension_state"]
+    _assert_area_expectations(rows, case)
     assert session_body["score_stale"] is case["expected_score_stale"]
     assert session_body["score_overall_state"] == case["expected_overall_state"]
 
@@ -479,10 +556,86 @@ def test_non_integer_persisted_answer_values_read_stale() -> None:
         db.close()
 
     rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
-    got_status = _dimension_statuses(rows)
-    assert got_status == case["expected_coverage_status"]
-    got_state = {d: _STATUS_TO_STATE[s] for d, s in got_status.items()}
-    assert got_state == case["expected_dimension_state"]
+    _assert_area_expectations(rows, case)
     session_body = client.get(f"/api/qramm/sessions/{sid}").json()
     assert session_body["score_stale"] is case["expected_score_stale"]
     assert session_body["score_overall_state"] == case["expected_overall_state"]
+
+
+# ---------- Phase 279 plan 07 (D-10, D-11, D-12, QRAMM-23) ----------
+
+
+def test_first_area_unanswered_only_that_area_is_pending() -> None:
+    """The first practice area of a dimension has no answer while the others
+    do: only that area reads Not assessed, the dimension keeps its state."""
+    case = _contract()["first_area_unanswered_case"]
+    client, sid, _, _ = _seed_and_score(case["answers"])
+    rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
+    _assert_area_expectations(rows, case)
+    areas = _area_statuses(rows)
+    assert areas["1.1"] == "pending" and areas["1.2"] == "covered"
+    assert areas["2.1"] == "pending"
+    assert areas["2.2"] == areas["2.3"] == "self-assessed"
+    session = client.get(f"/api/qramm/sessions/{sid}").json()
+    assert session["score_stale"] is case["expected_score_stale"]
+    assert session["score_overall_state"] == case["expected_overall_state"]
+
+
+def test_stale_dimension_with_an_unanswered_area_reads_pending_for_that_area() -> None:
+    """Not assessed is decided before staleness: ITR is stale (4.1 answered
+    after the score), 4.2 and 4.3 have no answer and stay pending."""
+    case = _contract()["stale_area_case"]
+    client, sid, _, _ = _seed_and_score(case["answers_before_score"])
+    resp = client.post(
+        f"/api/qramm/sessions/{sid}/answers",
+        json={"answers": case["answers_after_score"]},
+    )
+    assert resp.status_code == 200, resp.text
+    rows = client.get(f"/api/qramm/sessions/{sid}/compliance-map").json()
+    _assert_area_expectations(rows, case)
+    areas = _area_statuses(rows)
+    assert (areas["4.1"], areas["4.2"], areas["4.3"]) == ("stale", "pending", "pending")
+    session = client.get(f"/api/qramm/sessions/{sid}").json()
+    assert session["score_stale"] is case["expected_score_stale"]
+    assert session["score_overall_state"] == case["expected_overall_state"]
+
+
+def test_area_rule_changes_no_score_value() -> None:
+    """D-22: unanswered areas still count as 0 in the dimension score; only
+    what the area says about itself changed. The scenario's scores are the old
+    ones and the endpoint's score still carries them."""
+    contract = _contract()
+    client, sid, _, body = _seed_and_score(contract["answers"])
+    assert contract["score"] == {
+        "CVI": {"score": 0.0, "weighted": 0.0},
+        "SGRM": {"score": 2.0, "weighted": 2.0},
+        "DPE": {"score": 0.0, "weighted": 0.0},
+        "ITR": {"score": 0.0, "weighted": 0.0},
+    }
+    assert body["overall"] == pytest.approx(contract["expected_overall"], abs=1e-4)
+    for dim in _DIMS:
+        assert body["dimensions"][dim]["score"] == pytest.approx(
+            contract["score"][dim]["score"], abs=1e-9
+        )
+
+
+def test_compliance_map_route_passes_live_answers_to_the_row_builder(monkeypatch) -> None:
+    """The per-area rule needs the answer values: the route must pass them, so
+    the dimension-only fallback of a direct caller cannot become the live path."""
+    from quirk.dashboard.api.routes import qramm as routes
+
+    seen: dict = {}
+    real = routes.build_compliance_rows
+
+    def spy(score_data, answered, live_answers=None):
+        seen["live_answers"] = live_answers
+        return real(score_data, answered, live_answers)
+
+    monkeypatch.setattr(routes, "build_compliance_rows", spy)
+    contract = _contract()
+    client, sid = _seed_contract_session(contract)
+    resp = client.get(f"/api/qramm/sessions/{sid}/compliance-map")
+    assert resp.status_code == 200, resp.text
+    assert seen["live_answers"] is not None
+    assert set(seen["live_answers"]) == set(_DIMS)
+    assert len(seen["live_answers"]["SGRM"]) == 30

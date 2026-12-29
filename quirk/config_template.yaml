@@ -165,7 +165,7 @@ connectors:
   enable_email: true  # on: requires-targets - has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port; already on by default via the standard profile, written explicitly so the value is authoritative
   # -- Broker scanner (optional, requires: pip install 'quirk-scanner[kafka,redis]') --
   # Broker scanner (Phase 33 — D-10/D-01)
-  enable_broker: true  # on: requires-targets - like email, probes every host where the port scan found a TLS listener, plus any broker_targets hosts; broker_azure_namespaces / broker_sqs_regions ADD cloud-broker probes, they do not narrow the host sweep
+  enable_broker: true  # on: requires-targets - like email, probes every host where the port scan found a TLS listener or any other open port, plus any broker_targets hosts, and names the target hosts it did not probe in an INFO notice; broker_azure_namespaces / broker_sqs_regions ADD cloud-broker probes, they do not narrow the host sweep
   # Explicit broker ports (Phase 190, TRIAGE-06) — probed IN ADDITION TO each family's
   # hardcoded defaults, never a replacement. Accepts bare host, host:port, or [ipv6]:port.
   # A malformed port fails config load with QRK-CONFIG-002. See docs/configuration.md.
@@ -212,7 +212,7 @@ connectors:
 #                            #   balanced — default (1.0x multipliers)
 #                            #   lenient  — 0.7x agility + identity weights (relaxed posture)
 #   # calibration_overrides: # Fine-tune individual weight keys (advanced)
-#   #   agility_high_impact_ratio: 14.0
+#   #   agility_rsa_only_penalty: 4.0
 
 # -- Security hardening (Phase 57 / HARDEN-SCAN-01..06) --------------------
 # These knobs disable safety checks that protect against SSRF and credential

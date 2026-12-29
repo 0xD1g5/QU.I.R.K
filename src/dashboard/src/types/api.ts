@@ -39,10 +39,14 @@ export interface ScoreData {
   calibration_profile?: string | null
   calibration_recorded?: boolean | null
   calibration_note?: string | null
+  // Phase 278 D-16 (SCORE-31): set only when the server failed to compute the
+  // score; the API's fixed text, rendered verbatim. Absent/null otherwise.
+  not_computed_reason?: string | null
 }
 
 export interface ConfidenceData {
-  confidence_score: number
+  // Phase 278 D-32: null when confidence could not be computed (never 0).
+  confidence_score: number | null
   confidence_rating: string
   // 184.1-06 / SC-3 / D-12: optional to mirror the Pydantic Optional[str] = None field.
   confidence_formula_version?: string
@@ -65,6 +69,8 @@ export interface FindingItem {
   description?: string
   remediation?: string
   quantum_risk?: string
+  // Phase 279 D-08/D-18: set by the server where the text is set; the page never compares the text.
+  quantum_risk_class?: string | null
   source?: string
   sensor_id?: string | null
   segment?: string | null
@@ -156,6 +162,9 @@ export interface RoadmapEdge {
 export interface RoadmapData {
   nodes: RoadmapNode[]
   edges: RoadmapEdge[]
+  // Phase 278 D-32: set only when evidence building failed, so "no roadmap was
+  // computed" reads differently from "nothing to do". Null/absent otherwise.
+  not_computed_reason?: string | null
 }
 
 // ---- Closure Burndown (Phase 181 SURF-03) ----
@@ -203,6 +212,7 @@ export interface IdentityFinding {
   description?: string
   remediation?: string
   quantum_risk?: string
+  quantum_risk_class?: string | null
   source?: string
   algorithm: string
   category?: string
@@ -501,6 +511,12 @@ export interface ScanCoverageResponse {
   phases: ScanCoveragePhase[]
 }
 
+/** Phase 279 D-17: a protocol card's count of checks that did not finish. */
+export interface IdentityCheckState {
+  protocol: string
+  incomplete_count: number
+}
+
 export interface ScanLatestResponse {
   meta: ScanMeta
   score: ScoreData
@@ -510,6 +526,9 @@ export interface ScanLatestResponse {
   cbom_components: CbomComponent[]
   roadmap: RoadmapData
   identity_findings: IdentityFinding[]
+  // Phase 279 D-17: per identity protocol, how many checks did not finish (counts only, protocols
+  // with none left out). Optional: an older payload omits it and the page reads it as [].
+  identity_checks?: IdentityCheckState[]
   motion_findings: MotionFinding[]
   dar_findings: DarFinding[]
   hardware_findings: HardwareFinding[]  // Phase 128 HWCOMPAT-07

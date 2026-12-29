@@ -104,13 +104,16 @@ describe("FindingsPage — protocol filter combined with severity (UAT-7-37)", (
 
     // The documented option set.
     const options = await openSelect(user, "Filter by protocol")
-    expect(options.map((o) => o.textContent ?? "")).toEqual([
-      "All Protocols", "TLS", "SSH", "HTTP", "KERBEROS", "SAML", "DNSSEC", "SMIME", "ADCS", "BROKER",
-    ])
+    // Phase 279 D-06: 28 options in fixed groups (was nine hard-coded values); the full list and
+    // its order are asserted in findings-protocol-options-279.test.tsx.
+    const labels = options.map((o) => o.textContent ?? "")
+    expect(labels).toHaveLength(28)
+    expect(labels.slice(0, 5)).toEqual(["All Protocols", "TLS", "SSH", "HTTP", "Unknown service"])
+    expect(labels).toContain("Kerberos")
     await user.keyboard("{Escape}")
 
     // Protocol alone: KERBEROS.
-    await choose(user, "Filter by protocol", "KERBEROS")
+    await choose(user, "Filter by protocol", "Kerberos")
     expect(currentHostSet()).toEqual([KRB_CRIT])
 
     // Protocol alone: TLS — two rows, neither of them the KERBEROS or SSH row.

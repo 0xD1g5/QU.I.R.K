@@ -88,7 +88,7 @@ def test_local_file_parse(tmp_path):
     Expects:
     - Security scheme rows (protocol="OPENAPI")
     - A plaintext http:// server row (service_detail contains "plaintext_server")
-    - An unauthenticated endpoint row (service_detail contains "unauthenticated")
+    - One unauthenticated_operations row (278-02: total and the operations in tls_enum_notes)
     """
     from quirk.scanner.openapi_scanner import scan_openapi_spec, SpecParsingError, OPENAPI_AVAILABLE
 
@@ -113,11 +113,14 @@ def test_local_file_parse(tmp_path):
         f"Expected at least one plaintext_server endpoint; service_details={service_details}"
     )
 
-    # Unauthenticated path check
-    unauth_eps = [ep for ep in endpoints if "unauthenticated" in (ep.service_detail or "").lower()]
-    assert len(unauth_eps) >= 1, (
-        f"Expected at least one unauthenticated_endpoint; service_details={service_details}"
+    # Unauthenticated path check: since 278-02 ONE row per API holds the operations
+    # (service_detail "unauthenticated_operations", total and list in tls_enum_notes).
+    unauth_eps = [ep for ep in endpoints if (ep.service_detail or "") == "unauthenticated_operations"]
+    assert len(unauth_eps) == 1, (
+        f"Expected exactly one unauthenticated_operations row; service_details={service_details}"
     )
+    assert '"total":1' in (unauth_eps[0].tls_enum_notes or ""), unauth_eps[0].tls_enum_notes
+    assert "GET /public" in (unauth_eps[0].tls_enum_notes or "")
 
 
 def test_local_file_security_scheme_rows(tmp_path):
@@ -151,8 +154,8 @@ def test_url_scope_rejected():
     url = "https://evil.example.com/openapi.yaml"
     cfg_targets = ["https://safe.example.com"]
 
-    # Patch httpx.get to assert it is never called
-    with patch("httpx.get") as mock_get:
+    # Patch httpx.stream to assert it is never called
+    with patch("httpx.stream") as mock_get:
         with pytest.raises(SpecParsingError, match="scope"):
             scan_openapi_spec(url, cfg_targets=cfg_targets)
         mock_get.assert_not_called()
@@ -188,7 +191,7 @@ def test_url_scope_rejected_redacts_userinfo_and_query():
     url = "https://user:hunter2@evil.example.com/openapi.json?token=SECRETVALUE"
     cfg_targets = ["api.acme.com"]
 
-    with patch("httpx.get") as mock_get:
+    with patch("httpx.stream") as mock_get:
         with pytest.raises(SpecParsingError) as exc_info:
             scan_openapi_spec(url, cfg_targets=cfg_targets)
         mock_get.assert_not_called()
@@ -227,7 +230,7 @@ def test_oversize_rejected(tmp_path):
 def test_external_ref_ssrf_guard(tmp_path):
     """A spec containing $ref 'http://169.254.169.254/meta' raises SpecParsingError.
 
-    CRITICAL: httpx.get and openapi_spec_validator.validate MUST NOT be called.
+    CRITICAL: httpx.stream and openapi_spec_validator.validate MUST NOT be called.
     This is the primary SSRF guard test — proven by mock assertion.
     """
     from quirk.scanner.openapi_scanner import scan_openapi_spec, SpecParsingError, OPENAPI_AVAILABLE
@@ -238,7 +241,7 @@ def test_external_ref_ssrf_guard(tmp_path):
     spec_file = tmp_path / "ssrf_spec.yaml"
     spec_file.write_text(_EXTERNAL_REF_OAS3_YAML)
 
-    with patch("httpx.get") as mock_get:
+    with patch("httpx.stream") as mock_get:
         # Patch the validator to assert it is never called
         with patch("quirk.scanner.openapi_scanner._oas_validate") as mock_validate:
             with pytest.raises(SpecParsingError, match="(?i)ssrf|external.*ref|ref.*external"):
@@ -312,7 +315,7 @@ def test_openapi_plaintext_server_evidence_counter(tmp_path):
 @pytest.mark.xfail(
     reason="TRIAGE-149: same DNS-blocked-sandbox SSRF-guard root cause as "
     "tests/scanner/test_jwt_hardening.py - api.example.com fails validate_external_url()'s "
-    "dns_failure check inside scan_openapi_spec's SSRF gate before httpx.get is reached; not "
+    "dns_failure check inside scan_openapi_spec's SSRF gate before httpx.stream is reached; not "
     "a scope-matching regression; see docs/test-triage-149.md#openapi-scanner-dns-blocked",
     strict=False,
 )
@@ -321,7 +324,7 @@ def test_url_scope_accepts_bare_fqdn_target():
 
     Regression for the prefix-match bug: cfg.targets are bare FQDNs like
     'api.example.com', which never prefix-match 'https://api.example.com/...'.
-    The scope gate must compare HOSTS. We mock httpx.get so the request is
+    The scope gate must compare HOSTS. We mock httpx.stream so the request is
     intercepted AFTER the scope gate has been passed.
     """
     from quirk.scanner.openapi_scanner import scan_openapi_spec, SpecParsingError
@@ -329,12 +332,14 @@ def test_url_scope_accepts_bare_fqdn_target():
     url = "https://api.example.com/openapi.yaml"
     cfg_targets = ["api.example.com"]  # bare FQDN — the real cfg.targets.fqdns shape
 
-    mock_resp = MagicMock()
-    mock_resp.content = b"openapi: 3.0.0\ninfo:\n  title: t\n  version: '1'\npaths: {}\n"
-    mock_resp.raise_for_status = MagicMock()
+    import httpx
 
-    with patch("httpx.get", return_value=mock_resp) as mock_get:
-        # Should NOT raise a scope error; httpx.get must be reached.
+    body = b"openapi: 3.0.0\ninfo:\n  title: t\n  version: '1'\npaths: {}\n"
+    mock_stream = MagicMock()
+    mock_stream.__enter__.return_value = httpx.Response(200, content=body, request=httpx.Request("GET", url))
+
+    with patch("httpx.stream", return_value=mock_stream) as mock_get:
+        # Should NOT raise a scope error; httpx.stream must be reached.
         try:
             scan_openapi_spec(url, cfg_targets=cfg_targets)
         except SpecParsingError as exc:

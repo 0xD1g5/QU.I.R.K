@@ -339,10 +339,10 @@ export function ComparePage() {
                   <TableRow key={key}>
                     <TableCell>{PILLAR_LABELS[key]}</TableCell>
                     <TableCell className="font-data">
-                      {statusA !== "complete" ? <Withheld /> : data.scan_a.subscores[key]}
+                      {statusA !== "complete" ? <Withheld /> : data.scan_a.subscores[key] ?? "—"}
                     </TableCell>
                     <TableCell className="font-data">
-                      {statusB !== "complete" ? <Withheld /> : data.scan_b.subscores[key]}
+                      {statusB !== "complete" ? <Withheld /> : data.scan_b.subscores[key] ?? "—"}
                     </TableCell>
                     <TableCell className={`font-data ${colorClass}`}>
                       {prov ? <Withheld /> : d === null ? "—" : d === 0 ? "±0" : d > 0 ? `+${d}` : `${d}`}

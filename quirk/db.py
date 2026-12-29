@@ -271,6 +271,13 @@ _PHASE229_COLUMNS: tuple[tuple[str, str], ...] = (("push_payload_id", "VARCHAR(6
 _PHASE230_COLUMNS: tuple[tuple[str, str], ...] = (("cert_eku_oids", "TEXT"),)
 # Phase 246 TLSENG-02 D-19: why an endpoint fell back from sslyze (NULL = sslyze row).
 _PHASE246_COLUMNS: tuple[tuple[str, str], ...] = (("sslyze_fallback", "VARCHAR(32)"),)
+# Phase 277 review D-36 / Phase 278 D-20: per-row verdict of a complete TLS suite enumeration
+# (clean|weak|NULL; the column had another, never released name until Phase 278) and the
+# weak suite names behind a weak verdict. A development database keeps the old column unread.
+_PHASE277_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("tls_suite_check", "VARCHAR(8)"),
+    ("tls_weak_suites", "VARCHAR(900)"),
+)
 
 
 def _ensure_columns(
@@ -346,6 +353,7 @@ _ADDITIVE_MIGRATIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("crypto_endpoints", _PHASE229_COLUMNS),  # Phase 229 FIND-13 D-12
     ("crypto_endpoints", _PHASE230_COLUMNS),  # Phase 230 DETECT-01 D-02a
     ("crypto_endpoints", _PHASE246_COLUMNS),  # Phase 246 TLSENG-02 D-19
+    ("crypto_endpoints", _PHASE277_COLUMNS),  # Phase 277 review D-36
     ("integration_deliveries", _PHASE2251_DELIVERY_COLUMNS),  # Phase 225.1 D-12
     ("merge_runs",       _PHASE258_MERGE_RUN_COLUMNS),    # Phase 258 CAL-01 D-04
     ("sensor_pushes",    _PHASE258_SENSOR_PUSH_COLUMNS),  # Phase 258 CAL-03 A-04

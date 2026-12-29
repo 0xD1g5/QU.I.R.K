@@ -7,6 +7,7 @@ from quirk.reports._md_escape import md_cell
 # Plan 81-02 lands quirk/compliance/cmvp.py.
 from quirk.reports.html_renderer import build_algorithm_inventory
 from quirk.reports.content_model import FALLBACK_QUANTUM_RISK
+from quirk.util.openapi_rows import display_host  # Phase 278 D-51
 from quirk.util.tls_rows import is_observed_mtls
 from quirk.scanner.target_outcome import ADVISORY_COUNTED_BY_TARGET_ROWS
 
@@ -168,7 +169,7 @@ def build_tech_markdown(
         lines.append("|---|---:|---|---|")
         for e in sorted(inv_eps, key=lambda x: (x.host, x.port, getattr(x, "protocol", ""))):
             lines.append(
-                f"| {md_cell(e.host)} | {e.port} | {md_cell(getattr(e, 'protocol', '') or '')} | {md_cell(_service_detail(e))} |"
+                f"| {md_cell(display_host(e.host, getattr(e, 'protocol', '')))} | {e.port} | {md_cell(getattr(e, 'protocol', '') or '')} | {md_cell(_service_detail(e))} |"
             )
         lines.append("")
 
@@ -260,7 +261,12 @@ def build_tech_markdown(
         desc = f.get("description", "")
         rec = f.get("recommendation", "")
         # Phase 99 CTX-01: read quantum_risk; fall back to FALLBACK_QR, truncate to 120.
-        qr = (f.get("quantum_risk") or FALLBACK_QR)[:120]
+        # Phase 278 D-04: an OpenAPI finding says nothing about quantum risk, and its explicit
+        # empty text must not be replaced by the generic sentence (the other empty cases keep it).
+        qr = f.get("quantum_risk")
+        if not qr and f.get("source") != "openapi":
+            qr = FALLBACK_QR
+        qr = (qr or "")[:120]
         lines.append(
             f"| {sev} | {md_cell(host)} | {port} | {md_cell(title)} | {md_cell(desc)} | {md_cell(qr)} | {md_cell(rec)} |"
         )

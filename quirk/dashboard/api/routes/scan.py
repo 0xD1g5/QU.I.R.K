@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from quirk.dashboard.api._timestamp_utils import stamp_utc_iso
 from quirk.dashboard.api.deps import get_db, _default_db_path
+from quirk.reports.content_model import SCORE_FAILED_STATEMENT
 from quirk.reports.coverage import load_scan_coverage
 from quirk.scanner.jwt_scanner import ADVISORY_JWKS_VERIFY_DISABLED
 from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
@@ -23,17 +24,21 @@ from quirk.scanner import hw_cve  # Phase 142 CVE-01: firmware CVE correlation
 # than reimplementing it here. Two implementations of 'did the chain verify?'
 # is how the two surfaces drifted apart in the first place.
 from quirk.engine.findings_evaluator import _chain_verified, runs_tls_certificate_checks
+from quirk.util.broker_detail import UNCONFIRMED_SENTENCE, broker_type_unconfirmed  # Phase 277 DETECT-17
 # Phase 265 D-16/D-17: the Motion tab's email rows use the evaluator's own
 # predicates and text source, so the two surfaces cannot disagree.
 from quirk.engine.findings_evaluator import (
     BROKER_PROTOCOLS,
     BROKER_TLS_PROTOCOLS,
     EMAIL_PROTOCOLS,
+    is_non_pfs_email_row,
     is_starttls_downgrade_row,
     is_starttls_not_offered_row,
     starttls_not_offered_text,
 )
 from quirk.intelligence.evidence import is_unanswered_email_probe
+from quirk.util.weak_crypto import has_weak_tls_suite  # Phase 278 A-IN-01
+from quirk.scanner.tls_suite_check import weak_suite_text  # Phase 278 D-18/D-45; Phase 279 D-13: the evaluator's text
 from quirk.dashboard.api.endpoint_diff import changed_endpoint_reasons
 from quirk.dashboard.api.schemas import (
     BurndownBucket,
@@ -104,6 +109,7 @@ from quirk.intelligence.trends import (
     severity_rank,
 )
 from quirk.engine.findings_evaluator import evaluate_identity_endpoints, evaluate_protocol_service_endpoints
+from quirk.util.openapi_rows import display_host, host_without_port, source_label  # Phase 278 D-51
 from quirk.util.safe_exc import safe_str
 from quirk.util.tls_rows import is_pqc_probe_row  # Phase 257 SCORE-20 (D-20)
 
@@ -151,11 +157,16 @@ from quirk.dashboard.api.finding_derivation import (  # noqa: F401
     _QS_DISPLAY,
     _derive_findings,
     _derive_identity_findings,
+    derive_identity_check_states,
     derive_dashboard_finding_items,
     derive_dashboard_scoring_findings,
     finding_by_id_and_title,
     findings_for_endpoint,
 )
+
+
+# Phase 279 D-13: the weak-suite quantum_risk text of a Motion row, by the class weak_suite_text gives.
+_WEAK_RISK_BY_CLASS = {"Vulnerable": "quantum-vulnerable", "At Risk": "at risk"}
 
 
 def _derive_motion_findings(endpoints) -> list[MotionFinding]:
@@ -164,6 +175,16 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     Mirrors _derive_identity_findings (lines 184-330). Carries protocol labels
     verbatim — does NOT normalize "AMQPS/Azure-ServiceBus" (Phase 35 D-03).
     Per RESEARCH.md Pitfall 5, uses getattr() for cipher_suite/cert_not_after.
+
+    Phase 279 D-13/D-23/D-26/D-29/D-33: a row is judged by the evaluator's own
+    predicates and texts where Findings raises something for it: the weak-suite
+    verdict (``has_weak_tls_suite`` and ``weak_suite_text``), port-25 stripping,
+    non-PFS mail (``is_non_pfs_email_row``) and "STARTTLS not offered". Order for
+    one row: weak suite (tested before the rows left out, D-33); the rows left
+    out; plaintext; no TLS version ("TLS not confirmed"); stripping, legacy
+    broker TLS, non-PFS mail; LOW. The tab still lists every TLS endpoint it saw,
+    which Findings does not (a LOW row has no finding), and keeps the legacy-TLS
+    broker HIGH that has no finding (D-24, ledger).
     """
     # Phase 265 RESEARCH OQ3: the protocol sets come from findings_evaluator
     # (labels verbatim, e.g. "AMQPS/Azure-ServiceBus").
@@ -172,6 +193,18 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
     MOTION_PROTOS = EMAIL_PROTOCOLS | BROKER_PROTOCOLS
     LEGACY_TLS = {"TLSv1", "TLSv1.0", "TLSv1.1"}
 
+    def _hp(ep) -> tuple:
+        return (getattr(ep, "host", ""), int(getattr(ep, "port", 0) or 0))
+
+    # Phase 279 D-13: the TLS rows of one host:port, per kind, as the evaluator groups them, so one text
+    # (and one set of names) covers every row of the endpoint whatever their order.
+    tls_rows: dict = {}
+    for ep in endpoints:
+        p = getattr(ep, "protocol", None) or ""
+        kind = "broker" if p in BROKER_TLS else "email" if p in EMAIL_PROTOCOLS else None
+        if kind:
+            tls_rows.setdefault((kind,) + _hp(ep), []).append(ep)
+
     results: list[MotionFinding] = []
     for ep in endpoints:
         proto = getattr(ep, "protocol", None) or ""
@@ -179,33 +212,50 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             continue
         port = getattr(ep, "port", 0) or 0
         tls_version = getattr(ep, "tls_version", None) or None
-        # Phase 246 code review CR-01: a broker TLS row stamped
-        # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
-        # API-error row) assessed no TLS, so it must not read as "<proto> is
-        # using TLS". The row and its marker are still persisted and warned
-        # about. Keyed on the marker, not scan_error: other broker error rows
-        # (e.g. a REDIS-TLS timeout) keep their pre-Phase-246 finding.
-        if (proto in BROKER_TLS
-                and getattr(ep, "sslyze_fallback", None) == "api_error"
-                and not tls_version):
-            continue
-        # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
-        # no answer, so it says nothing about TLS or stripping. It stays a
-        # probe record only and gets no Motion row.
-        if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
-            continue
-        cipher_suite = getattr(ep, "cipher_suite", None) or None
-        cert_dt = getattr(ep, "cert_not_after", None)
-        cert_iso = stamp_utc_iso(cert_dt)
-
         # Phase 265 D-16: the same predicates as the evaluator's EMAIL-08 and
         # "Mail service does not offer STARTTLS" findings (parity test D-17).
         starttls_warning = is_starttls_downgrade_row(ep)
         not_offered = is_starttls_not_offered_row(ep)
+        # Phase 279 D-13/D-33: the weak verdict first. The evaluator raises its HIGH for a row with a stored
+        # weak verdict whatever the fallback marker or the answer of the probe says, and a not-offered mail
+        # row keeps its own HIGH.
+        weak = ((proto in BROKER_TLS or (proto in EMAIL_PROTOCOLS and not not_offered))
+                and has_weak_tls_suite(ep))
+        if not weak:
+            # Phase 246 code review CR-01: a broker TLS row stamped
+            # sslyze_fallback == "api_error" with no tls_version (the D-20 sslyze
+            # API-error row) assessed no TLS, so it must not read as "<proto> is
+            # using TLS". The row and its marker are still persisted and warned
+            # about. Keyed on the marker, not scan_error: other broker error rows
+            # (e.g. a REDIS-TLS timeout) keep their pre-Phase-246 finding.
+            if (proto in BROKER_TLS
+                    and getattr(ep, "sslyze_fallback", None) in ("api_error", "no_sslyze_slot", "sslyze_timeout")
+                    and not tls_version):
+                continue
+            # Phase 265 D-16: a refused, timed-out or unreachable mail probe got
+            # no answer, so it says nothing about TLS or stripping. It stays a
+            # probe record only and gets no Motion row.
+            if proto in EMAIL_PROTOCOLS and is_unanswered_email_probe(ep):
+                continue
+        cipher_suite = getattr(ep, "cipher_suite", None) or None
+        cert_dt = getattr(ep, "cert_not_after", None)
+        cert_iso = stamp_utc_iso(cert_dt)
+
         plaintext = proto in BROKER_PLAIN or not_offered
 
         # Severity rules (per RESEARCH.md §"Pattern 2"):
-        if proto in BROKER_PLAIN:
+        if weak:
+            text = weak_suite_text(tls_rows.get(("broker" if proto in BROKER_TLS else "email",) + _hp(ep), [ep]))
+            severity = "HIGH"
+            title = f"{proto} weak cipher suite"
+            if text.quantum_risk_class in _WEAK_RISK_BY_CLASS:
+                quantum_risk = _WEAK_RISK_BY_CLASS[text.quantum_risk_class]
+            else:
+                quantum_risk = "n/a (weak suite)" if text.names_recorded else "unknown (suite names not recorded)"
+            # D-45 of 278: weak_suite_text validates the stored names; the raw column never reaches the text.
+            description = text.description
+            remediation = text.recommendation
+        elif proto in BROKER_PLAIN:
             severity = "HIGH"
             title = f"{proto} plaintext listener exposed"
             quantum_risk = "n/a (plaintext)"
@@ -216,6 +266,19 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             title = "Mail service does not offer STARTTLS"
             quantum_risk = "n/a (plaintext)"
             description, remediation = starttls_not_offered_text(ep)
+        elif not tls_version:
+            # Phase 265 D-16: no TLS was negotiated; never call this row "is
+            # using TLS". Review WR-04: nor claim the host answered. A stored
+            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
+            # re-interpreted) lands here with a scan_error and no blocker.
+            # Phase 279 D-26/D-29: broker TLS rows too, with or without a scan error.
+            severity = "INFO"
+            title = f"{proto} TLS not confirmed"
+            quantum_risk = "unknown (TLS not confirmed)"
+            description = f"No TLS session was recorded on the {proto} probe of port {port}."
+            if getattr(ep, "scan_error", None):
+                description += " The scan recorded an error for this endpoint; see the scan log."
+            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
         elif starttls_warning:
             severity = "MEDIUM"
             title = "SMTP STARTTLS susceptible to stripping (port 25)"
@@ -228,24 +291,27 @@ def _derive_motion_findings(endpoints) -> list[MotionFinding]:
             quantum_risk = "quantum-vulnerable"
             description = f"{proto} endpoint negotiated legacy TLS version {tls_version}, which is deprecated and exposes traffic to known protocol weaknesses."
             remediation = "Upgrade broker/client to TLS 1.2+ (prefer TLS 1.3), disable legacy versions, and plan PQC migration."
-        elif proto in EMAIL_PROTOCOLS and not tls_version:
-            # Phase 265 D-16: no TLS was negotiated; never call this row "is
-            # using TLS". Review WR-04: nor claim the host answered. A stored
-            # pre-265 no-route/ENETUNREACH/gaierror row (D-06: not
-            # re-interpreted) lands here with a scan_error and no blocker.
-            severity = "INFO"
-            title = f"{proto} TLS not confirmed"
-            quantum_risk = "unknown (TLS not confirmed)"
-            description = f"TLS was not negotiated on the {proto} probe of port {port}."
-            if getattr(ep, "scan_error", None):
-                description += " The scan recorded an error for this endpoint; see the scan log."
-            remediation = "Re-run the scan; if the error repeats, check the server's TLS configuration on this port."
+        elif proto in EMAIL_PROTOCOLS and is_non_pfs_email_row(ep):
+            # Phase 279 D-23: the evaluator's MEDIUM "Non-PFS cipher suite on email TLS endpoint".
+            severity = "MEDIUM"
+            title = f"{proto} non-PFS cipher suite"
+            quantum_risk = "quantum-vulnerable"
+            description = (
+                f"The {proto} endpoint on port {port} negotiated {tls_version} without forward secrecy, "
+                "leaving the key exchange vulnerable to Shor's algorithm on a sufficiently large quantum computer."
+            )
+            remediation = "Prefer TLS 1.3 AEAD suites (AES-GCM, ChaCha20-Poly1305) and plan migration to ML-KEM (FIPS 203) for key encapsulation."
         else:
             severity = "LOW"
             title = f"{proto} TLS endpoint"
             quantum_risk = "quantum-vulnerable" if cipher_suite and "RSA" in cipher_suite else "quantum-unknown"
             description = f"{proto} is using TLS. Verify cipher suite and certificate strength."
             remediation = "Enforce TLS 1.2+, disable weak ciphers, and plan PQC migration."
+
+        if proto in BROKER_TLS and broker_type_unconfirmed(getattr(ep, "service_detail", None)):
+            # Phase 277 D-10/D-23: the description carries the one sentence; the
+            # Motion page has no description column, the Finding column shows the title.
+            description = f"{description} {UNCONFIRMED_SENTENCE}"
 
         results.append(MotionFinding(
             host=getattr(ep, "host", "") or "",
@@ -603,7 +669,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                     "sources": set(),
                     "segments": set(),
                 }
-            algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+            algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
             algo_map[alg]["segments"].add(ep_segment)
 
         if (
@@ -620,7 +686,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                     "sources": set(),
                     "segments": set(),
                 }
-            algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+            algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
             algo_map[alg]["segments"].add(ep_segment)
 
         # Parse SSH audit JSON for algorithm inventory
@@ -644,7 +710,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                             "sources": set(),
                             "segments": set(),
                         }
-                    algo_map[alg]["sources"].add(f"{ep.host}:{ep.port}")
+                    algo_map[alg]["sources"].add(source_label(ep))  # 278 D-51
                     algo_map[alg]["segments"].add(ep_segment)
 
         # Parse JWT/cloud/container scan JSON for algorithms
@@ -664,7 +730,7 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
                             "sources": set(),
                             "segments": set(),
                         }
-                    algo_map[alg_field]["sources"].add(f"{ep.host}:{ep.port}")
+                    algo_map[alg_field]["sources"].add(source_label(ep))  # 278 D-51
                     algo_map[alg_field]["segments"].add(ep_segment)
             except (json.JSONDecodeError, AttributeError):
                 pass
@@ -686,6 +752,11 @@ def _derive_cbom(endpoints: list[CryptoEndpoint]) -> list[CbomComponent]:
     ]
 
 
+class _ScoreNotComputed(Exception):
+    """Internal control flow: the score could not be computed, so no value
+    derived from it (lift, projection) is produced. Never leaves this module."""
+
+
 def _derive_roadmap(
     evidence: dict,
     scoring: dict,
@@ -694,6 +765,7 @@ def _derive_roadmap(
     *,
     profile: Optional[str] = None,
     weights: Optional[dict] = None,
+    compute_lifts: bool = True,
 ) -> RoadmapData:
     """Build migration roadmap graph from build_phased_roadmap().
 
@@ -748,9 +820,13 @@ def _derive_roadmap(
     # roadmap or raise past this function — it is advisory-only.
     lifts_by_slug: dict = {}
     try:
+        if not compute_lifts:  # Phase 278 D-32: the score failed, no lift is shown
+            raise _ScoreNotComputed()
         lifts_by_slug = compute_item_lifts(
             evidence, items_list, profile=profile, weights=weights,
         )
+    except _ScoreNotComputed:
+        lifts_by_slug = {}
     except Exception:
         logger.exception("_derive_roadmap: score lift computation failed (advisory-only, skipping)")
         lifts_by_slug = {}
@@ -834,10 +910,15 @@ def lift_context_for_endpoints(
 
         findings = derive_dashboard_finding_items(endpoints)
 
+        # Phase 278 D-32: an evidence failure is not an empty estate; no lift
+        # is invented for the storyline.
         try:
             evidence = build_evidence_summary(endpoints, [f.model_dump() for f in findings])
         except Exception:
-            evidence = {}
+            logger.exception(
+                "lift_context_for_endpoints: evidence building failed; no lifts"
+            )
+            return {}
 
         # Phase 258 D-02 / Phase 264 D-02: the headline's calibration choice,
         # never the newest file on disk and never the newest MergeRun.
@@ -1142,7 +1223,7 @@ def list_scans(db: Session = Depends(get_db)) -> List[ScanSession]:
             calibration = job.calibration
             job_id = job.job_id
         else:
-            hosts = sorted({ep.host for ep in eps if ep.host})
+            hosts = sorted({display_host(ep.host, ep.protocol) for ep in eps if ep.host})  # 278 D-51
             target = ", ".join(hosts) if hosts else None
             profile = None
             calibration = None
@@ -1486,13 +1567,21 @@ def get_latest_scan(
 
     # Identity findings stay separate for the identity tab (IDENT-02 + IDENT-04)
     identity_findings = _derive_identity_findings(endpoints)
+    # Phase 279 D-17: how many checks of each identity protocol did not finish, from the same
+    # (segment-filtered) endpoint list. Coverage below stays scan-wide.
+    identity_checks = derive_identity_check_states(endpoints)
 
     # Build evidence summary for intelligence functions
+    # Phase 278 D-16/D-32: an evidence failure is not an empty estate. It is
+    # logged (never sent) and nothing derived from evidence is computed.
+    evidence_failed = False
     try:
         from quirk.intelligence.evidence import build_evidence_summary
         evidence = build_evidence_summary(endpoints, [f.model_dump() for f in findings])
     except Exception:
+        logger.exception("scan_latest: evidence building failed; score not computed")
         evidence = {}
+        evidence_failed = True
 
     # Phase 258 D-02 / D-03 / A-03: the calibration comes only from the
     # resolver: the scan's own stored row -> its ScanJob.calibration ->
@@ -1521,38 +1610,40 @@ def get_latest_scan(
     cal_note = calibration_note(cal_profile, cal_recorded)
 
     # Compute score and confidence
-    try:
-        from quirk.intelligence.scoring import compute_readiness_score
-        score_raw = compute_readiness_score(
-            evidence, profile=cal_profile, weights=cal_weights,
-        )
-    except Exception:
-        score_raw = {"score": 0, "rating": "POOR", "subscores": {}, "drivers": []}
+    # Phase 278 D-16/D-32: a failure is "not computed" (None), never a 0 or a
+    # POOR. The exception is logged here and never reaches the response.
+    score_failed = evidence_failed
+    score_raw: dict = {}
+    confidence_failed = evidence_failed
+    confidence_raw: dict = {}
+    if not evidence_failed:
+        try:
+            from quirk.intelligence.scoring import compute_readiness_score
+            score_raw = compute_readiness_score(
+                evidence, profile=cal_profile, weights=cal_weights,
+            )
+        except Exception:
+            logger.exception("scan_latest: scoring failed; score not computed")
+            score_raw = {}
+            score_failed = True
 
-    try:
-        from quirk.intelligence.confidence import compute_confidence
-        confidence_raw = compute_confidence(evidence)
-    except Exception:
-        # 184.1-06 / D-15: no version string invented on the failure path — an
-        # unmarked response on a compute failure is honest.
-        confidence_raw = {
-            "confidence_score": 0,
-            "confidence_rating": "NO_DATA",
-            "confidence_formula_version": None,
-            "factor_breakdown": {},
-        }
+        try:
+            from quirk.intelligence.confidence import compute_confidence
+            confidence_raw = compute_confidence(evidence)
+        except Exception:
+            logger.exception("scan_latest: confidence failed; confidence not computed")
+            confidence_raw = {}
+            confidence_failed = True
+    not_computed_reason = SCORE_FAILED_STATEMENT if score_failed else None
 
     subscores_raw = score_raw.get("subscores", {})
     score = ScoreData(
         score=score_raw.get("score"),
-        # Phase 194 / D-20: None when genuinely absent (no stored rating key)
-        # is distinguishable from a computed "POOR" — a fabricated fallback
-        # here would make the two indistinguishable to every downstream
-        # consumer. The compute-failure fallback dict at line ~1658 is
-        # intentionally left with its own "POOR" literal: that branch is a
-        # live compute exception, not absent stored data, and D-20 scopes
-        # this sentinel to the missing-key case only.
+        # Phase 194 / D-20: None when genuinely absent is distinguishable from
+        # a computed rating. Phase 278 D-16: a live compute exception is the
+        # same absence (None plus `not_computed_reason`), not a fabricated band.
         rating=score_raw.get("rating"),
+        not_computed_reason=not_computed_reason,
         # SCORE-04 / D-09/D-10 (184.4): pass the cap reason through; None means
         # not capped. Field-by-field construction means an omission here would
         # silently drop it (RESEARCH Pitfall 1) — do not remove.
@@ -1578,12 +1669,20 @@ def get_latest_scan(
         scoring_version_note=score_raw.get("scoring_version_note"),
         calibration_profile=cal_profile,
         calibration_recorded=cal_recorded,
-        calibration_note=cal_note,
+        # Phase 278 D-16: "scored as <profile>" is false for a score not computed.
+        calibration_note=None if score_failed else cal_note,
     )
 
     confidence = ConfidenceData(
-        confidence_score=confidence_raw.get("confidence_score", 0),
-        confidence_rating=confidence_raw.get("confidence_rating", "NO_DATA"),
+        # Phase 278 D-16/D-32: None (not 0) when confidence could not be
+        # computed; rating NO_DATA is the existing "none" value consumers use.
+        confidence_score=(
+            None if confidence_failed else confidence_raw.get("confidence_score", 0)
+        ),
+        confidence_rating=(
+            "NO_DATA" if confidence_failed
+            else confidence_raw.get("confidence_rating", "NO_DATA")
+        ),
         # 184.1-06 / SC-3 / D-12: pass the formula-version marker through to the
         # HTTP response so a client can tell which formula produced this score.
         confidence_formula_version=confidence_raw.get("confidence_formula_version"),
@@ -1652,10 +1751,20 @@ def get_latest_scan(
     # scan as "not recorded" (258-07 post-plan fix). Legacy rows with a NULL
     # scan_run_id have no closure rows at all, so None is the honest key.
     _closure_scan_run_id: Optional[str] = _coverage_run_id
-    roadmap = _derive_roadmap(
-        evidence, score_raw, db=db, scan_run_id=_closure_scan_run_id,
-        profile=cal_profile, weights=cal_weights,
-    )
+    # Phase 278 D-32: no evidence -> no roadmap at all, marked so a page can tell
+    # "none" from "not computed". No score -> the roadmap stays (the evidence is
+    # good) but carries no lift and no score-derived driver hint.
+    if evidence_failed:
+        roadmap = RoadmapData(
+            nodes=[], edges=[], not_computed_reason=SCORE_FAILED_STATEMENT,
+        )
+    else:
+        roadmap = _derive_roadmap(
+            evidence, {} if score_failed else score_raw, db=db,
+            scan_run_id=_closure_scan_run_id,
+            profile=cal_profile, weights=cal_weights,
+            compute_lifts=not score_failed,
+        )
 
     # Phase 201 LIFT-05: projected_score is an independent aggregate
     # simulation, never a sum of the per-node score_lift values above
@@ -1669,11 +1778,15 @@ def get_latest_scan(
     # None on any failure; never fabricated.
     projected_score = None
     try:
+        if score_failed:
+            raise _ScoreNotComputed()
         from quirk.intelligence.roadmap import build_phased_roadmap
         _projection_items = build_phased_roadmap(evidence, score_raw).get("items", [])
         projected_score = compute_projected_score(
             evidence, _projection_items, profile=cal_profile, weights=cal_weights,
         )
+    except _ScoreNotComputed:
+        projected_score = None
     except Exception:
         logger.exception("scan_latest: score projection failed (advisory-only, skipping)")
         projected_score = None
@@ -1738,6 +1851,7 @@ def get_latest_scan(
         cbom_components=cbom_components,
         roadmap=roadmap,
         identity_findings=identity_findings,
+        identity_checks=identity_checks,                       # Phase 279 D-17
         motion_findings=_derive_motion_findings(endpoints),   # NEW — Phase 36 DASH-05
         dar_findings=_derive_dar_findings(endpoints),          # Phase 39 GAP-04
         hardware_findings=_derive_hardware_findings(  # Phase 128 HWCOMPAT-07
@@ -1775,6 +1889,18 @@ def _cert_quantum_safety(algorithm: Optional[str]) -> Optional[str]:
         return _QS_DISPLAY.get(raw, "Unknown")
     except Exception:
         return "Unknown"
+
+
+def _side_not_computed(side: str) -> dict:
+    """Phase 278 D-16: a compare side whose evidence or scoring raised.
+
+    These used to raise straight out of /api/compare (a 500 that hid the whole
+    comparison). The side now reads score None and rating "" (as /api/scans
+    does for a session that fails to score). The caller logs the exception;
+    it is never sent.
+    """
+    logger.exception("compare: scoring failed for side %s; score not computed", side)
+    return {"score": None, "rating": "", "subscores": {}, "drivers": [], "failed": True}
 
 
 @router.get("/compare", response_model=CompareResponse)
@@ -1821,8 +1947,6 @@ def compare_scans(
     # Phase 228 D-23: /compare now includes identity + service findings too.
     fa = derive_dashboard_scoring_findings(eps_a)
     fb = derive_dashboard_scoring_findings(eps_b)
-    evidence_a = build_evidence_summary(eps_a, fa)
-    evidence_b = build_evidence_summary(eps_b, fb)
     # Phase 258 D-02 (CAL-02): each side is scored under ITS OWN scan's
     # calibration from the resolver, so a side's number here equals that
     # scan's headline and history number. Never one side's profile for both.
@@ -1837,8 +1961,16 @@ def compare_scans(
         cal_b = resolve_sensor_session_calibration(db, eps_b)
     else:
         cal_b = resolve_scan_calibration(db, b)
-    sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
-    sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
+    try:
+        evidence_a = build_evidence_summary(eps_a, fa)
+        sd_a = compute_readiness_score(evidence_a, profile=cal_a[0], weights=cal_a[1])
+    except Exception:
+        sd_a = _side_not_computed("a")
+    try:
+        evidence_b = build_evidence_summary(eps_b, fb)
+        sd_b = compute_readiness_score(evidence_b, profile=cal_b[0], weights=cal_b[1])
+    except Exception:
+        sd_b = _side_not_computed("b")
     # Phase 188 SCORE-06 / 188-04 Task 1 (RQ-3): sd_a["score"]/subscores may be
     # None (zero domains assessed / a specific category unassessed). Both
     # CompareScanSummary.score and SubscoreDelta's fields are now
@@ -1906,8 +2038,8 @@ def compare_scans(
 
     # Endpoint diff: host sets, plus the posture rule in endpoint_diff (Phase
     # 275): one row per host is not enough to compare (a host has many rows).
-    hosts_a = {ep.host for ep in eps_a if ep.host}
-    hosts_b = {ep.host for ep in eps_b if ep.host}
+    hosts_a = {host_without_port(ep) for ep in eps_a if ep.host}  # 278 D-03, D-51
+    hosts_b = {host_without_port(ep) for ep in eps_b if ep.host}
     only_in_a = sorted(hosts_a - hosts_b)
     only_in_b = sorted(hosts_b - hosts_a)
     changed_endpoints = [
@@ -1975,7 +2107,10 @@ def compare_scans(
             rating_cap_reason=sd_a.get("rating_cap_reason"),
             calibration_profile=cal_a[0],
             calibration_recorded=cal_a[2],
-            calibration_note=calibration_note(cal_a[0], cal_a[2]),
+            # Phase 278 D-16: "scored as ..." is false for a side that failed to score.
+            calibration_note=(
+                None if sd_a.get("failed") else calibration_note(cal_a[0], cal_a[2])
+            ),
             status=_side_status(a, eps_a),
         ),
         scan_b=CompareScanSummary(
@@ -1991,7 +2126,10 @@ def compare_scans(
             rating_cap_reason=sd_b.get("rating_cap_reason"),
             calibration_profile=cal_b[0],
             calibration_recorded=cal_b[2],
-            calibration_note=calibration_note(cal_b[0], cal_b[2]),
+            # Phase 278 D-16: "scored as ..." is false for a side that failed to score.
+            calibration_note=(
+                None if sd_b.get("failed") else calibration_note(cal_b[0], cal_b[2])
+            ),
             status=_side_status(b, eps_b),
         ),
         score_delta=(score_a - score_b) if score_a is not None and score_b is not None else None,

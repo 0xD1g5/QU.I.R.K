@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { BROKER_PROTOCOLS, matchesProtocolFilter } from "@/pages/findings"
+import { BROKER_PROTOCOLS, matchesProtocolFilter } from "@/lib/finding-protocols"
 
 // Phase 256 D-10 / D-22: S/MIME and AD CS identity cards, and the BROKER protocol filter.
 
@@ -39,6 +39,8 @@ describe("IdentityPage — S/MIME and AD CS cards (Phase 256 D-10)", () => {
     expect(titles).toEqual(["Kerberos", "SAML/OIDC", "JWT/JWKS", "DNSSEC", "S/MIME", "AD CS"])
   })
 
+  // Phase 279 D-01/D-02: the title is cited by docs/UAT-SERIES.md and stays, but the status rule is
+  // no longer "unchanged": a MEDIUM card reads Needs Review, not Clean (identity-card-labels-279 owns the rules).
   it("counts SMIME and ADCS findings on their own cards with the unchanged status rule", async () => {
     scanDataReturn = {
       data: { identity_findings: [finding("SMIME", "HIGH"), finding("ADCS", "MEDIUM"), finding("ADCS", "INFO")] },
@@ -51,7 +53,9 @@ describe("IdentityPage — S/MIME and AD CS cards (Phase 256 D-10)", () => {
     expect(within(smime).getByText("At Risk")).toBeInTheDocument()
     const adcs = cardFor("AD CS")
     expect(within(adcs).getByText("2")).toBeInTheDocument()
-    expect(within(adcs).getByText("Clean")).toBeInTheDocument()
+    // Phase 279 D-02: the worst finding is MEDIUM, so the card reads Needs Review (it read Clean).
+    expect(within(adcs).getByText("Needs Review")).toBeInTheDocument()
+    expect(within(adcs).queryByText("Clean")).not.toBeInTheDocument()
   })
 
   it("reads smime_scanning and adcs_scanning coverage for the empty cards", async () => {
@@ -86,6 +90,10 @@ describe("Findings protocol filter — BROKER grouping (Phase 256 D-22)", () => 
     expect(matchesProtocolFilter("SMIME", "SMIME")).toBe(true)
     expect(matchesProtocolFilter("SMIME", "ADCS")).toBe(false)
     expect(matchesProtocolFilter("AMQPS", "TLS")).toBe(false)
+    // Phase 279 D-07: the catch-all takes what no option lists, and nothing else.
+    expect(matchesProtocolFilter(undefined, "OTHER")).toBe(true)
+    expect(matchesProtocolFilter("FOO-NEW", "OTHER")).toBe(true)
+    expect(matchesProtocolFilter("KAFKA-TLS", "OTHER")).toBe(false)
   })
 
   it("choosing BROKER in the page shows broker rows and hides a TLS row", async () => {
@@ -101,7 +109,7 @@ describe("Findings protocol filter — BROKER grouping (Phase 256 D-22)", () => 
     render(<FindingsPage />)
     await user.click(screen.getByRole("combobox", { name: "Filter by protocol" }))
     const opts = await screen.findAllByRole("option")
-    await user.click(opts.find((o) => o.textContent === "BROKER")!)
+    await user.click(opts.find((o) => o.textContent === "Brokers")!)
     expect(screen.getByText("k.example.com")).toBeInTheDocument()
     expect(screen.getByText("a.example.com")).toBeInTheDocument()
     expect(screen.queryByText("t.example.com")).toBeNull()

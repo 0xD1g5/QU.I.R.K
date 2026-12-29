@@ -433,9 +433,12 @@ def test_scan_kafka_targets_port_overrides_no_duplicate_on_default_port():
     with patch("quirk.scanner.broker_scanner.scan_one_kafka", side_effect=fake_scan_one_kafka):
         scan_kafka_targets(["h"], timeout=5, profile="quick", port_overrides={"h": [9092]})
 
+    # Phase 277 D-23: one plaintext probe on the legacy None mode, now plus one
+    # TLS probe for the port the operator listed.
     port_9092_hits = [p for p in probed if p[1] == 9092]
-    assert len(port_9092_hits) == 1, f"Expected exactly one probe of duplicated default port, got {port_9092_hits}"
-    assert port_9092_hits[0][2] is None, "Duplicated default port must stay on the legacy None probe_mode"
+    assert sorted(m or "" for _h, _p, m in port_9092_hits) == ["", "tls"], port_9092_hits
+    assert [m for _h, _p, m in port_9092_hits].count(None) == 1, (
+        "Duplicated default port must stay on the legacy None probe_mode")
 
 
 def test_scan_kafka_targets_foreign_family_port_no_crash():
@@ -463,3 +466,23 @@ def test_no_naked_datetime_now_in_broker_scanner():
     code_lines = [ln for ln in src.splitlines() if not ln.lstrip().startswith("#")]
     bad = [ln for ln in code_lines if "datetime.now(" in ln and "session_start or" not in ln]
     assert not bad, f"Naked datetime.now() found in broker_scanner.py: {bad}"
+
+
+@pytest.mark.parametrize("broken", [None, "tls_1_2_cipher_suites", "tls_1_3_cipher_suites"])
+def test_row_says_whether_every_cipher_command_finished(broken):
+    """Phase 277: a failed TLS 1.2 or 1.3 cipher command is not a full enumeration."""
+    result = _make_mock_sslyze_result()
+    suite = MagicMock()
+    suite.cipher_suite.name = "TLS_AES_256_GCM_SHA384"
+    result.scan_result.tls_1_3_cipher_suites.result.accepted_cipher_suites = [suite]
+    if broken:
+        getattr(result.scan_result, broken).status = ScanCommandAttemptStatusEnum.ERROR
+    with patch("quirk.scanner.broker_scanner.SSLYZE_AVAILABLE", True), \
+         patch("quirk.scanner.broker_scanner.SslyzeScanner",
+               MagicMock(return_value=_make_mock_sslyze_scanner(result))), \
+         patch("quirk.scanner.broker_scanner.ServerNetworkConfiguration", MagicMock()), \
+         patch("quirk.scanner.broker_scanner.ServerNetworkLocation", MagicMock()), \
+         patch("quirk.scanner.broker_scanner.ServerScanRequest", MagicMock()), \
+         patch("quirk.scanner.broker_scanner.ScanCommand", MagicMock()):
+        ep = _scan_one_sslyze_kafka("kafka.example.com", 9093, timeout=5)
+    assert ep._enumerated is (broken is None)

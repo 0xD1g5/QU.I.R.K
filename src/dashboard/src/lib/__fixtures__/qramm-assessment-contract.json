@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 231 D-09 assessed-state contract, extended by Phase 234 SCORE-10: hand-authored test input read by both tests/test_qramm_assessment_parity.py (pytest, real API) and src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx (vitest); not a generator artifact. Three cases: (1) the top-level scenario (rows, statuses, and the D-14 overall over assessed dimensions only: expected_overall = mean(CVI 0.0, SGRM 2.0, DPE 0.0) = 0.6667, ITR not assessed and excluded); (2) stale_case (D-15: answers saved after the score make the dimension stale, never self-assessed); (3) legacy_score_json (D-25: a score_json without answered_by_dimension reads stale per answered dimension and the overall reads recalculate). Phase 257 SCORE-21 (D-26/D-27) adds changed_value_case (same counts, one answer value changed -> that dimension stale, overall stale), legacy_counts_only_case (a score without answers_by_dimension falls back to the count comparison) and non_integer_answer_values_case (a crafted non-integer persisted value can only make a dimension stale). Phase 234 review D-31 (WR-05): overall_maturity_levels is the one overall maturity mapping (CSNP levels from Basic = 1.0 up; a mean below 1.0 reads 'Below Basic', never 'Basic'); Python quirk.qramm.scoring and the TS twin are both pinned to it by overall_maturity_probes, so expected_maturity for the 0.6667 scenario is 'Below Basic'.",
+  "_comment": "Phase 231 D-09 assessed-state contract, extended by Phase 234 SCORE-10: hand-authored test input read by both tests/test_qramm_assessment_parity.py (pytest, real API) and src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx (vitest); not a generator artifact. Three cases: (1) the top-level scenario (rows, statuses, and the D-14 overall over assessed dimensions only: expected_overall = mean(CVI 0.0, SGRM 2.0, DPE 0.0) = 0.6667, ITR not assessed and excluded); (2) stale_case (D-15: answers saved after the score make the dimension stale, never self-assessed); (3) legacy_score_json (D-25: a score_json without answered_by_dimension reads stale per answered dimension and the overall reads recalculate). Phase 257 SCORE-21 (D-26/D-27) adds changed_value_case (same counts, one answer value changed -> that dimension stale, overall stale), legacy_counts_only_case (a score without answers_by_dimension falls back to the count comparison) and non_integer_answer_values_case (a crafted non-integer persisted value can only make a dimension stale). Phase 234 review D-31 (WR-05): overall_maturity_levels is the one overall maturity mapping (CSNP levels from Basic = 1.0 up; a mean below 1.0 reads 'Below Basic', never 'Basic'); Python quirk.qramm.scoring and the TS twin are both pinned to it by overall_maturity_probes, so expected_maturity for the 0.6667 scenario is 'Below Basic'. Phase 279 plan 07 (D-10, D-11): the state of a compliance row is per PRACTICE AREA, so every case carries expected_area_coverage_status (12 areas) in place of the old per-dimension expected_coverage_status; an area with no answered question is pending although its dimension has answers (the top-level rows of 1.2, 1.3, 3.2 and 3.3 became pending with a null relevance, 32 rows), and pending is decided before stale. expected_dimension_state stays the per-dimension display state that the Scorecard and /print show (any stale area, else the first assessed area, else not assessed). question_practice_areas pins the catalog's question -> practice area map. first_area_unanswered_case and stale_area_case are the two cases that need the per-area rule. QRAMM scores, overall and maturity are unchanged (D-22).",
   "answers": [
     {
       "question_number": 1,
@@ -276,6 +276,128 @@
     "119": "ITR",
     "120": "ITR"
   },
+  "question_practice_areas": {
+    "1": "1.1",
+    "2": "1.1",
+    "3": "1.1",
+    "4": "1.1",
+    "5": "1.1",
+    "6": "1.1",
+    "7": "1.1",
+    "8": "1.1",
+    "9": "1.1",
+    "10": "1.1",
+    "11": "1.2",
+    "12": "1.2",
+    "13": "1.2",
+    "14": "1.2",
+    "15": "1.2",
+    "16": "1.2",
+    "17": "1.2",
+    "18": "1.2",
+    "19": "1.2",
+    "20": "1.2",
+    "21": "1.3",
+    "22": "1.3",
+    "23": "1.3",
+    "24": "1.3",
+    "25": "1.3",
+    "26": "1.3",
+    "27": "1.3",
+    "28": "1.3",
+    "29": "1.3",
+    "30": "1.3",
+    "31": "2.1",
+    "32": "2.1",
+    "33": "2.1",
+    "34": "2.1",
+    "35": "2.1",
+    "36": "2.1",
+    "37": "2.1",
+    "38": "2.1",
+    "39": "2.1",
+    "40": "2.1",
+    "41": "2.2",
+    "42": "2.2",
+    "43": "2.2",
+    "44": "2.2",
+    "45": "2.2",
+    "46": "2.2",
+    "47": "2.2",
+    "48": "2.2",
+    "49": "2.2",
+    "50": "2.2",
+    "51": "2.3",
+    "52": "2.3",
+    "53": "2.3",
+    "54": "2.3",
+    "55": "2.3",
+    "56": "2.3",
+    "57": "2.3",
+    "58": "2.3",
+    "59": "2.3",
+    "60": "2.3",
+    "61": "3.1",
+    "62": "3.1",
+    "63": "3.1",
+    "64": "3.1",
+    "65": "3.1",
+    "66": "3.1",
+    "67": "3.1",
+    "68": "3.1",
+    "69": "3.1",
+    "70": "3.1",
+    "71": "3.2",
+    "72": "3.2",
+    "73": "3.2",
+    "74": "3.2",
+    "75": "3.2",
+    "76": "3.2",
+    "77": "3.2",
+    "78": "3.2",
+    "79": "3.2",
+    "80": "3.2",
+    "81": "3.3",
+    "82": "3.3",
+    "83": "3.3",
+    "84": "3.3",
+    "85": "3.3",
+    "86": "3.3",
+    "87": "3.3",
+    "88": "3.3",
+    "89": "3.3",
+    "90": "3.3",
+    "91": "4.1",
+    "92": "4.1",
+    "93": "4.1",
+    "94": "4.1",
+    "95": "4.1",
+    "96": "4.1",
+    "97": "4.1",
+    "98": "4.1",
+    "99": "4.1",
+    "100": "4.1",
+    "101": "4.2",
+    "102": "4.2",
+    "103": "4.2",
+    "104": "4.2",
+    "105": "4.2",
+    "106": "4.2",
+    "107": "4.2",
+    "108": "4.2",
+    "109": "4.2",
+    "110": "4.2",
+    "111": "4.3",
+    "112": "4.3",
+    "113": "4.3",
+    "114": "4.3",
+    "115": "4.3",
+    "116": "4.3",
+    "117": "4.3",
+    "118": "4.3",
+    "119": "4.3",
+    "120": "4.3"
+  },
   "score": {
     "CVI": {
       "score": 0.0,
@@ -294,11 +416,19 @@
       "weighted": 0.0
     }
   },
-  "expected_coverage_status": {
-    "CVI": "covered",
-    "SGRM": "self-assessed",
-    "DPE": "self-assessed",
-    "ITR": "pending"
+  "expected_area_coverage_status": {
+    "1.1": "covered",
+    "1.2": "pending",
+    "1.3": "pending",
+    "2.1": "self-assessed",
+    "2.2": "self-assessed",
+    "2.3": "self-assessed",
+    "3.1": "self-assessed",
+    "3.2": "pending",
+    "3.3": "pending",
+    "4.1": "pending",
+    "4.2": "pending",
+    "4.3": "pending"
   },
   "expected_dimension_state": {
     "CVI": "scanner-measured",
@@ -616,11 +746,19 @@
         "answer_value": 4
       }
     ],
-    "expected_coverage_status": {
-      "CVI": "covered",
-      "SGRM": "self-assessed",
-      "DPE": "self-assessed",
-      "ITR": "stale"
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "self-assessed",
+      "2.2": "self-assessed",
+      "2.3": "self-assessed",
+      "3.1": "self-assessed",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "stale",
+      "4.2": "stale",
+      "4.3": "stale"
     },
     "expected_dimension_state": {
       "CVI": "scanner-measured",
@@ -635,7 +773,20 @@
   "non_integer_counts_case": {
     "_comment": "Phase 234 review D-31 (IN-04): the scenario's answers, scored, then the persisted answered_by_dimension is replaced with crafted values. A count that is not an integer (the string \"30\", the fraction 5.5) cannot vouch for live answers, so SGRM and DPE read stale on both twins. 3.0 is an integer value: JSON and JavaScript cannot tell it from 3, so both twins accept it and CVI stays current. ITR has zero live answers and stays pending (pending-first).",
     "answered_by_dimension": {"CVI": 3.0, "SGRM": "30", "DPE": 5.5, "ITR": 0},
-    "expected_coverage_status": {"CVI": "covered", "SGRM": "stale", "DPE": "stale", "ITR": "pending"},
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "stale",
+      "2.2": "stale",
+      "2.3": "stale",
+      "3.1": "stale",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
+    },
     "expected_dimension_state": {"CVI": "scanner-measured", "SGRM": "stale", "DPE": "stale", "ITR": "not-assessed"},
     "expected_score_stale": true,
     "expected_overall_state": "stale"
@@ -799,11 +950,19 @@
     "removed_score_keys": [
       "answered_by_dimension"
     ],
-    "expected_coverage_status": {
-      "CVI": "stale",
-      "SGRM": "stale",
-      "DPE": "stale",
-      "ITR": "pending"
+    "expected_area_coverage_status": {
+      "1.1": "stale",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "stale",
+      "2.2": "stale",
+      "2.3": "stale",
+      "3.1": "stale",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
     },
     "expected_dimension_state": {
       "CVI": "stale",
@@ -1024,11 +1183,19 @@
         "answer_value": 3
       }
     ],
-    "expected_coverage_status": {
-      "CVI": "covered",
-      "SGRM": "stale",
-      "DPE": "self-assessed",
-      "ITR": "pending"
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "stale",
+      "2.2": "stale",
+      "2.3": "stale",
+      "3.1": "self-assessed",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
     },
     "expected_dimension_state": {
       "CVI": "scanner-measured",
@@ -1205,11 +1372,19 @@
         "answer_value": 3
       }
     ],
-    "expected_coverage_status": {
-      "CVI": "covered",
-      "SGRM": "self-assessed",
-      "DPE": "self-assessed",
-      "ITR": "pending"
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "self-assessed",
+      "2.2": "self-assessed",
+      "2.3": "self-assessed",
+      "3.1": "self-assessed",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
     },
     "expected_dimension_state": {
       "CVI": "scanner-measured",
@@ -1269,11 +1444,19 @@
       },
       "ITR": {}
     },
-    "expected_coverage_status": {
-      "CVI": "covered",
-      "SGRM": "stale",
-      "DPE": "stale",
-      "ITR": "pending"
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "stale",
+      "2.2": "stale",
+      "2.3": "stale",
+      "3.1": "stale",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
     },
     "expected_dimension_state": {
       "CVI": "scanner-measured",
@@ -1281,6 +1464,123 @@
       "DPE": "stale",
       "ITR": "not-assessed"
     },
+    "expected_score_stale": true,
+    "expected_overall_state": "stale"
+  },
+  "first_area_unanswered_case": {
+    "_comment": "Phase 279 plan 07 D-10: the first practice area of a dimension is unanswered while the others are answered. Answers only in 1.2 (questions 11-13) and in 2.2 and 2.3 (questions 41-60), scored and not changed. 1.1 and 2.1 read pending although CVI and SGRM have answers; only the unanswered area is pending and the dimension keeps its state. Every area with no answer reads pending, including all of DPE and ITR.",
+    "answers": [
+      {"question_number": 11, "answer_value": 3},
+      {"question_number": 12, "answer_value": 3},
+      {"question_number": 13, "answer_value": 3},
+      {"question_number": 41, "answer_value": 2},
+      {"question_number": 42, "answer_value": 2},
+      {"question_number": 43, "answer_value": 2},
+      {"question_number": 44, "answer_value": 2},
+      {"question_number": 45, "answer_value": 2},
+      {"question_number": 46, "answer_value": 2},
+      {"question_number": 47, "answer_value": 2},
+      {"question_number": 48, "answer_value": 2},
+      {"question_number": 49, "answer_value": 2},
+      {"question_number": 50, "answer_value": 2},
+      {"question_number": 51, "answer_value": 2},
+      {"question_number": 52, "answer_value": 2},
+      {"question_number": 53, "answer_value": 2},
+      {"question_number": 54, "answer_value": 2},
+      {"question_number": 55, "answer_value": 2},
+      {"question_number": 56, "answer_value": 2},
+      {"question_number": 57, "answer_value": 2},
+      {"question_number": 58, "answer_value": 2},
+      {"question_number": 59, "answer_value": 2},
+      {"question_number": 60, "answer_value": 2}
+    ],
+    "expected_area_coverage_status": {
+      "1.1": "pending",
+      "1.2": "covered",
+      "1.3": "pending",
+      "2.1": "pending",
+      "2.2": "self-assessed",
+      "2.3": "self-assessed",
+      "3.1": "pending",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "pending",
+      "4.2": "pending",
+      "4.3": "pending"
+    },
+    "expected_dimension_state": {"CVI": "scanner-measured", "SGRM": "self-assessed", "DPE": "not-assessed", "ITR": "not-assessed"},
+    "expected_score_stale": false,
+    "expected_overall_state": "current"
+  },
+  "stale_area_case": {
+    "_comment": "Phase 279 plan 07 D-10 / D-33 order: the scenario's answers scored, then ONLY ITR practice area 4.1 answered (questions 91-100, level 4) WITHOUT rescoring. ITR's live count (10) differs from the persisted count (0), so ITR is stale, but only the area that has an answer reads stale: 4.2 and 4.3 have no answered question and read pending (not assessed is decided before staleness). The other dimensions are as in the scenario.",
+    "answers_before_score": [
+      {"question_number": 1, "answer_value": 3},
+      {"question_number": 2, "answer_value": 3},
+      {"question_number": 3, "answer_value": 3},
+      {"question_number": 31, "answer_value": 2},
+      {"question_number": 32, "answer_value": 2},
+      {"question_number": 33, "answer_value": 2},
+      {"question_number": 34, "answer_value": 2},
+      {"question_number": 35, "answer_value": 2},
+      {"question_number": 36, "answer_value": 2},
+      {"question_number": 37, "answer_value": 2},
+      {"question_number": 38, "answer_value": 2},
+      {"question_number": 39, "answer_value": 2},
+      {"question_number": 40, "answer_value": 2},
+      {"question_number": 41, "answer_value": 2},
+      {"question_number": 42, "answer_value": 2},
+      {"question_number": 43, "answer_value": 2},
+      {"question_number": 44, "answer_value": 2},
+      {"question_number": 45, "answer_value": 2},
+      {"question_number": 46, "answer_value": 2},
+      {"question_number": 47, "answer_value": 2},
+      {"question_number": 48, "answer_value": 2},
+      {"question_number": 49, "answer_value": 2},
+      {"question_number": 50, "answer_value": 2},
+      {"question_number": 51, "answer_value": 2},
+      {"question_number": 52, "answer_value": 2},
+      {"question_number": 53, "answer_value": 2},
+      {"question_number": 54, "answer_value": 2},
+      {"question_number": 55, "answer_value": 2},
+      {"question_number": 56, "answer_value": 2},
+      {"question_number": 57, "answer_value": 2},
+      {"question_number": 58, "answer_value": 2},
+      {"question_number": 59, "answer_value": 2},
+      {"question_number": 60, "answer_value": 2},
+      {"question_number": 61, "answer_value": 4},
+      {"question_number": 62, "answer_value": 4},
+      {"question_number": 63, "answer_value": 4},
+      {"question_number": 64, "answer_value": 4},
+      {"question_number": 65, "answer_value": 4}
+    ],
+    "answers_after_score": [
+      {"question_number": 91, "answer_value": 4},
+      {"question_number": 92, "answer_value": 4},
+      {"question_number": 93, "answer_value": 4},
+      {"question_number": 94, "answer_value": 4},
+      {"question_number": 95, "answer_value": 4},
+      {"question_number": 96, "answer_value": 4},
+      {"question_number": 97, "answer_value": 4},
+      {"question_number": 98, "answer_value": 4},
+      {"question_number": 99, "answer_value": 4},
+      {"question_number": 100, "answer_value": 4}
+    ],
+    "expected_area_coverage_status": {
+      "1.1": "covered",
+      "1.2": "pending",
+      "1.3": "pending",
+      "2.1": "self-assessed",
+      "2.2": "self-assessed",
+      "2.3": "self-assessed",
+      "3.1": "self-assessed",
+      "3.2": "pending",
+      "3.3": "pending",
+      "4.1": "stale",
+      "4.2": "pending",
+      "4.3": "pending"
+    },
+    "expected_dimension_state": {"CVI": "scanner-measured", "SGRM": "self-assessed", "DPE": "self-assessed", "ITR": "stale"},
     "expected_score_stale": true,
     "expected_overall_state": "stale"
   },
@@ -1371,9 +1671,9 @@
       "dimension": "CVI",
       "framework": "NIST_PQC",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-NSM10",
@@ -1381,9 +1681,9 @@
       "dimension": "CVI",
       "framework": "NSM10",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-CNSA2",
@@ -1391,9 +1691,9 @@
       "dimension": "CVI",
       "framework": "CNSA2",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-ISO27001",
@@ -1401,9 +1701,9 @@
       "dimension": "CVI",
       "framework": "ISO27001",
       "static_weight": 0.6,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-ETSI_QS",
@@ -1411,9 +1711,9 @@
       "dimension": "CVI",
       "framework": "ETSI_QS",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-PCI_DSS",
@@ -1421,9 +1721,9 @@
       "dimension": "CVI",
       "framework": "PCI_DSS",
       "static_weight": 0.4,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-CC",
@@ -1431,9 +1731,9 @@
       "dimension": "CVI",
       "framework": "CC",
       "static_weight": 0.5,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.2-BSI_TR",
@@ -1441,9 +1741,9 @@
       "dimension": "CVI",
       "framework": "BSI_TR",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-NIST_PQC",
@@ -1451,9 +1751,9 @@
       "dimension": "CVI",
       "framework": "NIST_PQC",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-NSM10",
@@ -1461,9 +1761,9 @@
       "dimension": "CVI",
       "framework": "NSM10",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-CNSA2",
@@ -1471,9 +1771,9 @@
       "dimension": "CVI",
       "framework": "CNSA2",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-ISO27001",
@@ -1481,9 +1781,9 @@
       "dimension": "CVI",
       "framework": "ISO27001",
       "static_weight": 0.6,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-ETSI_QS",
@@ -1491,9 +1791,9 @@
       "dimension": "CVI",
       "framework": "ETSI_QS",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-PCI_DSS",
@@ -1501,9 +1801,9 @@
       "dimension": "CVI",
       "framework": "PCI_DSS",
       "static_weight": 0.5,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-CC",
@@ -1511,9 +1811,9 @@
       "dimension": "CVI",
       "framework": "CC",
       "static_weight": 0.5,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "1.3-BSI_TR",
@@ -1521,9 +1821,9 @@
       "dimension": "CVI",
       "framework": "BSI_TR",
       "static_weight": 0.6,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": true,
-      "coverage_status": "covered"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "2.1-NIST_PQC",
@@ -1851,9 +2151,9 @@
       "dimension": "DPE",
       "framework": "NIST_PQC",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-NSM10",
@@ -1861,9 +2161,9 @@
       "dimension": "DPE",
       "framework": "NSM10",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-CNSA2",
@@ -1871,9 +2171,9 @@
       "dimension": "DPE",
       "framework": "CNSA2",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-ISO27001",
@@ -1881,9 +2181,9 @@
       "dimension": "DPE",
       "framework": "ISO27001",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-ETSI_QS",
@@ -1891,9 +2191,9 @@
       "dimension": "DPE",
       "framework": "ETSI_QS",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-PCI_DSS",
@@ -1901,9 +2201,9 @@
       "dimension": "DPE",
       "framework": "PCI_DSS",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-CC",
@@ -1911,9 +2211,9 @@
       "dimension": "DPE",
       "framework": "CC",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.2-BSI_TR",
@@ -1921,9 +2221,9 @@
       "dimension": "DPE",
       "framework": "BSI_TR",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-NIST_PQC",
@@ -1931,9 +2231,9 @@
       "dimension": "DPE",
       "framework": "NIST_PQC",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-NSM10",
@@ -1941,9 +2241,9 @@
       "dimension": "DPE",
       "framework": "NSM10",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-CNSA2",
@@ -1951,9 +2251,9 @@
       "dimension": "DPE",
       "framework": "CNSA2",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-ISO27001",
@@ -1961,9 +2261,9 @@
       "dimension": "DPE",
       "framework": "ISO27001",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-ETSI_QS",
@@ -1971,9 +2271,9 @@
       "dimension": "DPE",
       "framework": "ETSI_QS",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-PCI_DSS",
@@ -1981,9 +2281,9 @@
       "dimension": "DPE",
       "framework": "PCI_DSS",
       "static_weight": 0.9,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-CC",
@@ -1991,9 +2291,9 @@
       "dimension": "DPE",
       "framework": "CC",
       "static_weight": 0.7,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "3.3-BSI_TR",
@@ -2001,9 +2301,9 @@
       "dimension": "DPE",
       "framework": "BSI_TR",
       "static_weight": 0.8,
-      "relevance_score": 0.0,
+      "relevance_score": null,
       "scanner_informed": false,
-      "coverage_status": "self-assessed"
+      "coverage_status": "pending"
     },
     {
       "practice_number": "4.1-NIST_PQC",

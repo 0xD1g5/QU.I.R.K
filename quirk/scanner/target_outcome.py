@@ -125,6 +125,11 @@ ADVISORY_ONLY_ERROR_CATEGORIES: Final[frozenset] = frozenset(
         # LIVENESS_PREPASS_CATEGORIES: scan_error_findings shows it on both
         # surfaces as one INFO coverage_gap notice.
         "email_hosts_not_probed",
+        # Phase 277 D-02 (DETECT-15): the broker twin. Target hosts the broker
+        # stage left out because no open port was found on them; a limit of
+        # the scan, not a failed probe. Shown on both surfaces by
+        # scan_error_findings as one INFO coverage_gap notice.
+        "broker_hosts_not_probed",
     }
 )
 

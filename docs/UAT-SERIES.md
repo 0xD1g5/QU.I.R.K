@@ -1,7 +1,7 @@
 # QU.I.R.K. — UAT Test Series (Gating Document)
 
 **Version:** 5.34.1
-**Last Updated:** 2026-12-27 (Release 5.34.1 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.1. Prior: 2026-12-27 (Phase 275, Release 5.34.1: Series 275 added, 4 cases, all PASS; UAT-268-11 and UAT-271-09 move SKIP GAP to PASS on their 2026-12-26 live records; UAT-1-02 moves PASS to SKIP DEFERRED until it is re-executed against the published 5.34.1. Prior: 2026-12-27 (Release 5.34.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.0. Prior: 2026-12-27 (Release 5.34.0. Version bumped to 5.34.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.33.0 run) to SKIP DEFERRED until it is re-executed against the published 5.34.0. Prior: 2026-12-25 (Phase 273 plan 06: Series 273 added, 10 cases, 9 PASS on nodes run in plan 273-06 and UAT-273-05 SKIP GAP, the Generated CLI Reference series; UAT-224-10 Notes gained a Phase 273 addendum with its Result line unchanged. Prior: 2026-12-24 (Phase 272 plan 07: Series 272 added, 8 cases, 7 PASS on nodes run in plan 272-07 and UAT-272-08 SKIP GAP, the Finding Identity and Closure Truth series. Prior: 2026-12-24 (271 code-review fixes: Series 271 cases UAT-271-01, 06, 08 and 09 updated for A-11, the alg_confusion control-token check. Prior: 2026-12-24 (Phase 271 plan 07: Series 271 added, 9 cases, 7 PASS on nodes run in plan 271-07 and UAT-271-08 and UAT-271-09 SKIP GAP, the REST Fuzz Findings and SCORING_VERSION 4.2 series. Prior: 2026-12-24 (Phase 270 plan 09: Series 270 added, 9 cases, all PASS on nodes run in plan 270-09, the Notifications and Ticketing Truth series. Prior: 2026-12-24 (Phase 269 plan 10: Series 269 added, 9 cases, 8 PASS and UAT-269-09 SKIP GAP; the Effective config walkthrough prose now says Raw JSON. Prior: 2026-12-24 (Phase 268 close: Series 268 added, 11 cases, 10 PASS and UAT-268-11 SKIP GAP for the live export and Compare walk. Prior: 2026-12-23 (Release 5.33.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.33.0. Prior: 2026-12-23 (Phase 267 D-08: the Phase 258 walkthrough ran on 5.33.0 code; UAT-258-06, -10, -14 and -17 move SKIP GAP to PASS on the operator's light, dark and VoiceOver check, UAT-258-18 to PASS on the frozen-clock re-measure. Prior: 2026-12-23 (Release 5.33.0. Version bumped to 5.33.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.32.0 run) to SKIP DEFERRED until it is re-executed against the published 5.33.0. Prior: 2026-12-22 (v5.33 rootDSE fix -- UAT-266-11 moves FAIL to PASS on a live re-measure against the lab Samba DC after the Kerberos rootDSE read became a BASE-scope search, ledger 261222-kerberos-rootdse-read-subtree-scope. No version bump. Prior: 2026-12-22 (v5.33 live HUMAN-UAT batch -- UAT-262-14 and UAT-265-12 PASS on live chaos-lab runs, UAT-266-11 FAIL (live Samba DC: the rootDSE read fails, ledger 261222-kerberos-rootdse-read-subtree-scope); dated Notes on UAT-266-07; UAT-262-15 and UAT-264-17 stay SKIP GAP pending the operator's theme walk. No version bump. Prior: 2026-12-22 (Phase 266 plan 09 -- Series 266 API and Identity Detection Truth added: 13 cases, 12 PASS on cited test nodes run in plan 266-09 (UAT-266-13, the impacket-only Kerberos wire proofs, CI-EXEMPT) and UAT-266-11, the live KDC measurement, SKIP GAP owed to 266-HUMAN-UAT.md item 1. No version bump. Prior: 2026-12-22 (Phase 265 plan 10 -- Series 265 Mail and Broker Detection Truth added: 12 cases, 11 PASS on cited test nodes run in plan 265-10 and UAT-265-12, the live chaos-lab re-measure, SKIP DEFERRED to unit-test nodes (HUMAN-UAT, needs Docker); dated Notes on UAT-36-02 and UAT-228-06, Result lines unchanged. No version bump. Prior: 2026-12-22 (Phase 264 plan 08 -- Series 264 Sensor History Truth added: 17 cases, 16 PASS on cited test nodes and vitest titles run in plan 264-08 and UAT-264-17, the on-screen appearance walk, SKIP GAP; UAT-108-01 reworded and re-run (enroll prints no token, stderr push-credential pointer) and UAT-111-01 re-run with the new two-step empty-state copy and the six-column table, each with a dated Note. No version bump. Prior: 2026-12-22 (Phase 263 plan 09 -- Series 263 CBOM and Compliance Assertion Truth added: 16 cases, all PASS on cited test nodes run in plan 263-09; dated Notes on UAT-COMPLY-52-01, UAT-81-03, UAT-81-04 and UAT-255-12 (the FIPS status value set, Active-only CMVP coverage and the HTTP/UNKNOWN contract changed; Result lines unchanged); the stale test count in UAT-81-03 corrected. No version bump. Prior: 2026-12-22 (Phase 262 review WR-02 fix -- UAT-262-16 added, PASS on two cited test nodes: one engagement's report no longer shows a lifecycle change built from another engagement's row on a shared host:port. Prior: 2026-12-21 (Phase 262 plan 12 -- Series 262 Hardware Scan Scoping added: 15 cases, 13 PASS on cited test nodes and 2 SKIP GAP owed to 262-HUMAN-UAT.md (the live two-scan reproduction and the on-screen fleet labels); dated Notes on UAT-154-03, UAT-195-06 and UAT-7-40. Prior: 2026-12-21 (Post-release -- v5.32.0 published 2026-12-21. UAT-1-02 re-executed against the published 5.32.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-261-11 moves from SKIP DEFERRED to PASS on the same evidence. Prior: 2026-12-10 (Phase 261 plan 11 -- Series 261 Release 5.32.0 added: 11 cases, 10 PASS and UAT-261-11, the published release, SKIP DEFERRED until plan 261-14; dated Notes on UAT-259-03, JSA11200 now read, and UAT-259-04, dates moved to 2026-12-10. Prior: 2026-12-10 (Release 5.32.0. Version bumped to 5.32.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.31.0 run) to SKIP DEFERRED until it is re-executed against the published 5.32.0. Prior: 2026-12-10 (Phase 261 -- towncrier step retired from `docs/release-process.md`: UAT-84-05 step 4 now greps 'test_changelog_' and re-runs PASS on all four checks; UAT-84-02, whose towncrier draft build no longer exists, moves PASS to SKIP (DEFERRED) on tests/test_changelog_5280_section.py::test_fragments_consumed with a dated note). Prior: 2026-12-10 (Phase 261 -- six stale results re-run or re-dispositioned and UAT-251-17/18 PASS per the 2026-12-07 walkthrough: UAT-96-02 and UAT-96-03 move FAIL to PASS on a live re-run with a counting listener on 127.0.0.1:20100 and [::1]:20100 seeing 0 requests, plus the tests/test_fuzz_cli_safety.py nodes; UAT-118-01 and UAT-118-03 move SKIP to PASS on main Python CI run 48463231779, required job Windows Sensor E2E success; UAT-118-04 and UAT-143-03 move SKIP to PASS on v5.31.0 release run 47708652967; UAT-251-17 and UAT-251-18 move SKIP DEFERRED to PASS on 256-HUMAN-UAT.md items 5a and 5b. No version bump. Prior: 2026-12-10 (Phase 260 close -- UAT-260-15 moves from SKIP (GAP) to PASS on 260-HUMAN-UAT.md items 1-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/260-security-and-gate-integrity/260-evidence/human-uat/); two cosmetic Schedules badge findings ledgered (261210-schedules-failed-badge-hover-and-width, 261210-schedules-status-badge-contrast). No version bump. Prior: 2026-12-09 (Phase 260 -- SECG-01..07. Series 260 added: 15 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 260-13, 1 SKIP (UAT-260-15, GAP: the live Schedules badge walkthrough owed to 260-HUMAN-UAT.md). No version bump. Prior: 2026-12-09 (Phase 259 close -- UAT-259-13 moves from SKIP (GAP) to PASS on 259-HUMAN-UAT.md items 2-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/259-firmware-cve-reach/259-evidence/human-uat/); its step 3 now runs the no-hardware scan into a separate database. No version bump. Prior: 2026-12-09 (Phase 259 -- Firmware CVE Reach, HWCVE-01..04. Series 259 added: 13 cases, 12 PASS on cited test nodes and vitest `it()` names run in plan 259-09 (UAT-259-12 records the live hwcompat lab run of plan 259-07 in its Notes), 1 SKIP (GAP): the live Export PDF walkthrough owed to 259-HUMAN-UAT.md. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iteration 3 -- UAT-258-19 and UAT-258-21 re-run with new nodes: a minimal console config records its calibration, a sensor.yaml is refused on its enrolment keys, `./config.yaml` pairs only with the cwd default database, a bad `--config` creates no database, the webhook like-for-like delta follows the Slack/email rule, the change is logged at WARNING; Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iterations 1 and 2 -- Series 258 gains UAT-258-19 (`quirk sensor merge` config resolution, bad `--config` exits non-zero), UAT-258-20 (every view of pushed sensor rows uses the merge calibration, mixed window included) and UAT-258-21 (Trends calibration change, like-for-like alert trigger), all PASS on cited nodes; UAT-258-04, 05, 07 and 13 reworded and re-run, Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 -- One Calibration Profile, CAL-01..06, SCORE-23. Series 258 added: 18 cases, 13 PASS on cited test nodes and vitest `it()` names run in plan 258-15, 5 SKIP (GAP): four live dashboard walkthroughs owed to 258-HUMAN-UAT.md and the measured score numbers. UAT-247-04 and UAT-248-02 had their cited nodes re-pointed in plan 258-10 (inverted STAB-04 nodes, sensor envelope 1.2.0); both Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 257 close -- UAT-257-09, UAT-257-11, UAT-257-15, UAT-257-18 and UAT-257-19 move from SKIP (GAP) to PASS on 257-HUMAN-UAT.md (2026-12-08): item 1 operator-led (step 3 N/A, the Executive page has no endpoint count), items 2-5 automated at the operator's request; UAT-257-15 and UAT-257-19 pass after the resolver-path SERVFAIL NS fix 73031d32. No version bump. Prior: 2026-12-08 (Phase 257 -- Score Inputs, SCORE-15..22, SCORE-24..27. Series 257 added: 19 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 257-15, 5 SKIP (GAP): four live walkthroughs owed to 257-HUMAN-UAT.md and the measured score numbers. UAT-235.3-07 reworded to the equal-score rule and re-run (Result stays PASS); notes added to UAT-33-03, UAT-33-05 and UAT-234-02. No version bump. Prior: 2026-12-08 (Phase 256 close -- UAT-256-14, UAT-256-15 and UAT-256-16 move from SKIP (GAP) to PASS on the operator-led live walkthrough recorded in 256-HUMAN-UAT.md (scratch config and DB); UAT-256-13 stays SKIP (GAP). Live defects found are ledgered (261208-*), none in Series 256 cases. No version bump. Prior: 2026-12-07 (Phase 256 -- Report and Dashboard Agreement, AGREE-01..07. Series 256 added: 16 cases, 12 PASS on cited test nodes and vitest it() names run in plan 256-16 and 4 SKIP (GAP): the measured score numbers, the live Identity-card walkthrough, the live broker lab reproduction and the dashboard Export PDF. Dated notes added to UAT-236-07, UAT-238-08, UAT-255-13, UAT-7-34 and UAT-7-35, whose text Phase 256 made partly stale; What to test reworded in UAT-236-07 and UAT-255-13; no Result line changed. No version bump. Prior: 2026-12-06 (Phase 255 -- Classification and CBOM Correctness, CLASS-01..07, CBOM-05, DOCS-06..08. Series 255 added: 16 cases; UAT-255-01..15 PASS on cited test nodes run in plan 255-12, UAT-255-16 SKIP (GAP) for the measured score numbers. Dated notes added to UAT-5-20, UAT-234-05, UAT-235-10 and UAT-236-01, whose text Phase 255 made partly stale; no Result line changed. No version bump. Prior: 2026-12-06 (Post-release -- v5.31.0 published. UAT-1-02 re-executed against the published 5.31.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-06 (Release 5.31.0. Version bumped to 5.31.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.1 run) to SKIP DEFERRED until it is re-executed against the published 5.31.0. Prior: 2026-12-06 (Phase 254 -- Release 5.31.0, LAB-07, REL-19. Series 254 added: 6 cases, all PASS: four on cited test nodes run in plan 254-05 and two (UAT-254-04 live core scan, UAT-254-05 segmented-network and compare_discovery commands) on a live chaos-lab run in plan 254-05 with a scratch config and database, plus cited nodes. No version bump. Prior: 2026-12-06 (Phase 253 close -- UAT-253-15 moves from SKIP DEFERRED to PASS on the live hwcompat walkthrough (scratch config/DB). No version bump. Prior: 2026-12-06 (Phase 253 -- Hardware Surfaces and Catalog Identity, HWSURF-01..04, HWCAT-01. Series 253 added: 15 cases, 14 PASS on cited test nodes (and vitest it() names) run in plan 253-07, UAT-253-06 (the real Chromium PDF text probe) among them as CI-EXEMPT, and 1 SKIP walkthrough DEFERRED to automated nodes (live legs pending in 253-HUMAN-UAT.md); UAT-128-02, UAT-136-02 and UAT-142-01 reworded to the shipped planning-window and CVE no-match strings with dated Notes, Result lines unchanged. No version bump. Prior: 2026-12-06 (Phase 252 close -- UAT-252-17 and UAT-252-18 move from SKIP DEFERRED to PASS on the live hwcompat walkthrough (UDP/161 wire tap, scratch DB). No version bump. Prior: 2026-12-06 (Phase 252 -- SNMP and Fingerprint Truth, SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02. Series 252 added: 18 cases, 16 PASS on cited test nodes (and vitest it() names) run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 252-HUMAN-UAT.md); UAT-139-02 carries a Note that authNoPriv is now labelled v3 authNoPriv, Result line unchanged. No version bump. Prior: 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))))))))))))))))))
+**Last Updated:** 2026-12-29 (Phase 279 review fix: UAT-279-35 to UAT-279-38 added (a policy-refused identity phase with other targets unanswered, the class of Ed25519/Ed448/EC certificate keys, the no-match sentence, one-line Compliance Map chips), UAT-279-18, -22, -24, -29 re-run at 4eed3933, counts of UAT-279-19 now harvest-now 61 to 67. Phase 279: Series 279 added, 34 cases, 31 PASS on nodes run at 0749bbe7 and 3 SKIP GAP for what was not shown; UAT-278-66 flipped from SKIP GAP to PASS because the Data in Motion tab now shows the HIGH; UAT-7-37 and notes of UAT-278-63, UAT-236 and UAT-256 follow the new labels. Prior: 2026-12-28 Phase 278 review fixes: Series 278 grows from 52 to 66 cases; UAT-278-53 to UAT-278-63 are PASS on nodes run at 9c094041 on sslyze 6.3.1 and 7.1.0, UAT-278-64 to UAT-278-66 are SKIP GAP for what was not shown; UAT-278-39 states that a relative server URL gives no row. Earlier: Phase 278 plan 278-11: Series 278 added, 52 cases, 45 PASS on nodes run at d32b5582 and UAT-278-46 to UAT-278-52 SKIP GAP for the limits the phase could not show; UAT-277-20 and UAT-277-21 changed from GAP to PASS because Phase 278 closed them; UAT-94-04 gate updated to the row name unauthenticated_operations. Earlier: Phase 277 plan 277-08: Series 277 added, 22 cases, 19 PASS on nodes run in plan 277-08 and on the live lab run of 2026-12-28, and UAT-277-20 to UAT-277-22 SKIP GAP, the Broker, Certificate Key and API Target Truth series). Prior: 2026-12-27 (Phase 276 verification fix: UAT-276-18 added, PASS, a weak Kerberos encryption type is resolved only when its own realm was read again). Prior: 2026-12-27 (Phase 276 re-review fix pass: UAT-276-17 added, PASS on nodes run in the pass; UAT-276-16 cites a renamed test node). Prior: 2026-12-27 (Phase 276 review fix pass: UAT-276-14 to UAT-276-16 added, 3 cases, all PASS on nodes run in the fix pass: the DNSKEY not-heard row, the Kerberos no-etypes closure refusal, partial DS MISMATCH, partial AD CS search and resolver reach). Prior: 2026-12-27 (Phase 276 plan 11: Series 276 added, 13 cases, 11 PASS on nodes run in plan 276-11 and UAT-276-12 and UAT-276-13 SKIP GAP, the Identity Scanner Truth series; older notes on UAT-5-20, UAT-80-05, UAT-257-15 and UAT-266-09 corrected with Result lines unchanged). Prior: 2026-12-27 (Release 5.34.1 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.1. Prior: 2026-12-27 (Phase 275, Release 5.34.1: Series 275 added, 4 cases, all PASS; UAT-268-11 and UAT-271-09 move SKIP GAP to PASS on their 2026-12-26 live records; UAT-1-02 moves PASS to SKIP DEFERRED until it is re-executed against the published 5.34.1. Prior: 2026-12-27 (Release 5.34.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.34.0. Prior: 2026-12-27 (Release 5.34.0. Version bumped to 5.34.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.33.0 run) to SKIP DEFERRED until it is re-executed against the published 5.34.0. Prior: 2026-12-25 (Phase 273 plan 06: Series 273 added, 10 cases, 9 PASS on nodes run in plan 273-06 and UAT-273-05 SKIP GAP, the Generated CLI Reference series; UAT-224-10 Notes gained a Phase 273 addendum with its Result line unchanged. Prior: 2026-12-24 (Phase 272 plan 07: Series 272 added, 8 cases, 7 PASS on nodes run in plan 272-07 and UAT-272-08 SKIP GAP, the Finding Identity and Closure Truth series. Prior: 2026-12-24 (271 code-review fixes: Series 271 cases UAT-271-01, 06, 08 and 09 updated for A-11, the alg_confusion control-token check. Prior: 2026-12-24 (Phase 271 plan 07: Series 271 added, 9 cases, 7 PASS on nodes run in plan 271-07 and UAT-271-08 and UAT-271-09 SKIP GAP, the REST Fuzz Findings and SCORING_VERSION 4.2 series. Prior: 2026-12-24 (Phase 270 plan 09: Series 270 added, 9 cases, all PASS on nodes run in plan 270-09, the Notifications and Ticketing Truth series. Prior: 2026-12-24 (Phase 269 plan 10: Series 269 added, 9 cases, 8 PASS and UAT-269-09 SKIP GAP; the Effective config walkthrough prose now says Raw JSON. Prior: 2026-12-24 (Phase 268 close: Series 268 added, 11 cases, 10 PASS and UAT-268-11 SKIP GAP for the live export and Compare walk. Prior: 2026-12-23 (Release 5.33.0 post-release: UAT-1-02 moves SKIP DEFERRED to PASS on a live re-execution against the published 5.33.0. Prior: 2026-12-23 (Phase 267 D-08: the Phase 258 walkthrough ran on 5.33.0 code; UAT-258-06, -10, -14 and -17 move SKIP GAP to PASS on the operator's light, dark and VoiceOver check, UAT-258-18 to PASS on the frozen-clock re-measure. Prior: 2026-12-23 (Release 5.33.0. Version bumped to 5.33.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.32.0 run) to SKIP DEFERRED until it is re-executed against the published 5.33.0. Prior: 2026-12-22 (v5.33 rootDSE fix -- UAT-266-11 moves FAIL to PASS on a live re-measure against the lab Samba DC after the Kerberos rootDSE read became a BASE-scope search, ledger 261222-kerberos-rootdse-read-subtree-scope. No version bump. Prior: 2026-12-22 (v5.33 live HUMAN-UAT batch -- UAT-262-14 and UAT-265-12 PASS on live chaos-lab runs, UAT-266-11 FAIL (live Samba DC: the rootDSE read fails, ledger 261222-kerberos-rootdse-read-subtree-scope); dated Notes on UAT-266-07; UAT-262-15 and UAT-264-17 stay SKIP GAP pending the operator's theme walk. No version bump. Prior: 2026-12-22 (Phase 266 plan 09 -- Series 266 API and Identity Detection Truth added: 13 cases, 12 PASS on cited test nodes run in plan 266-09 (UAT-266-13, the impacket-only Kerberos wire proofs, CI-EXEMPT) and UAT-266-11, the live KDC measurement, SKIP GAP owed to 266-HUMAN-UAT.md item 1. No version bump. Prior: 2026-12-22 (Phase 265 plan 10 -- Series 265 Mail and Broker Detection Truth added: 12 cases, 11 PASS on cited test nodes run in plan 265-10 and UAT-265-12, the live chaos-lab re-measure, SKIP DEFERRED to unit-test nodes (HUMAN-UAT, needs Docker); dated Notes on UAT-36-02 and UAT-228-06, Result lines unchanged. No version bump. Prior: 2026-12-22 (Phase 264 plan 08 -- Series 264 Sensor History Truth added: 17 cases, 16 PASS on cited test nodes and vitest titles run in plan 264-08 and UAT-264-17, the on-screen appearance walk, SKIP GAP; UAT-108-01 reworded and re-run (enroll prints no token, stderr push-credential pointer) and UAT-111-01 re-run with the new two-step empty-state copy and the six-column table, each with a dated Note. No version bump. Prior: 2026-12-22 (Phase 263 plan 09 -- Series 263 CBOM and Compliance Assertion Truth added: 16 cases, all PASS on cited test nodes run in plan 263-09; dated Notes on UAT-COMPLY-52-01, UAT-81-03, UAT-81-04 and UAT-255-12 (the FIPS status value set, Active-only CMVP coverage and the HTTP/UNKNOWN contract changed; Result lines unchanged); the stale test count in UAT-81-03 corrected. No version bump. Prior: 2026-12-22 (Phase 262 review WR-02 fix -- UAT-262-16 added, PASS on two cited test nodes: one engagement's report no longer shows a lifecycle change built from another engagement's row on a shared host:port. Prior: 2026-12-21 (Phase 262 plan 12 -- Series 262 Hardware Scan Scoping added: 15 cases, 13 PASS on cited test nodes and 2 SKIP GAP owed to 262-HUMAN-UAT.md (the live two-scan reproduction and the on-screen fleet labels); dated Notes on UAT-154-03, UAT-195-06 and UAT-7-40. Prior: 2026-12-21 (Post-release -- v5.32.0 published 2026-12-21. UAT-1-02 re-executed against the published 5.32.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-261-11 moves from SKIP DEFERRED to PASS on the same evidence. Prior: 2026-12-10 (Phase 261 plan 11 -- Series 261 Release 5.32.0 added: 11 cases, 10 PASS and UAT-261-11, the published release, SKIP DEFERRED until plan 261-14; dated Notes on UAT-259-03, JSA11200 now read, and UAT-259-04, dates moved to 2026-12-10. Prior: 2026-12-10 (Release 5.32.0. Version bumped to 5.32.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.31.0 run) to SKIP DEFERRED until it is re-executed against the published 5.32.0. Prior: 2026-12-10 (Phase 261 -- towncrier step retired from `docs/release-process.md`: UAT-84-05 step 4 now greps 'test_changelog_' and re-runs PASS on all four checks; UAT-84-02, whose towncrier draft build no longer exists, moves PASS to SKIP (DEFERRED) on tests/test_changelog_5280_section.py::test_fragments_consumed with a dated note). Prior: 2026-12-10 (Phase 261 -- six stale results re-run or re-dispositioned and UAT-251-17/18 PASS per the 2026-12-07 walkthrough: UAT-96-02 and UAT-96-03 move FAIL to PASS on a live re-run with a counting listener on 127.0.0.1:20100 and [::1]:20100 seeing 0 requests, plus the tests/test_fuzz_cli_safety.py nodes; UAT-118-01 and UAT-118-03 move SKIP to PASS on main Python CI run 48463231779, required job Windows Sensor E2E success; UAT-118-04 and UAT-143-03 move SKIP to PASS on v5.31.0 release run 47708652967; UAT-251-17 and UAT-251-18 move SKIP DEFERRED to PASS on 256-HUMAN-UAT.md items 5a and 5b. No version bump. Prior: 2026-12-10 (Phase 260 close -- UAT-260-15 moves from SKIP (GAP) to PASS on 260-HUMAN-UAT.md items 1-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/260-security-and-gate-integrity/260-evidence/human-uat/); two cosmetic Schedules badge findings ledgered (261210-schedules-failed-badge-hover-and-width, 261210-schedules-status-badge-contrast). No version bump. Prior: 2026-12-09 (Phase 260 -- SECG-01..07. Series 260 added: 15 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 260-13, 1 SKIP (UAT-260-15, GAP: the live Schedules badge walkthrough owed to 260-HUMAN-UAT.md). No version bump. Prior: 2026-12-09 (Phase 259 close -- UAT-259-13 moves from SKIP (GAP) to PASS on 259-HUMAN-UAT.md items 2-4, automated at the operator's request (headless Playwright + axe-core, evidence in .planning/phases/259-firmware-cve-reach/259-evidence/human-uat/); its step 3 now runs the no-hardware scan into a separate database. No version bump. Prior: 2026-12-09 (Phase 259 -- Firmware CVE Reach, HWCVE-01..04. Series 259 added: 13 cases, 12 PASS on cited test nodes and vitest `it()` names run in plan 259-09 (UAT-259-12 records the live hwcompat lab run of plan 259-07 in its Notes), 1 SKIP (GAP): the live Export PDF walkthrough owed to 259-HUMAN-UAT.md. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iteration 3 -- UAT-258-19 and UAT-258-21 re-run with new nodes: a minimal console config records its calibration, a sensor.yaml is refused on its enrolment keys, `./config.yaml` pairs only with the cwd default database, a bad `--config` creates no database, the webhook like-for-like delta follows the Slack/email rule, the change is logged at WARNING; Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 code-review fixes, iterations 1 and 2 -- Series 258 gains UAT-258-19 (`quirk sensor merge` config resolution, bad `--config` exits non-zero), UAT-258-20 (every view of pushed sensor rows uses the merge calibration, mixed window included) and UAT-258-21 (Trends calibration change, like-for-like alert trigger), all PASS on cited nodes; UAT-258-04, 05, 07 and 13 reworded and re-run, Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 258 -- One Calibration Profile, CAL-01..06, SCORE-23. Series 258 added: 18 cases, 13 PASS on cited test nodes and vitest `it()` names run in plan 258-15, 5 SKIP (GAP): four live dashboard walkthroughs owed to 258-HUMAN-UAT.md and the measured score numbers. UAT-247-04 and UAT-248-02 had their cited nodes re-pointed in plan 258-10 (inverted STAB-04 nodes, sensor envelope 1.2.0); both Results stay PASS. No version bump. Prior: 2026-12-08 (Phase 257 close -- UAT-257-09, UAT-257-11, UAT-257-15, UAT-257-18 and UAT-257-19 move from SKIP (GAP) to PASS on 257-HUMAN-UAT.md (2026-12-08): item 1 operator-led (step 3 N/A, the Executive page has no endpoint count), items 2-5 automated at the operator's request; UAT-257-15 and UAT-257-19 pass after the resolver-path SERVFAIL NS fix 73031d32. No version bump. Prior: 2026-12-08 (Phase 257 -- Score Inputs, SCORE-15..22, SCORE-24..27. Series 257 added: 19 cases, 14 PASS on cited test nodes and vitest `it()` names run in plan 257-15, 5 SKIP (GAP): four live walkthroughs owed to 257-HUMAN-UAT.md and the measured score numbers. UAT-235.3-07 reworded to the equal-score rule and re-run (Result stays PASS); notes added to UAT-33-03, UAT-33-05 and UAT-234-02. No version bump. Prior: 2026-12-08 (Phase 256 close -- UAT-256-14, UAT-256-15 and UAT-256-16 move from SKIP (GAP) to PASS on the operator-led live walkthrough recorded in 256-HUMAN-UAT.md (scratch config and DB); UAT-256-13 stays SKIP (GAP). Live defects found are ledgered (261208-*), none in Series 256 cases. No version bump. Prior: 2026-12-07 (Phase 256 -- Report and Dashboard Agreement, AGREE-01..07. Series 256 added: 16 cases, 12 PASS on cited test nodes and vitest it() names run in plan 256-16 and 4 SKIP (GAP): the measured score numbers, the live Identity-card walkthrough, the live broker lab reproduction and the dashboard Export PDF. Dated notes added to UAT-236-07, UAT-238-08, UAT-255-13, UAT-7-34 and UAT-7-35, whose text Phase 256 made partly stale; What to test reworded in UAT-236-07 and UAT-255-13; no Result line changed. No version bump. Prior: 2026-12-06 (Phase 255 -- Classification and CBOM Correctness, CLASS-01..07, CBOM-05, DOCS-06..08. Series 255 added: 16 cases; UAT-255-01..15 PASS on cited test nodes run in plan 255-12, UAT-255-16 SKIP (GAP) for the measured score numbers. Dated notes added to UAT-5-20, UAT-234-05, UAT-235-10 and UAT-236-01, whose text Phase 255 made partly stale; no Result line changed. No version bump. Prior: 2026-12-06 (Post-release -- v5.31.0 published. UAT-1-02 re-executed against the published 5.31.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-06 (Release 5.31.0. Version bumped to 5.31.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.1 run) to SKIP DEFERRED until it is re-executed against the published 5.31.0. Prior: 2026-12-06 (Phase 254 -- Release 5.31.0, LAB-07, REL-19. Series 254 added: 6 cases, all PASS: four on cited test nodes run in plan 254-05 and two (UAT-254-04 live core scan, UAT-254-05 segmented-network and compare_discovery commands) on a live chaos-lab run in plan 254-05 with a scratch config and database, plus cited nodes. No version bump. Prior: 2026-12-06 (Phase 253 close -- UAT-253-15 moves from SKIP DEFERRED to PASS on the live hwcompat walkthrough (scratch config/DB). No version bump. Prior: 2026-12-06 (Phase 253 -- Hardware Surfaces and Catalog Identity, HWSURF-01..04, HWCAT-01. Series 253 added: 15 cases, 14 PASS on cited test nodes (and vitest it() names) run in plan 253-07, UAT-253-06 (the real Chromium PDF text probe) among them as CI-EXEMPT, and 1 SKIP walkthrough DEFERRED to automated nodes (live legs pending in 253-HUMAN-UAT.md); UAT-128-02, UAT-136-02 and UAT-142-01 reworded to the shipped planning-window and CVE no-match strings with dated Notes, Result lines unchanged. No version bump. Prior: 2026-12-06 (Phase 252 close -- UAT-252-17 and UAT-252-18 move from SKIP DEFERRED to PASS on the live hwcompat walkthrough (UDP/161 wire tap, scratch DB). No version bump. Prior: 2026-12-06 (Phase 252 -- SNMP and Fingerprint Truth, SNMP-06, SNMP-07, SNMP-08, HWFP-01, HWFP-02. Series 252 added: 18 cases, 16 PASS on cited test nodes (and vitest it() names) run in plan 252-08, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 252-HUMAN-UAT.md); UAT-139-02 carries a Note that authNoPriv is now labelled v3 authNoPriv, Result line unchanged. No version bump. Prior: 2026-12-05 (Phase 251 -- Per-Scan Reports and GUI-First Defaults, RPT-06, RPT-07, GUIFIRST-01, GUIFIRST-02. Series 251 added: 18 cases, 15 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 251-HUMAN-UAT.md) and 1 GAP (UAT-251-15); UAT-2-01..2-09 and UAT-47-01, 47-02, 47-04, 47-06 steps now run `quirk wizard`, Result lines unchanged. No version bump. Prior: 2026-12-05 (Phase 250 code-review fixes: Series 250 gains UAT-250-27..30, all PASS on cited test nodes (CR-01 alias refusal, WR-01/02/03/06 notification validation and sourcing, WR-04 fail-closed, WR-05 clone userinfo). Prior: 2026-12-05 (Phase 250 -- Dashboard Settings Parity, PARITY-10..13 and ADMIN-04. Series 250 added: 26 cases, 23 PASS on cited test nodes, 2 SKIP walkthroughs DEFERRED to automated nodes (live legs pending in 250-HUMAN-UAT.md) and 1 GAP (UAT-250-23); UAT-193-01, UAT-194-05, UAT-66-04 and UAT-66-05 carry Superseded notes. No version bump. Prior: 2026-12-04 (Phase 249 -- Dead-Setting Truth, CFG-01..06. Series 249 added: 11 cases, all PASS on cited test nodes; UAT-41-02 carries a Superseded note for the retired scan.retry slots and UAT-179-06 is re-run at 13 tests. No version bump. Prior: 2026-12-04 (Post-release -- v5.30.1 published. UAT-1-02 re-executed against the published 5.30.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-04 (Release 5.30.1. Version bumped to 5.30.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.30.0 run) to SKIP DEFERRED until it is re-executed against the published 5.30.1. Series 248: UAT-248-08 added. Prior: 2026-12-04 (Phase 248 -- Release 5.30.1, SENSOR-07, SENSOR-08, LEDGER-02. Series 248 added: 7 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 and UAT-245-04 reworded for confidence formula 2.3.0 (Result lines re-run per plan 248-04). No version bump. Prior: 2026-12-03 (Phase 247 -- v5.30 Audit Cleanup, PKG-07, TLSENG-03, SCORE-13, SCORE-14, CONN-07. Series 247 added: 6 cases, all PASS on cited test nodes; UAT-192-01, UAT-241-03, UAT-246-08 and UAT-237-10 wording updated, Result lines re-run. No version bump. Prior: 2026-12-03 (Post-release -- v5.30.0 published. UAT-1-02 re-executed against the published 5.30.0 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-12-02 (Release 5.30.0. Version bumped to 5.30.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.3 run) to SKIP DEFERRED until it is re-executed against the published 5.30.0. Prior: 2026-12-02 (Phase 246 -- Security, Dependencies and Release 5.30.0, SECH-06, DEP-04, TLSENG-01, TLSENG-02, REL-16. Series 246 added: 10 cases, seven PASS on cited test nodes and three SKIP DEFERRED to an executed substitute with their live evidence recorded in the phase evidence directory. No version bump. Prior: 2026-12-02 (Phase 245 -- v5.29 Audit Carry-Forward, COUNT-08, SCORE-12, SUITE-04. Series 245 added: 6 cases, all PASS on cited test nodes; UAT-8-02, UAT-184.1-01, UAT-240-01 wording for formula 2.2.0, Result lines unchanged. No version bump. Prior: 2026-12-01 (Phase 244 -- Packaging, Install and Release Tooling, PKG-02..06. Series 244 added: 9 cases, all PASS on cited test nodes; UAT-85-01 re-dispositioned; UAT-85-11 step 7 corrected. No version bump. Prior: 2026-12-01 (Phase 243 -- Operator Guidance Truth, GUIDE-01..04. Series 243 added: 8 cases, all PASS on cited test nodes. UAT-47-03 reworded for the corrected --targets-file semantics, Result line unchanged; UAT-49-03 re-run now that the title-join gate is strict; UAT-85-10 step 7 names quirk serve. No version bump. Prior: 2026-12-01 (Phase 242 -- Source and Container Scanning Truth, SRCSCAN-04..06, INSTALL-08/09. Series 242 added: 8 cases, all PASS on cited test nodes run with semgrep 1.187.0 on PATH; UAT-5-15 reworked for the bundled ruleset; UAT-235-01 and UAT-235-07 notes updated. No version bump. Prior: 2026-11-30 (Phase 241 -- Connector Truth, CONN-01..06. Series 241 added: 7 cases (UAT-241-07 live chaos-lab MySQL leg PASS, crash reproduced on PyMySQL 1.2.3 and absent on 1.2.4), all PASS on cited test nodes; UAT-235-07 re-dispositioned after the Key Vault fix; live MySQL lab leg run in plan 241-08 (UAT-241-07: crash reproduced on PyMySQL 1.2.3, fixed scan on 1.2.4, PASS). No version bump. Prior: 2026-11-30 (Post-release -- v5.29.3 published. UAT-1-02 re-executed against the published 5.29.3 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-30 (Release 5.29.3. Version bumped to 5.29.3: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.3. Prior: 2026-11-29 (Post-release -- v5.29.2 published. UAT-1-02 re-executed against the published 5.29.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-29 (Release 5.29.2. Version bumped to 5.29.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.29.1 run) to SKIP DEFERRED until it is re-executed against the published 5.29.2. Prior: 2026-11-21 (Phase 240 close -- Regressions and Release 5.29.0, SCORE-11 and REL-13..15. Series 240 added: 4 cases, all PASS on cited test nodes (confidence ceiling, Export PDF prints the selected scan, the scan survives a PDF driver that cannot start, SNMP catalog age gate); no version bump. Prior: 2026-11-20 (Phase 240 post-release -- v5.29.1 published. UAT-1-02 re-executed against the published 5.29.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: Phase 240 plan 15 -- Release 5.29.1. Version bumped to 5.29.1: header and UAT-1-02 Pass Criteria; UAT-1-02 stays SKIP DEFERRED until it is re-executed against the published 5.29.1. Prior: Phase 240 plan 11 -- UAT-8-02 moves to PASS on a live low-coverage scan, and UAT-184.1-01 now expects confidence formula 2.1.0. Prior: 2026-11-19 Phase 240 -- Release 5.29.0. Version bumped to 5.29.0: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.2 run) to SKIP DEFERRED until it is re-executed against the published 5.29.0. Prior: 2026-11-18 (Phase 239 gap closure -- Connector Target Trust-Gate Hardening, TRUST-01..03. Series 239 added: 9 cases, all PASS on cited test nodes (gap closure plans 239-05..07: 239-04 and 239-05 added; plans 239-09..11: 239-06 and 239-07 added; plans 239-12..14: 239-08 added and 239-07's CI-EXEMPT declaration withdrawn because the node now runs in Linux Full Suite; plans 239-15..17: 239-09 added, 239-08 What-to-test reworded, container images scanned from the registry only); no version bump. Prior: Phase 238 -- Identity and Certificate Findings, IDENT-05..07, DETECT-06/07. Series 238 added: 12 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-4-11 re-run and re-dispositioned PASS on the 238 live evidence; UAT-5-10 steps corrected to `connectors.jwt_targets` and flipped from SKIP to PASS on the same evidence; UAT-7-34 and UAT-7-35 updated from three identity cards to four with Result lines unchanged; UAT-192-01 and UAT-235.3-12 text updated from eight to nine skip reasons; UAT-235.3-07's recorded node count updated. No version bump. Prior: 2026-11-16 (Phase 237 -- History and Count Truth, COUNT-01..07. Series 237 added: 13 cases, all PASS on cited test nodes, vitest cases or the live evidence files; UAT-44-04, UAT-178-02 and UAT-229-06 Notes updated for finding-level trends semantics with names and Result lines unchanged. No version bump. Prior: 2026-11-16 (Phase 236 plan 09 gap closure -- UAT-236-07 added (scan_error TLS row headline parity, PASS on cited nodes). Prior: 2026-11-16 (Phase 236 -- Score Divergence Closure, XSURF-09..14. Series 236 added: 6 cases, all PASS on cited test nodes (two-tier legacy TLS, weak cipher HIGH, undersized ECDSA HIGH on the dashboard, container findings on the dashboard, drift score equals Trends, remaining divergences dispositioned). No version bump. Prior: 2026-11-08 (Phase 235.4 post-release -- v5.28.2 published. UAT-1-02 re-executed against the published 5.28.2 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-08 (Phase 235.4 plan 05 -- UAT-235.3-13, the live GUI leg, moves from SKIP DEFERRED to PASS on the operator-confirmed LAUNCH-10 walkthrough. Prior: 2026-11-07 (Phase 235.4 -- Release 5.28.2. Version bumped to 5.28.2: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.1 run) to SKIP DEFERRED until it is re-executed against the published 5.28.2. Prior: 2026-11-06 (Phase 235.3 -- Connector Coverage Truth Fixes. Series 235.3 added: 13 cases, 12 PASS on cited nodes executed in plan 19 and 1 SKIP (UAT-235.3-13, the live GUI leg, DEFERRED to Phase 235.4 LAUNCH-10); UAT-192-01 corrected from six to eight skip reasons (internal-target-refused and target-unanswered added). No version bump. Prior: 2026-11-05 (Phase 235.2 post-release -- v5.28.1 published. UAT-1-02 re-executed against the published 5.28.1 PyPI install and moves from SKIP DEFERRED to PASS. Prior: 2026-11-05 (Phase 235.2 -- Release 5.28.1. Version bumped to 5.28.1: header and UAT-1-02 Pass Criteria; UAT-1-02 moves from PASS (a 5.28.0 run) to SKIP DEFERRED until it is re-executed against the published 5.28.1. Prior: 2026-11-04 (Phase 235.1 -- Install, Source-Scan Truth Fixes. Series 235.1 added: 7 cases, all PASS on cited test nodes (missing-binary skip for semgrep and syft, doctor configured-but-missing warning, doctor Python range, doctor DB check, source-scan partial failure, 3.15 unpinned-resolve verdict); UAT-192-01 corrected from five to six skip reasons (missing-binary added). No version bump. Prior: 2026-10-30 (Phase 235 post-release, plan 16 -- v5.28.0 published. UAT-1-02 re-executed against the published 5.28.0 PyPI install and moves from SKIP DEFERRED to PASS; UAT-235-11..17 (macOS, Linux 3.11, Linux 3.10, Python 3.15 negative, attestation, live README links, release body) and UAT-232-08 (live PyPI README links) move from SKIP DEFERRED to PASS on the plan 235-14/235-15 evidence. Prior: 2026-10-29 (Phase 235 — Release & Launch Gate, LAUNCH-01/LAUNCH-04. Version bumped to 5.28.0: header and UAT-1-02 Pass Criteria. Series 235 added: 17 cases, 10 PASS on cited test nodes and 7 SKIP (DEFERRED, live legs owed to plans 235-15 and 235-16). UAT-1-02 moves from PASS (a 5.27.0 run) to SKIP DEFERRED until plan 235-16 re-executes it against the published 5.28.0; UAT-232-08's owner label corrected from LAUNCH-03 to LAUNCH-04; UAT-5-15 annotated in Notes (the Semgrep ruleset is gone), Result unchanged. Prior: 2026-10-27 (Phase 234 — P2b Scan-Depth Fix & Ladder Re-measurement, SCORE-09/SCORE-10. Series 234 added: 13 cases, 12 PASS and 1 SKIP, covering scoring 4.0 (absolute-count penalties at N_REF 40, the classical-key rule, the PQC certificate bucket, Kerberos placeholder and scan-error rows), the QRAMM overall over assessed dimensions with its stale and pre-upgrade states, and the code-review fixes D-27..D-31; UAT-234-13, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. UAT-233-07 and UAT-212-02 re-dispositioned as resolved by Phase 234 (PASS on the un-xfailed P2b node, their known-open-defect dispositions kept in Notes as history); UAT-233-03's probe count and UAT-233-04's continuity wording updated; UAT-60-04's Expected corrected for "Below Basic". No version bump. Prior: 2026-10-27 (Phase 233 — P2b Measurement Instrument, SCORE-08. Series 233 added: 8 cases, 7 PASS and 1 SKIP. The third instrument agrees with an independent closed form at 80 of 80 sweep points; the verdict is that none of Phase 212's three candidates is supported and the data point to a new two-part shape, effort L. UAT-233-07 is PASS as a known-open-defect record, mirroring UAT-212-02, since the p2b property test still xfails strict until Phase 234; UAT-233-08, the local-only real-estate reading, is SKIP DEFERRED to the read-only snapshot node. No version bump. Prior: 2026-10-27 (Phase 232 — Post-Launch Visible Fixes, POLISH-01..04. Series 232 added: 8 cases, 7 PASS and 1 SKIP. UAT-232-06's PDF leg was run for real against a locally installed Chromium and is declared CI-EXEMPT, since Linux Full Suite has no Chromium; UAT-232-08, the live PyPI README check, is SKIP DEFERRED to the offline pin gate and handed to Phase 235 LAUNCH-03. No version bump. Prior: 2026-10-25 (Phase 231 — QRAMM Scoring Surfaces, QRAMM-17..20. Series 231 added: 9 cases, 9 PASS and 0 SKIP on local evidence; UAT-231-07's live print/PDF leg was observed by plan 231-07 on 2026-10-24. UAT-55-03 and UAT-56-01 annotated in Notes as superseded by Series 231, Result lines unchanged. No version bump. Prior: 2026-10-23 (Phase 230 gap closure 230-08 — the Kerberos UDP fallback follows the TCP rule, so a UDP failure no longer reads as kerberos-no-preauth. UAT-230-03 re-measured at 183 passed with the transport-outcome invariant added and its text corrected to the QUIRK-framed transport; UAT-230-07 re-measured at 209 passed; live Samba KDC distribution recorded in UAT-230-03. No version bump. Prior: 2026-10-23 (Phase 230 — Findings That Fire, DETECT-01..05. Series 230 added: 7 cases, all PASS on cited test nodes; the two Kerberos wire cases are local-only proofs that skip in CI (ci_extras_gap) with the 2026-10-23 real-KDC measurement recorded in UAT-230-03. No version bump. Prior: 2026-10-16 (Phase 229 gap closure 229-12 email follow-up — UAT-229-03 re-measured at 46 passed after a timed-out or refused mail port was treated as a failed recheck (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 evidence follow-up — UAT-229-03 re-measured at 41 passed after a family counted as rechecked only with that host's own evidence (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 37 passed after legacy carried findings were made to close only after re-detection (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 legacy-chain follow-up — UAT-229-03 re-measured at 30 passed after the empty-probe-basis refusal (FIND-11). Prior: 2026-10-16 (Phase 229 gap closure 229-12 — UAT-229-02 re-measured at 6 passed and UAT-229-03 at 26 passed after the per-host closure recheck rule (229-VERIFICATION gap 1). Prior: 2026-10-16 (Phase 229 code-review fixes, iteration 3 — every Series 229 case re-run; UAT-229-08 re-measured at 22 passed after the iteration-1 WR-01 merge test. Prior: 2026-10-16 (Phase 229 code-review fixes — UAT-229-03 re-run at 10 passed with the CR-01 timeout case; UAT-229-10 cites the behavioural HTTPS push test (WR-06). Prior: 2026-10-15 (Phase 229 — Finding & State Correctness, FIND-11..13. Series 229 added: 10 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 228 — Cross-Surface Score Parity, XSURF-05..08. Series 228 added: 8 cases, all PASS. No version bump. Prior: 2026-10-15 (Phase 227 — doc224 todo ownership gate. Series 227 added: 2 cases, both PASS. Prior: 2026-10-15 (Phase 226 post-release — v5.27.0 published. Series 226 added: 6 cases, all PASS. UAT-225-05 moves from SKIP (GAP) to PASS on the post-tag raw-URL check. UAT-1-02 re-executed against the published PyPI 5.27.0. Prior: 2026-10-14 (Phase 226 execution — Release v5.27.0, REL-05/06/07. Version bumped to 5.27.0: header and UAT-1-02 Pass Criteria. Prior: 2026-10-14 (Phase 225.1 execution — Pre-release Security Hardening, SECH-01..05. Series 225.1 added: 11 cases, all PASS on cited test nodes; no version bump. Prior: 2026-10-13 (Phase 225 execution — Doc Publication & Hero Retake, DOC-05/06. Series 225 added: 5 cases; master guide and docs-to-vault sync instrument verified, README hero retaken against the branded dashboard with the operator's approval, and the executive gauge row refit to one line at the 1200 px content cap (a user-visible dashboard change). UAT-85-08 moves from GAP to a QUALIFIED PASS with its ledger row. UAT-225-05, the post-merge raw-URL byte check, is SKIP (GAP) owed to Phase 226 REL-07. No version bump. Prior: 2026-10-13 (Phase 224 execution — Doc Claim Ledger & Verification, DOC-03/04. Series 224 added: 12 cases; 83 tracked doc files classified, 32 of them user-facing; 9,801 ledger rows (TRUE 4,552 / FIXED 3,121 / REMOVED 2,128); dashboard-first Quick Start verified in a clean venv; private vulnerability reporting enabled by the operator and confirmed live. UAT-224-10 is recorded FAIL: three adversarial audits measured a flat 4.0% false-claim rate in sampled ledger rows (8/201), disclosed and owned by 999.123. UAT-224-12 records the product defects found as open todos, not fixed here; 7 security findings are tracked privately. No version bump. Prior: 2026-10-11 (Phase 223 execution — Dashboard Brand Adoption, BRAND-02/03/07. Series 223 added: 7 cases; UAT-223-01 is the operator's both-themes wide/narrow/tab/login check (PASS, verbatim reply in its Notes). UAT-7-31 re-worded as a unit with its ledger row (still QUALIFIED PASS), UAT-7-02 Expected and UAT-7-23 steps re-worded, UAT-7-23 annotated with no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222.1 execution — Brand Guidelines v2 and Dashboard Re-theme, BRAND-06/08. Series 222.1 added: 7 cases; UAT-222.1-01 is the operator's both-themes check (PASS, verbatim replies in its Notes, step 4 initially failed on a pre-existing QRAMM CSRF 403 fixed in-phase, UAT-222.1-07); three historical teal cases annotated, no Result line edited. No version bump. Prior: 2026-10-02 (Phase 222 execution — Brand Identity Landed, BRAND-01/04/05. Series 222 added: 8 cases; UAT-222-01 is the operator's GitHub light/dark README check (PASS, verbatim replies in its Notes), the two Chromium-only PDF nodes are PASS on executed local output and CI-EXEMPT-declared. No version bump. Prior: 2026-10-01 (Phase 221 execution — Close Gap: A11y Blind Spots + Empty/Loading Variant Legs, HARNESS-03/FIX-05. Series 221 added: 11 cases; nine PASS from live or cited evidence, UAT-221-06 SKIP (GAP), and UAT-221-11 recorded FAIL as the operator-confirmed CBOM light system-node defect owned by 999.118. No version bump. Prior: 2026-10-01 (Phase 220 execution — CI Instrument Truth, CITRUTH-01/02/03. Series 220)))))))))))))))))))))))
 added: 7 cases, six PASS on local evidence and UAT-220-07 (the live D-15 branch demonstration) SKIP
 DEFERRED to a unit-test node, with its live legs recorded in `220-VERIFICATION.md` by 220-08. UAT-28-01
 reworded for the moto S3 server (Result line unchanged), and two historical "permanently withdrawn
@@ -2220,7 +2220,7 @@ All of these services show status `Up` or `running`:
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (2026-08-27 tests/test_dnssec_scanner.py::test_chaos_lab_integration SKIP: Set QUIRK_INTEGRATION_TESTS=1 -- chaos lab not up, D-01 -- CI-EXEMPT: needs the live chaos-lab dnssec profile; skips in Linux Full Suite, which runs no chaos lab)
 **Date:** __________  **Tester:** __________  
-**Notes:** 2026-12-06 (Phase 255): the zone name "safe.chaos.local" describes DNSSEC signing hygiene, not quantum safety. Since Phase 255 the CBOM classifier rates `ECDSAP256SHA256` (algorithm 13) and `ECDSAP384SHA384` (algorithm 14) at NIST level 0, quantum-vulnerable, like every other DNSSEC public-key algorithm (UAT-255-01). The criterion above only checks that the name is recorded, which is unchanged, so the Result line is unchanged.
+**Notes:** 2026-12-27 (Phase 276, Result line unchanged): the lab zones are really signed now (plan 276-05). weak.chaos.local carries algorithm 5 and a SHA-1 DS at the new chaos.local parent zone, broken.chaos.local uses NSEC3 with a DS key tag matching no key, and the live scan of the profile (276-evidence/live-lab/) gave weak CRITICAL DNSSEC: RSASHA1, HIGH DNSSEC: SHA1 DS and MEDIUM DNSSEC: NSEC, broken HIGH DNSSEC: DS MISMATCH only, unsigned HIGH DNSSEC: NONE and none for safe. The lab-less case is UAT-276-10. 2026-12-06 (Phase 255): the zone name "safe.chaos.local" describes DNSSEC signing hygiene, not quantum safety. Since Phase 255 the CBOM classifier rates `ECDSAP256SHA256` (algorithm 13) and `ECDSAP384SHA384` (algorithm 14) at NIST level 0, quantum-vulnerable, like every other DNSSEC public-key algorithm (UAT-255-01). The criterion above only checks that the name is recorded, which is unchanged, so the Result line is unchanged.
 
 ---
 
@@ -4440,7 +4440,7 @@ That bullet is UAT-7-32's own subject and is structurally browser-only (Phase 20
 1. Navigate to `http://127.0.0.1:8512/findings`
 2. Locate the Protocol dropdown filter (near the Severity filter)
 3. Note default selection ("All Protocols" or equivalent)
-4. Select "KERBEROS" from the dropdown
+4. Select "Kerberos" from the dropdown (labelled KERBEROS before Phase 279)
 5. Observe table updates
 6. Select "TLS" from the dropdown
 7. Select "All Protocols" to reset
@@ -4450,9 +4450,9 @@ That bullet is UAT-7-32's own subject and is structurally browser-only (Phase 20
 **Pass Criteria:**
 - Protocol dropdown visible on Findings page alongside existing Severity filter
 - Default shows all findings ("All Protocols")
-- Selecting "KERBEROS" shows only Kerberos findings (or empty state if none)
+- Selecting "Kerberos" shows only Kerberos findings (or empty state if none)
 - Selecting "TLS" shows only TLS findings
-- Options include: ALL / TLS / SSH / HTTP / KERBEROS / SAML / DNSSEC
+- Options include: All Protocols / TLS / SSH / HTTP / Kerberos / SAML/OIDC / DNSSEC (27 options in six groups plus All Protocols since Phase 279, see UAT-279-08)
 - Filter combines with Severity filter (both applied simultaneously)
 - Selecting "All Protocols" restores full findings list
 
@@ -10405,6 +10405,7 @@ Closes the v4.10 S/MIME phase: QU.I.R.K. now enumerates AD `userCertificate` and
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-16  **Tester:** automated (pytest) + manual misconfig walkthrough
+**Notes:** Phase 276 addendum (2026-12-27, Result line unchanged): the bind-failure row is unchanged (LOW, `adcs-unreachable|`, category exception) but it now carries `adcs_scan_json` with `not_assessed: all` and renders on the report and the dashboard as the INFO finding "AD CS checks not completed" (UAT-276-03 and UAT-276-04). A search that finds no container, a CA with no readable certificate and a schema gap are further rows of the same kind.
 
 ## Phase 81 — CMVP Attestation Feed (UAT-81-XX)
 
@@ -11984,7 +11985,7 @@ os.unlink(t.name)
 details = [ep.service_detail for ep in eps]
 assert any('plaintext_server' in d for d in details), f'No plaintext_server row: {details}'
 assert any('security_scheme' in d for d in details), f'No security_scheme row: {details}'
-assert any('unauthenticated_endpoint' in d for d in details), f'No unauthenticated_endpoint row: {details}'
+assert any('unauthenticated_operations' in d for d in details), f'No unauthenticated_operations row: {details}'
 print(f'PASS: {len(eps)} OpenAPI endpoints found; all 3 finding types present')
 "
 ```
@@ -11993,11 +11994,11 @@ Expect: PASS printed with finding count >= 3.
 **Pass Criteria:**
 - At least one `service_detail="plaintext_server"` endpoint (HIGH severity).
 - At least one `service_detail` containing `"security_scheme"`.
-- At least one `service_detail` containing `"unauthenticated_endpoint"`.
+- At least one `service_detail` containing `"unauthenticated_operations"`.
 - All endpoints have `protocol="OpenAPI"`.
 
-**Result:** - [x] PASS (2026-08-27 ran: the case's own python -c gate against quirk.scanner.openapi_scanner.scan_openapi_spec using .venv/bin/python3 -- properly installed env with openapi-spec-validator - 3 endpoints found, plaintext_server + security_scheme + unauthenticated_endpoint all present)  - [ ] FAIL  - [ ] SKIP
-**Date:**   **Tester:**
+**Result:** - [x] PASS (2026-12-28 re-ran the case's own python -c gate at d32b5582 after Phase 278 grouped the operations of an API in one row named unauthenticated_operations: 3 endpoints found and plaintext_server and security_scheme and unauthenticated_operations all present)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
 
 ---
 
@@ -35252,7 +35253,7 @@ cd src/dashboard && npx vitest run src/lib/__tests__/coverage-reason.test.ts src
 
 **Result:** - [x] PASS (2026-11-16 all cited nodes passed in the plan 236-08 run -- covered by `tests/test_dashboard_scoring_findings.py::test_container_findings_match_report_titles_and_severities` and `tests/test_cross_surface_parity.py::test_xsurf236_container_critical_headline_parity` and `tests/test_severity_divergence_behaviour.py::test_every_residual_is_dispositioned`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-11-16  **Tester:** Automated (Phase 236 plan 08)
-**Notes:** Plan 236-06. Pass A replay moved the dashboard from 42 to 27, equal to the report. The Findings page protocol filter has no CONTAINER option yet.
+**Notes:** Plan 236-06. Pass A replay moved the dashboard from 42 to 27, equal to the report. The Findings page protocol filter had no CONTAINER option when this case was written; since Phase 279 it has a Containers option, see UAT-279-08.
 
 ### UAT-236-05: The scheduled-scan drift score equals the Trends page score
 
@@ -39766,7 +39767,7 @@ PYTHONPATH=<scratch>/base256 .venv/bin/python .planning/phases/256-report-and-da
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-08  **Tester:** Operator walkthrough (256-HUMAN-UAT.md, 2026-12-07), recorded by Claude at the Phase 256 close
-**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 256 close on the operator-led live walkthrough (scratch config and DB, lab profiles dnssec, smime, adcs, broker): six cards rendered; the S/MIME card carried its 2 HIGH; the AD CS card carried the one coverage-gap INFO, which is everything the live scan produced; the SMIME, ADCS and BROKER filter options each showed only their rows. The missing live AD CS HIGHs are scanner defects, not card defects: ledger 261208-adcs-ca-certificate-binary-option-silently-dropped and 261110-adcs-minimal-key-size-attr-aborts-template-enumeration; the AD CS card reading "Clean" is 261208-adcs-identity-card-clean-when-enumeration-failed. The S/MIME titles now match the oracle live. Previous: HUMAN-UAT. The S/MIME and AD CS chaos-lab titles in the oracle files were derived from source and are marked unverified-live.
+**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 256 close on the operator-led live walkthrough (scratch config and DB, lab profiles dnssec, smime, adcs, broker): six cards rendered; the S/MIME card carried its 2 HIGH; the AD CS card carried the one coverage-gap INFO, which is everything the live scan produced; the SMIME, ADCS and BROKER filter options each showed only their rows. The missing live AD CS HIGHs are scanner defects, not card defects: ledger 261208-adcs-ca-certificate-binary-option-silently-dropped and 261110-adcs-minimal-key-size-attr-aborts-template-enumeration; the AD CS card reading "Clean" is 261208-adcs-identity-card-clean-when-enumeration-failed (since Phase 279 no card reads Clean and a card with one INFO finding reads Info only, see UAT-279-01 and UAT-279-02). The S/MIME titles now match the oracle live. Previous: HUMAN-UAT. The S/MIME and AD CS chaos-lab titles in the oracle files were derived from source and are marked unverified-live.
 
 ### UAT-256-15: The broker chaos-lab reproduction shows one weak-cipher finding per endpoint
 
@@ -40096,7 +40097,7 @@ cd src/dashboard && npx vitest run src/components/qramm/__tests__/qramm-assessme
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-08  **Tester:** Automated at the operator's request (257-HUMAN-UAT.md, 2026-12-08), recorded by Claude at the Phase 257 close
-**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 257 close on 257-HUMAN-UAT.md item 3 (automated at the operator's request, live DNSSEC lab). First run: exactly one HIGH "DNSSEC: NONE" (unsigned.chaos.local) on the findings JSON, API, HTML report and Identity card, but FAIL on the disclosure: the SERVFAIL zones weak/safe.chaos.local appeared nowhere, because the resolver-path NS lookup recorded a SERVFAIL NS reply as answered (ledger 261208-dnssec-resolver-servfail-ns-silently-answered, 96f24a58). Fixed in Phase 257 by 73031d32 (tests/test_dnssec_rcode_257.py::test_resolver_ns_query_error_rcode_is_an_unanswered_target); the live re-scan then showed weak/safe as unanswered-target error rows and still exactly one "DNSSEC: NONE". Lab zones still SERVFAIL (261110-dnssec-lab-zone-files-never-load). Previous: Live lab re-run owed to 257-HUMAN-UAT.md. Unit and both-surface proof is UAT-257-14.
+**Notes:** Re-dispositioned SKIP (GAP) -> PASS at the Phase 257 close on 257-HUMAN-UAT.md item 3 (automated at the operator's request, live DNSSEC lab). First run: exactly one HIGH "DNSSEC: NONE" (unsigned.chaos.local) on the findings JSON, API, HTML report and Identity card, but FAIL on the disclosure: the SERVFAIL zones weak/safe.chaos.local appeared nowhere, because the resolver-path NS lookup recorded a SERVFAIL NS reply as answered (ledger 261208-dnssec-resolver-servfail-ns-silently-answered, 96f24a58). Fixed in Phase 257 by 73031d32 (tests/test_dnssec_rcode_257.py::test_resolver_ns_query_error_rcode_is_an_unanswered_target); the live re-scan then showed weak/safe as unanswered-target error rows and still exactly one "DNSSEC: NONE". Lab zones still SERVFAIL (261110-dnssec-lab-zone-files-never-load). Phase 276 addendum (2026-12-27, Result line unchanged): the lab zones are now really signed and load (plan 276-05), so weak, safe and broken answer NOERROR and are no longer unanswered targets; a SERVFAIL zone can no longer be produced by the stock lab and the unit proof is UAT-257-14. Previous: Live lab re-run owed to 257-HUMAN-UAT.md. Unit and both-surface proof is UAT-257-14.
 
 ### UAT-257-16: Plaintext Kafka requires an ApiVersions reply
 
@@ -42680,7 +42681,7 @@ PROFILE_ARGS="--profile multihost" ./lab.sh up                                  
 **Title:** D-17: an IP target with no discoverable realm gives one honest realm-unknown row that counts as a scan error
 **Maps to:** IDENT-08, D-17, plan 266-07
 
-**What to test:** When neither the KDC reply nor the LDAP rootDSE names a realm, the scan emits exactly one `kerberos-unreachable` row with `scan_error_category=invalid_input`, a reason naming both steps tried, `realm` null, and never the placeholder realm; the target outcome is invalid-config. A Kerberos row carrying a scan_error is counted in `kerberos_scan_error_count`.
+**What to test:** When the KDC replied but neither that reply nor the LDAP rootDSE names a realm (a KDC that gave no reply at all is a different row since Phase 276, UAT-276-09), the scan emits exactly one `kerberos-unreachable` row with `scan_error_category=invalid_input`, a reason naming both steps tried, `realm` null, and never the placeholder realm; the target outcome is invalid-config. A Kerberos row carrying a scan_error is counted in `kerberos_scan_error_count`.
 
 **Steps:**
 ```
@@ -42691,7 +42692,7 @@ PROFILE_ARGS="--profile multihost" ./lab.sh up                                  
 
 **Result:** - [x] PASS (2026-12-22 2 passed -- covered by `tests/test_kerberos_realm_chain_266.py::test_chain_neither_gives_one_honest_row` and `tests/test_intelligence_evidence.py::test_kerberos_scan_error_rows_counted_for_the_identity_gate`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-22  **Tester:** Automated (Phase 266 plan 09)
-**Notes:** Plan 266-07. Score effect measured in 266-SCORE-MOVEMENT.md movement (5): 75 -> 73, scan_error 0 -> 1 (rate 0.5), kerberos_scan_error_count 0 -> 1, probe_error 0 -> 0, confidence 82 -> 68.
+**Notes:** Plan 266-07. Score effect measured in 266-SCORE-MOVEMENT.md movement (5): 75 -> 73, scan_error 0 -> 1 (rate 0.5), kerberos_scan_error_count 0 -> 1, probe_error 0 -> 0, confidence 82 -> 68. Phase 276 addendum (2026-12-27, Result line unchanged): the cited node `test_chain_neither_gives_one_honest_row` now stubs a KDC reply that names no realm; a silent KDC addressed by IP gives the `kdc-no-reply` row with outcome unreachable and category exception (UAT-276-09), and the old text above does not apply to it.
 
 ### UAT-266-10: D-24: the score inputs moved as measured and SCORING_VERSION stays 4.1
 
@@ -43404,7 +43405,7 @@ cd src/dashboard && npx vitest run src/pages/__tests__/print-rest-fuzz-findings-
 
 **Result:** - [x] PASS (2026-12-24 14 pytest tests passed in plan 271-07, exit 0 -- covered by `tests/test_scoring_version_271.py::test_scoring_version_is_4_2` and `tests/test_scoring_version_271.py::test_scoring_source_records_the_phase_271_bump` and `tests/test_medium_ceiling_258.py::test_medium_ceiling_constant_is_95_and_inside_excellent` and `tests/test_medium_ceiling_258.py::test_high_ceiling_still_binds_and_its_reason_is_unchanged` and `tests/test_medium_ceiling_258.py::test_scoring_version_is_4_1` and `tests/test_cbom_rest_fuzz_no_tls_component.py::test_rest_fuzz_critical_no_tls_component` and `tests/test_cbom_rest_fuzz_no_tls_component.py::test_rest_fuzz_high_no_tls_component` and `tests/test_cbom_rest_fuzz_no_tls_component.py::test_rest_fuzz_info_no_tls_component` and `tests/test_cbom_rest_fuzz_no_tls_component.py::test_rest_fuzz_mixed_with_tls_no_phantom_components` and `tests/test_cbom_rest_fuzz_no_tls_component.py::test_openapi_endpoint_produces_no_phantom_tls_component` and `tests/test_score_strings_freshness.py::test_score_strings_json_is_current` and `tests/test_score_strings_freshness.py::test_score_strings_gate_is_not_vacuous` and `tests/test_severity_bands_freshness.py::test_severity_bands_json_is_current` and `tests/test_severity_bands_freshness.py::test_severity_bands_gate_is_not_vacuous`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-24  **Tester:** Automated (Phase 271 plan 07)
-**Notes:** Plans 271-02, 271-03 and 271-04. The measured movement is in 271-SCORE-MOVEMENT.md and is cited by UAT-271-08. test_scoring_version_is_4_1 keeps its 258 name so existing citations hold, and it now pins 4.2.
+**Notes:** Plans 271-02, 271-03 and 271-04. The measured movement is in 271-SCORE-MOVEMENT.md and is cited by UAT-271-08. test_scoring_version_is_4_1 keeps its 258 name so existing citations hold, and it now pins 4.2. Since Phase 278 SCORING_VERSION is 4.3, see UAT-278-42; the 4.2 figures here are the record of that release.
 
 ### UAT-271-04: No doc states a REST fuzz title, severity or placement the product does not render, and the master guide is current
 
@@ -43499,7 +43500,7 @@ See .planning/phases/271-rest-fuzz-findings-scoring-version-4-2/271-SCORE-MOVEME
 
 **Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 271-SCORE-MOVEMENT.md, not a collected pytest node, and the cross-surface headline parity nodes do not parametrize over the rest_fuzz families)
 **Date:** 2026-12-24  **Tester:** Automated (Phase 271 plan 07)
-**Notes:** Plan 271-04. Chose SKIP GAP because the integrity convention accepts only a real node and no node pins these numbers. The evidence is 271-evidence/score_movement.py with its before and after outputs, run with exit 0 on both trees, and the docs quote the measured figures. Pinning the headline numbers in a test is a possible follow-up. Re-measured after the 271 code-review fixes: the headline movements are unchanged, 74 to 30 and 74 to 61, a stored alg_confusion row without the marker now stays at 74, and the census has 138 families with the same two moving.
+**Notes:** Plan 271-04. Chose SKIP GAP because the integrity convention accepts only a real node and no node pins these numbers. The evidence is 271-evidence/score_movement.py with its before and after outputs, run with exit 0 on both trees, and the docs quote the measured figures. Pinning the headline numbers in a test is a possible follow-up. Re-measured after the 271 code-review fixes: the headline movements are unchanged, 74 to 30 and 74 to 61, a stored alg_confusion row without the marker now stays at 74, and the census has 138 families with the same two moving. Phase 278 adds scoring 4.3 on top; its movement is in 278-SCORE-MOVEMENT.md and docs/report-interpretation.md under What moves under scoring v4.3. These 4.2 figures stay the record of 4.2.
 
 ### UAT-271-09: A live run_fuzz_scan against the fuzz-target lab on port 20100 shows http_creds MEDIUM and no alg_confusion or hsts_missing row
 
@@ -43949,3 +43950,2745 @@ pytest -q -m "" tests/test_rest_fuzz_findings_271.py::test_weak_cipher_finding_a
 **Result:** - [x] PASS (2026-12-27 1 pytest node passed, exit 0 -- covered by `tests/test_rest_fuzz_findings_271.py::test_weak_cipher_finding_advises_removing_the_suites_275`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-27  **Tester:** Automated (Phase 275)
 **Notes:** Added in Phase 275 from the v5.34 milestone audit.
+
+## Series 276: Identity Scanner Truth (Phase 276 — v5.35)
+
+**Last Updated:** 2026-12-27 (Phase 276 plan 11: 13 cases, 11 PASS on cited nodes run in plan 276-11 and UAT-276-12 and UAT-276-13 SKIP GAP, the AD CS, DNSSEC and Kerberos scanner truth series)
+
+### UAT-276-01: AD CS reads a certificate published under an attribute option and reports a CA whose certificate cannot be read
+
+**ID:** UAT-276-01
+**Title:** AD CS reads a certificate published under an attribute option and reports a CA whose certificate cannot be read
+**Maps to:** ADCS-10, D-01, D-02, plan 276-11
+
+**What to test:** A CA entry that publishes its certificate as cACertificate;binary is assessed, the same certificate under two options is one row, attribute names match by base name and case, a CA with no certificate value or an unparseable one gives one not-assessed row, and a readable weak certificate beside garbage keeps its HIGH row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_adcs_truth_276.py::test_binary_option_certificate_is_assessed tests/test_adcs_truth_276.py::test_same_certificate_under_two_options_is_one_row tests/test_adcs_truth_276.py::test_attribute_names_are_matched_by_base_name_and_case tests/test_adcs_truth_276.py::test_template_attributes_under_options_are_read tests/test_adcs_truth_276.py::test_ca_with_no_certificate_value_gives_one_absent_row tests/test_adcs_truth_276.py::test_garbage_certificate_gives_one_unreadable_row tests/test_adcs_truth_276.py::test_garbage_beside_a_weak_certificate_keeps_the_high_row tests/test_adcs_truth_276.py::test_strong_readable_certificate_gives_no_row_at_all
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 8 cited nodes, 8 test items passed in plan 276-11, exit 0 -- covered by `tests/test_adcs_truth_276.py::test_binary_option_certificate_is_assessed` and `tests/test_adcs_truth_276.py::test_same_certificate_under_two_options_is_one_row` and `tests/test_adcs_truth_276.py::test_attribute_names_are_matched_by_base_name_and_case` and `tests/test_adcs_truth_276.py::test_template_attributes_under_options_are_read` and `tests/test_adcs_truth_276.py::test_ca_with_no_certificate_value_gives_one_absent_row` and `tests/test_adcs_truth_276.py::test_garbage_certificate_gives_one_unreadable_row` and `tests/test_adcs_truth_276.py::test_garbage_beside_a_weak_certificate_keeps_the_high_row` and `tests/test_adcs_truth_276.py::test_strong_readable_certificate_gives_no_row_at_all`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** A weak certificate under cACertificate;binary is a HIGH row; an unreadable or absent certificate is one LOW not-assessed row per CA; a strong readable certificate gives no row.
+
+### UAT-276-02: AD CS requests only attributes the published schema has and names every check a schema gap loses
+
+**ID:** UAT-276-02
+**Title:** AD CS requests only attributes the published schema has and names every check a schema gap loses
+**Maps to:** ADCS-11, D-03, plan 276-11
+
+**What to test:** A schema without msPKI-Minimal-Key-Size loses nothing, a schema missing an attribute a check reads gives one not-assessed row naming the attribute and the lost checks, a lost attribute never asserts a defaulted zero, and the scanner never sets check_names.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_adcs_truth_276.py::test_baseline_over_the_full_schema_finds_every_check tests/test_adcs_truth_276.py::test_schema_without_minimal_key_size_loses_nothing tests/test_adcs_truth_276.py::test_each_missing_read_attribute_loses_exactly_its_checks tests/test_adcs_truth_276.py::test_missing_eku_and_policy_loses_esc3_and_esc6_outright tests/test_adcs_truth_276.py::test_a_lost_attribute_never_asserts_a_default_zero tests/test_adcs_truth_276.py::test_schema_without_ca_certificate_gives_one_ca_attributes_row tests/test_adcs_truth_276.py::test_schema_without_the_template_object_class_is_a_template_row tests/test_adcs_truth_276.py::test_no_schema_requests_todays_list_minus_the_two_unread_names tests/test_adcs_truth_276.py::test_a_non_mapping_schema_is_treated_as_no_schema tests/test_adcs_truth_276.py::test_the_scanner_does_not_set_check_names
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 10 cited nodes, 15 test items passed in plan 276-11, exit 0 -- covered by `tests/test_adcs_truth_276.py::test_baseline_over_the_full_schema_finds_every_check` and `tests/test_adcs_truth_276.py::test_schema_without_minimal_key_size_loses_nothing` and `tests/test_adcs_truth_276.py::test_each_missing_read_attribute_loses_exactly_its_checks` and `tests/test_adcs_truth_276.py::test_missing_eku_and_policy_loses_esc3_and_esc6_outright` and `tests/test_adcs_truth_276.py::test_a_lost_attribute_never_asserts_a_default_zero` and `tests/test_adcs_truth_276.py::test_schema_without_ca_certificate_gives_one_ca_attributes_row` and `tests/test_adcs_truth_276.py::test_schema_without_the_template_object_class_is_a_template_row` and `tests/test_adcs_truth_276.py::test_no_schema_requests_todays_list_minus_the_two_unread_names` and `tests/test_adcs_truth_276.py::test_a_non_mapping_schema_is_treated_as_no_schema` and `tests/test_adcs_truth_276.py::test_the_scanner_does_not_set_check_names`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** No row for an attribute no check reads; one row per schema gap naming attribute and lost checks; no default-zero ESC1 or ESC3; check_names untouched.
+
+### UAT-276-03: An AD CS search that fails, ends in a non-success code or finds no container is a lost check, never silence
+
+**ID:** UAT-276-03
+**Title:** An AD CS search that fails, ends in a non-success code or finds no container is a lost check, never silence
+**Maps to:** ADCS-12, D-28, D-31, D-36, plan 276-11
+
+**What to test:** A non-success LDAP result code is a lost check and keeps the entries returned, a success code beside entries gives no row, a missing container (code 32) gives one row that says AD CS may not be installed, the search base may be wrong, or the account may lack read access, and a bind failure keeps its outcome.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_adcs_truth_276.py::test_non_success_result_code_is_a_lost_check tests/test_adcs_truth_276.py::test_a_success_code_beside_entries_gives_no_row tests/test_adcs_truth_276.py::test_container_not_found_gives_one_row tests/test_adcs_truth_276.py::test_container_not_found_and_another_failure_are_two_rows tests/test_adcs_truth_276.py::test_exception_text_naming_no_such_object_is_an_ordinary_lost_check tests/test_adcs_truth_276.py::test_bind_failure_row_is_not_assessed_all_and_outcome_unchanged tests/test_adcs_truth_276.py::test_finding_wording_matches_what_was_actually_lost tests/test_not_completed_findings_276.py::test_container_not_found_text_on_both_surfaces tests/test_not_completed_findings_276.py::test_container_not_found_counts_once_as_scan_error_never_assessed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 9 cited nodes, 17 test items passed in plan 276-11, exit 0 -- covered by `tests/test_adcs_truth_276.py::test_non_success_result_code_is_a_lost_check` and `tests/test_adcs_truth_276.py::test_a_success_code_beside_entries_gives_no_row` and `tests/test_adcs_truth_276.py::test_container_not_found_gives_one_row` and `tests/test_adcs_truth_276.py::test_container_not_found_and_another_failure_are_two_rows` and `tests/test_adcs_truth_276.py::test_exception_text_naming_no_such_object_is_an_ordinary_lost_check` and `tests/test_adcs_truth_276.py::test_bind_failure_row_is_not_assessed_all_and_outcome_unchanged` and `tests/test_adcs_truth_276.py::test_finding_wording_matches_what_was_actually_lost` and `tests/test_not_completed_findings_276.py::test_container_not_found_text_on_both_surfaces` and `tests/test_not_completed_findings_276.py::test_container_not_found_counts_once_as_scan_error_never_assessed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Each lost search is one row with the cause; a code-32 row is worded as neither a failure nor a clean result.
+
+### UAT-276-04: AD CS not-completed findings read the same on the report and the dashboard and are not merged across lost areas
+
+**ID:** UAT-276-04
+**Title:** AD CS not-completed findings read the same on the report and the dashboard and are not merged across lost areas
+**Maps to:** ADCS-12, D-04, D-24, D-30, plan 276-11
+
+**What to test:** An AD CS row with a scan_error renders as INFO AD CS checks not completed on both surfaces, names the lost check and the CA, two CAs give two findings, a CA search and a template search lost give two findings, instance and source are carried, and a CA named like a template check ticks no evidence counter.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_not_completed_findings_276.py::test_ca_row_reads_as_checks_not_completed tests/test_not_completed_findings_276.py::test_ca_row_names_the_ca_and_the_lost_check tests/test_not_completed_findings_276.py::test_schema_gap_names_attribute_and_checks tests/test_not_completed_findings_276.py::test_two_cas_give_two_findings_on_both_surfaces tests/test_not_completed_findings_276.py::test_ca_search_and_template_search_lost_give_two_findings tests/test_not_completed_findings_276.py::test_evaluator_item_carries_instance_and_source tests/test_not_completed_findings_276.py::test_ca_named_esc1_ticks_no_counter tests/test_not_completed_findings_276.py::test_hostile_ca_name_is_sanitised_everywhere tests/test_not_completed_findings_276.py::test_titles_are_unmapped tests/test_review_fix_256.py::test_wr02_adcs_two_errored_rows_give_two_findings_on_both_surfaces tests/test_identity_findings_256.py::test_smime_adcs_error_rows_yield_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 11 cited nodes, 16 test items passed in plan 276-11, exit 0 -- covered by `tests/test_not_completed_findings_276.py::test_ca_row_reads_as_checks_not_completed` and `tests/test_not_completed_findings_276.py::test_ca_row_names_the_ca_and_the_lost_check` and `tests/test_not_completed_findings_276.py::test_schema_gap_names_attribute_and_checks` and `tests/test_not_completed_findings_276.py::test_two_cas_give_two_findings_on_both_surfaces` and `tests/test_not_completed_findings_276.py::test_ca_search_and_template_search_lost_give_two_findings` and `tests/test_not_completed_findings_276.py::test_evaluator_item_carries_instance_and_source` and `tests/test_not_completed_findings_276.py::test_ca_named_esc1_ticks_no_counter` and `tests/test_not_completed_findings_276.py::test_hostile_ca_name_is_sanitised_everywhere` and `tests/test_not_completed_findings_276.py::test_titles_are_unmapped` and `tests/test_review_fix_256.py::test_wr02_adcs_two_errored_rows_give_two_findings_on_both_surfaces` and `tests/test_identity_findings_256.py::test_smime_adcs_error_rows_yield_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Both surfaces print the same title, description and recommendation; different lost areas stay different findings; no quantum-risk sentence and no compliance mapping.
+
+### UAT-276-05: DNSSEC reads DS from the parent zone and judges the chain per nameserver
+
+**ID:** UAT-276-05
+**Title:** DNSSEC reads DS from the parent zone and judges the chain per nameserver
+**Maps to:** DNSSEC-08, D-05, D-06, D-26, D-32, D-33, D-34, plan 276-11
+
+**What to test:** DS records are read from the authoritative servers of the enclosing parent zone, a DS served at the child is never used, an empty answer carrying the child's own SOA is not the parent's answer, a SHA-1 DS is still reported, the chain is broken when any signed server's own keys match no DS key tag, an unusable DNSKEY RRset never makes a zone signed, and a broken chain is found behind a validating resolver.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone tests/test_dnssec_truth_276.py::test_ds_at_the_child_is_never_used tests/test_dnssec_truth_276.py::test_ds_with_another_owner_name_is_not_a_ds_for_the_zone tests/test_dnssec_truth_276.py::test_sha1_ds_at_the_parent_is_reported tests/test_dnssec_truth_276.py::test_walk_passes_nxdomain_and_no_ns_labels tests/test_dnssec_truth_276.py::test_tld_zone_uses_the_root_and_root_nxdomain_is_absent tests/test_dnssec_truth_276.py::test_failing_ancestor_stops_the_walk tests/test_dnssec_truth_276.py::test_empty_answer_from_the_childs_own_soa_is_not_the_parents tests/test_dnssec_truth_276.py::test_resolver_waiver_referral_is_not_no_ds tests/test_dnssec_truth_276.py::test_chain_is_judged_per_nameserver tests/test_dnssec_truth_276.py::test_chain_valid_when_each_server_matches_a_ds tests/test_dnssec_truth_276.py::test_several_servers_failing_the_chain_are_all_named tests/test_dnssec_truth_276.py::test_unusable_keys_never_make_a_zone_signed tests/test_dnssec_truth_276.py::test_a_broken_chain_is_found_behind_a_validating_resolver tests/test_dnssec_truth_276.py::test_a_servfail_that_survives_checking_disabled_is_unreachable tests/test_dnssec_scanner.py::test_ds_chain_broken tests/test_dnssec_scanner.py::test_ds_chain_valid
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 17 cited nodes, 31 test items passed in plan 276-11, exit 0 -- covered by `tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone` and `tests/test_dnssec_truth_276.py::test_ds_at_the_child_is_never_used` and `tests/test_dnssec_truth_276.py::test_ds_with_another_owner_name_is_not_a_ds_for_the_zone` and `tests/test_dnssec_truth_276.py::test_sha1_ds_at_the_parent_is_reported` and `tests/test_dnssec_truth_276.py::test_walk_passes_nxdomain_and_no_ns_labels` and `tests/test_dnssec_truth_276.py::test_tld_zone_uses_the_root_and_root_nxdomain_is_absent` and `tests/test_dnssec_truth_276.py::test_failing_ancestor_stops_the_walk` and `tests/test_dnssec_truth_276.py::test_empty_answer_from_the_childs_own_soa_is_not_the_parents` and `tests/test_dnssec_truth_276.py::test_resolver_waiver_referral_is_not_no_ds` and `tests/test_dnssec_truth_276.py::test_chain_is_judged_per_nameserver` and `tests/test_dnssec_truth_276.py::test_chain_valid_when_each_server_matches_a_ds` and `tests/test_dnssec_truth_276.py::test_several_servers_failing_the_chain_are_all_named` and `tests/test_dnssec_truth_276.py::test_unusable_keys_never_make_a_zone_signed` and `tests/test_dnssec_truth_276.py::test_a_broken_chain_is_found_behind_a_validating_resolver` and `tests/test_dnssec_truth_276.py::test_a_servfail_that_survives_checking_disabled_is_unreachable` and `tests/test_dnssec_scanner.py::test_ds_chain_broken` and `tests/test_dnssec_scanner.py::test_ds_chain_valid`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** The tests use separate parent and child addresses and fail on the pre-change scanner (276-evidence/red-dnssec-08.txt and red-dnssec-merged-keys.txt).
+
+### UAT-276-06: The DNSSEC verdict, rows and ns_queried do not depend on nameserver order and a silent server cannot starve later stages
+
+**ID:** UAT-276-06
+**Title:** The DNSSEC verdict, rows and ns_queried do not depend on nameserver order and a silent server cannot starve later stages
+**Maps to:** DNSSEC-09, D-07, D-08, plan 276-11
+
+**What to test:** Every distinct nameserver address is asked once, any authoritative signed answer makes the zone signed, differing key sets are merged, an unsigned verdict needs every authoritative answer unsigned, and the DNSKEY stage leaves a reserved share of the per-domain deadline.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_dnssec_truth_276.py::test_verdict_is_order_independent tests/test_dnssec_truth_276.py::test_unsigned_verdict_is_order_independent tests/test_dnssec_truth_276.py::test_signed_servers_with_different_keys_are_merged tests/test_dnssec_truth_276.py::test_agreeing_servers_record_no_disagreement tests/test_dnssec_truth_276.py::test_shared_address_is_asked_once tests/test_dnssec_truth_276.py::test_silent_servers_leave_the_reserve tests/test_dnssec_truth_276.py::test_dead_child_ns_name_leaves_query_time tests/test_dnssec_truth_276.py::test_unsigned_zone_sends_no_ds_query tests/test_dnssec_rcode_257.py::test_every_authoritative_answer_counts_in_any_order tests/test_scanner_timeout_bounds.py::test_dnssec_silent_resolver_bounded tests/test_scanner_timeout_bounds.py::test_dnssec_ns_fanout_stops_at_deadline
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 11 cited nodes, 26 test items passed in plan 276-11, exit 0 -- covered by `tests/test_dnssec_truth_276.py::test_verdict_is_order_independent` and `tests/test_dnssec_truth_276.py::test_unsigned_verdict_is_order_independent` and `tests/test_dnssec_truth_276.py::test_signed_servers_with_different_keys_are_merged` and `tests/test_dnssec_truth_276.py::test_agreeing_servers_record_no_disagreement` and `tests/test_dnssec_truth_276.py::test_shared_address_is_asked_once` and `tests/test_dnssec_truth_276.py::test_silent_servers_leave_the_reserve` and `tests/test_dnssec_truth_276.py::test_dead_child_ns_name_leaves_query_time` and `tests/test_dnssec_truth_276.py::test_unsigned_zone_sends_no_ds_query` and `tests/test_dnssec_rcode_257.py::test_every_authoritative_answer_counts_in_any_order` and `tests/test_scanner_timeout_bounds.py::test_dnssec_silent_resolver_bounded` and `tests/test_scanner_timeout_bounds.py::test_dnssec_ns_fanout_stops_at_deadline`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Rows are identical for every permutation of the NS list; the red run is 276-evidence/red-dnssec-09.txt.
+
+### UAT-276-07: A DS or NSEC query that gets no answer is a not-checked row that refuses closure
+
+**ID:** UAT-276-07
+**Title:** A DS or NSEC query that gets no answer is a not-checked row that refuses closure
+**Maps to:** DNSSEC-10, D-09, D-10, plan 276-11
+
+**What to test:** A DS or NSEC query that times out, errors or returns a non-answer is stored as not_checked and as one INFO DNSSEC checks not completed row, a real compute_closure run refuses to close that host and port while a control without the row closes, the row adds no CBOM algorithm, and an exhausted budget never reads as absent.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_dnssec_truth_276.py::test_failed_ds_query_is_not_checked tests/test_dnssec_truth_276.py::test_nsec_absent_and_present_and_second_server_asked tests/test_dnssec_truth_276.py::test_exhausted_budget_before_a_query_is_not_checked_never_absent tests/test_dnssec_truth_276.py::test_dead_parent_ns_name_leaves_ds_query_time tests/test_dnssec_truth_276.py::test_silent_nsec_servers_leave_the_ds_query_time tests/test_dnssec_truth_276.py::test_not_checked_row_refuses_closure_and_control_closes tests/test_dnssec_truth_276.py::test_not_checked_row_adds_no_cbom_algorithm tests/test_dnssec_truth_276.py::test_not_checked_row_reads_as_info_on_both_surfaces tests/test_dnssec_truth_276.py::test_not_checked_row_for_both_checks_reads_plainly tests/test_not_completed_findings_276.py::test_dnssec_not_checked_title_on_both_surfaces tests/test_not_completed_findings_276.py::test_old_dnssec_error_row_gets_the_title_with_generic_wording
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 11 cited nodes, 36 test items passed in plan 276-11, exit 0 -- covered by `tests/test_dnssec_truth_276.py::test_failed_ds_query_is_not_checked` and `tests/test_dnssec_truth_276.py::test_nsec_absent_and_present_and_second_server_asked` and `tests/test_dnssec_truth_276.py::test_exhausted_budget_before_a_query_is_not_checked_never_absent` and `tests/test_dnssec_truth_276.py::test_dead_parent_ns_name_leaves_ds_query_time` and `tests/test_dnssec_truth_276.py::test_silent_nsec_servers_leave_the_ds_query_time` and `tests/test_dnssec_truth_276.py::test_not_checked_row_refuses_closure_and_control_closes` and `tests/test_dnssec_truth_276.py::test_not_checked_row_adds_no_cbom_algorithm` and `tests/test_dnssec_truth_276.py::test_not_checked_row_reads_as_info_on_both_surfaces` and `tests/test_dnssec_truth_276.py::test_not_checked_row_for_both_checks_reads_plainly` and `tests/test_not_completed_findings_276.py::test_dnssec_not_checked_title_on_both_surfaces` and `tests/test_not_completed_findings_276.py::test_old_dnssec_error_row_gets_the_title_with_generic_wording`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** The not-checked row is the closure guard; wording is identical on both surfaces.
+
+### UAT-276-08: A child-domain KDC is assessed under the realm it names, on the same host, once
+
+**ID:** UAT-276-08
+**Title:** A child-domain KDC is assessed under the realm it names, on the same host, once
+**Maps to:** KERB-06, D-12, D-13, D-35, plan 276-11
+
+**What to test:** When the last-two-labels realm is wrong, the same host is asked for the realm its own reply names, then the placeholder reply, the LDAP rootDSE and the parent domain, in that order, each realm once; the realm that answers is reported alone; with no winner the first row stays and a realm the host itself named that answers principal unknown is reported with realms_tried. These nodes need no impacket.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_kerberos_truth_276.py::test_fqdn_reply_crealm_is_adopted tests/test_kerberos_truth_276.py::test_fqdn_reply_realm_is_adopted tests/test_kerberos_truth_276.py::test_fqdn_reply_naming_another_realm_with_preauth_required tests/test_kerberos_truth_276.py::test_fqdn_placeholder_names_the_realm tests/test_kerberos_truth_276.py::test_fqdn_rootdse_names_the_realm tests/test_kerberos_truth_276.py::test_fqdn_parent_domain_guess tests/test_kerberos_truth_276.py::test_candidate_order_reply_beats_placeholder_beats_rootdse_beats_parent tests/test_kerberos_truth_276.py::test_each_source_wins_when_the_earlier_ones_name_nothing tests/test_kerberos_truth_276.py::test_parent_guess_without_etypes_is_not_adopted tests/test_kerberos_truth_276.py::test_two_sources_naming_one_realm_probe_it_once tests/test_kerberos_truth_276.py::test_chain_probes_only_the_original_host tests/test_kerberos_truth_276.py::test_chain_never_adds_traffic_for_a_first_try_success tests/test_kerberos_truth_276.py::test_the_real_realms_own_answer_beats_the_wrong_realm_row tests/test_kerberos_truth_276.py::test_a_guessed_realm_never_replaces_the_first_row tests/test_kerberos_truth_276.py::test_candidate_that_no_longer_fits_is_named_not_tried
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 15 cited nodes, 22 test items passed in plan 276-11, exit 0 -- covered by `tests/test_kerberos_truth_276.py::test_fqdn_reply_crealm_is_adopted` and `tests/test_kerberos_truth_276.py::test_fqdn_reply_realm_is_adopted` and `tests/test_kerberos_truth_276.py::test_fqdn_reply_naming_another_realm_with_preauth_required` and `tests/test_kerberos_truth_276.py::test_fqdn_placeholder_names_the_realm` and `tests/test_kerberos_truth_276.py::test_fqdn_rootdse_names_the_realm` and `tests/test_kerberos_truth_276.py::test_fqdn_parent_domain_guess` and `tests/test_kerberos_truth_276.py::test_candidate_order_reply_beats_placeholder_beats_rootdse_beats_parent` and `tests/test_kerberos_truth_276.py::test_each_source_wins_when_the_earlier_ones_name_nothing` and `tests/test_kerberos_truth_276.py::test_parent_guess_without_etypes_is_not_adopted` and `tests/test_kerberos_truth_276.py::test_two_sources_naming_one_realm_probe_it_once` and `tests/test_kerberos_truth_276.py::test_chain_probes_only_the_original_host` and `tests/test_kerberos_truth_276.py::test_chain_never_adds_traffic_for_a_first_try_success` and `tests/test_kerberos_truth_276.py::test_the_real_realms_own_answer_beats_the_wrong_realm_row` and `tests/test_kerberos_truth_276.py::test_a_guessed_realm_never_replaces_the_first_row` and `tests/test_kerberos_truth_276.py::test_candidate_that_no_longer_fits_is_named_not_tried`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** The wire tests on real ASN.1 (tests/test_kerberos_preauth_wire.py, test_realm_chain_*) skip in CI without impacket and are not cited here; red run 276-evidence/red-kerb-06.txt.
+
+### UAT-276-09: A silent KDC addressed by IP is unreachable, a KDC that replied without a realm is not, and UDP-only KDCs are assessed
+
+**ID:** UAT-276-09
+**Title:** A silent KDC addressed by IP is unreachable, a KDC that replied without a realm is not, and UDP-only KDCs are assessed
+**Maps to:** KERB-07, D-14, D-15, D-25, plan 276-11
+
+**What to test:** No reply on TCP and UDP gives one kerberos-unreachable row with outcome unreachable and category exception, a TCP or UDP reply that is not a KRB_ERROR is a reply, the placeholder probe reaches a UDP-only KDC, every leg stays inside one target deadline of four times the timeout, and an unreachable IP KDC counts like an unreachable host-name KDC.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_kerberos_truth_276.py::test_silent_ip_kdc_is_unreachable tests/test_kerberos_truth_276.py::test_tcp_silent_and_udp_silent_is_unreachable_within_the_bound tests/test_kerberos_truth_276.py::test_tcp_garbage_is_a_reply_not_silence tests/test_kerberos_truth_276.py::test_udp_garbage_after_refused_tcp_is_a_reply tests/test_kerberos_truth_276.py::test_empty_udp_datagram_is_a_reply tests/test_kerberos_truth_276.py::test_placeholder_probe_return_shapes tests/test_kerberos_truth_276.py::test_udp_only_kdc_by_ip_is_assessed tests/test_kerberos_truth_276.py::test_placeholder_probe_reads_a_krb_error_over_udp tests/test_kerberos_truth_276.py::test_silent_kdc_with_a_directory_realm_is_still_probed tests/test_kerberos_truth_276.py::test_five_legs_all_slow_stay_in_budget tests/test_kerberos_truth_276.py::test_blackhole_first_addresses_stay_in_budget tests/test_kerberos_truth_276.py::test_multiplier_is_still_four tests/test_kerberos_realm_chain_266.py::test_chain_silent_kdc_gives_the_no_reply_row tests/test_kerberos_realm_chain_266.py::test_chain_neither_gives_one_honest_row tests/test_kerberos_realm_unknown_counted_267.py::test_silent_ip_kdc_is_counted_like_an_unreachable_host_name_kdc tests/test_scanner_timeout_bounds.py::test_kerberos_multiplier_constant_is_four tests/test_scanner_timeout_bounds.py::test_kerberos_silent_kdc_within_recorded_bound
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 17 cited nodes, 17 test items passed in plan 276-11, exit 0 -- covered by `tests/test_kerberos_truth_276.py::test_silent_ip_kdc_is_unreachable` and `tests/test_kerberos_truth_276.py::test_tcp_silent_and_udp_silent_is_unreachable_within_the_bound` and `tests/test_kerberos_truth_276.py::test_tcp_garbage_is_a_reply_not_silence` and `tests/test_kerberos_truth_276.py::test_udp_garbage_after_refused_tcp_is_a_reply` and `tests/test_kerberos_truth_276.py::test_empty_udp_datagram_is_a_reply` and `tests/test_kerberos_truth_276.py::test_placeholder_probe_return_shapes` and `tests/test_kerberos_truth_276.py::test_udp_only_kdc_by_ip_is_assessed` and `tests/test_kerberos_truth_276.py::test_placeholder_probe_reads_a_krb_error_over_udp` and `tests/test_kerberos_truth_276.py::test_silent_kdc_with_a_directory_realm_is_still_probed` and `tests/test_kerberos_truth_276.py::test_five_legs_all_slow_stay_in_budget` and `tests/test_kerberos_truth_276.py::test_blackhole_first_addresses_stay_in_budget` and `tests/test_kerberos_truth_276.py::test_multiplier_is_still_four` and `tests/test_kerberos_realm_chain_266.py::test_chain_silent_kdc_gives_the_no_reply_row` and `tests/test_kerberos_realm_chain_266.py::test_chain_neither_gives_one_honest_row` and `tests/test_kerberos_realm_unknown_counted_267.py::test_silent_ip_kdc_is_counted_like_an_unreachable_host_name_kdc` and `tests/test_scanner_timeout_bounds.py::test_kerberos_multiplier_constant_is_four` and `tests/test_scanner_timeout_bounds.py::test_kerberos_silent_kdc_within_recorded_bound`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** UAT-266-09 still holds for a KDC that replies without a realm; a silent KDC is the new row. Red run 276-evidence/red-kerb-07.txt.
+
+### UAT-276-10: The DNSSEC chaos lab zones are really signed, carry DS at a parent zone and need no Docker to validate
+
+**ID:** UAT-276-10
+**Title:** The DNSSEC chaos lab zones are really signed, carry DS at a parent zone and need no Docker to validate
+**Maps to:** LAB-08, D-16, D-17, D-29, plan 276-11
+
+**What to test:** Every committed lab zone file parses and is named in zones.conf, RRSIGs validate against the zone's own DNSKEY, key algorithms and NSEC or NSEC3 denial match the design, the parent holds the intended DS records (correct SHA-256, SHA-1, mismatched tag, none for the unsigned zone), no private key is tracked, and nothing but the five zones is generated.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_lab_dnssec_zones_276.py::test_every_zone_file_is_named_in_zones_conf_and_parses tests/test_lab_dnssec_zones_276.py::test_zone_signatures_validate tests/test_lab_dnssec_zones_276.py::test_unsigned_zone_has_no_dnssec_records tests/test_lab_dnssec_zones_276.py::test_key_algorithms tests/test_lab_dnssec_zones_276.py::test_denial_of_existence tests/test_lab_dnssec_zones_276.py::test_parent_ds_records_match_the_design tests/test_lab_dnssec_zones_276.py::test_no_private_key_is_tracked_under_the_lab tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key tests/test_chaos_lab_profile_docs.py::test_every_compose_profile_has_a_docs_section
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 9 cited nodes, 18 test items passed in plan 276-11, exit 0 -- covered by `tests/test_lab_dnssec_zones_276.py::test_every_zone_file_is_named_in_zones_conf_and_parses` and `tests/test_lab_dnssec_zones_276.py::test_zone_signatures_validate` and `tests/test_lab_dnssec_zones_276.py::test_unsigned_zone_has_no_dnssec_records` and `tests/test_lab_dnssec_zones_276.py::test_key_algorithms` and `tests/test_lab_dnssec_zones_276.py::test_denial_of_existence` and `tests/test_lab_dnssec_zones_276.py::test_parent_ds_records_match_the_design` and `tests/test_lab_dnssec_zones_276.py::test_no_private_key_is_tracked_under_the_lab` and `tests/test_lab_no_tracked_private_keys.py::test_no_tracked_lab_private_key` and `tests/test_chaos_lab_profile_docs.py::test_every_compose_profile_has_a_docs_section`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Mutating one base64 character of a signed key turns the validation test red (276-05-SUMMARY).
+
+### UAT-276-11: Every new row family reads the same on the report and the dashboard and the headline of each family agrees
+
+**ID:** UAT-276-11
+**Title:** Every new row family reads the same on the report and the dashboard and the headline of each family agrees
+**Maps to:** ADCS-12, DNSSEC-10, D-04, D-10, D-24, plan 276-11
+
+**What to test:** The errored-row parity test runs over every family registered as errored, including the AD CS and DNSSEC not-completed families added in plan 02, and the cross-surface headline test runs over every fixture family.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_population_findings_256.py::test_errored_row_carries_same_finding_on_both_surfaces tests/test_population_findings_256.py::test_errored_report_finding_carries_the_error_in_detail tests/test_cross_surface_parity.py::test_xsurf236_family_headline_parity
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 3 cited nodes, 20 test items passed in plan 276-11, exit 0 -- covered by `tests/test_population_findings_256.py::test_errored_row_carries_same_finding_on_both_surfaces` and `tests/test_population_findings_256.py::test_errored_report_finding_carries_the_error_in_detail` and `tests/test_cross_surface_parity.py::test_xsurf236_family_headline_parity`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Report and dashboard titles, severities and headlines are equal for the seven families added in plan 02 as for the existing ones.
+
+### UAT-276-12: A live scan of the repaired dnssec and adcs lab profiles and of a Samba KDC matches the oracles
+
+**ID:** UAT-276-12
+**Title:** A live scan of the repaired dnssec and adcs lab profiles and of a Samba KDC matches the oracles
+**Maps to:** LAB-08, KERB-06, KERB-07, D-19, D-27, D-35, plan 276-11
+
+**What to test:** Bring up the dnssec and adcs profiles and scan them with the real scanner using a scratch config and database. The findings equal the oracle in expected_results_v4.md on the report and the dashboard. A Samba AD DC is scanned by host name with a wrong first realm guess and by an IP with nothing listening.
+
+**Steps:**
+```
+cd quantum-chaos-enterprise-lab && PROFILE_ARGS="--profile dnssec --profile adcs" ./lab.sh up --build
+.venv/bin/python run_scan.py --quiet --config <scratch config> --allow-internal-targets
+(scratch output directory and database, never quirk-output/quirk.db)
+```
+
+**Pass Criteria:** Eight identity findings: weak CRITICAL DNSSEC: RSASHA1, HIGH DNSSEC: SHA1 DS, MEDIUM DNSSEC: NSEC; unsigned HIGH DNSSEC: NONE; broken HIGH DNSSEC: DS MISMATCH and nothing else; safe none; the AD CS weak CA HIGH, ESC1 HIGH and the INFO coverage gap; no checks not completed finding.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the run needs Docker and a Samba container and is a recorded live run in the untracked 276-evidence directory, not a collected pytest node; UAT-276-10 covers the lab zone files without Docker)
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Recorded live in plan 276-09 and by the orchestrator, not re-run in plan 276-11. Evidence is untracked, in .planning/phases/276-identity-scanner-truth/276-evidence/live-lab/ (scan-config.yaml, scan.log, findings.json, findings-summary.txt: report findings equal dashboard findings equal identity_findings, 8 rows) and live-kerberos.txt. Limits of the Kerberos record: the KDC is Samba, not Microsoft AD, so the AD-shaped reply (code 68 naming the real realm) is proven only on wire tests that skip in CI without impacket; Samba echoes the asked realm with code 6, so the real realm was found through the LDAP rootDSE; of three runs with a wrong first guess one reached the real realm QUIRK.LAB, one ended principal unknown under CORP.COM with realms_tried, and one ended unreachable, because the lab KDC drops about half of all requests (TCP zero-byte drops 26 of 48 before and 27 of 48 after, UDP timeouts 22 of 48 and 21 of 48, same for the old and the new scanner). The IP target with nothing listening gave the kdc-no-reply row three times of three (old scanner: realm-unknown, answered). DNSSEC-08 is not proven by the live lab because one BIND server hosts both parent and child; the unit tests in UAT-276-05 use separate addresses and a public-zone run is recorded in live-public-dnssec-08.txt.
+
+### UAT-276-13: The readiness score moves only where a newly recorded error row sits behind it
+
+**ID:** UAT-276-13
+**Title:** The readiness score moves only where a newly recorded error row sits behind it
+**Maps to:** ADCS-12, DNSSEC-10, KERB-07, D-22, plan 276-11
+
+**What to test:** The 145 fixture families score the same on the base code and on the phase code, and the scenarios that add one row (AD CS container not found, CA not assessed, schema gap, DNSSEC not checked, Kerberos no reply) move the score and confidence only through the existing scan error rate.
+
+**Steps:**
+```
+276-evidence/family_score_276.py and 276-evidence/score_movement_276.py, run on the base extract and on the repo (see 276-SCORE-MOVEMENT.md)
+```
+
+**Pass Criteria:** Family census identical on both trees; every moved scenario has a new scan_error row; SCORING_VERSION 4.2 on both.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the movement table is a one-off measurement script and census diff recorded in 276-SCORE-MOVEMENT.md, not a collected pytest node)
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 plan 276-11)
+**Notes:** Measured 2026-12-27: a directory without AD CS (one noSuchObject container) goes from 84 to 81 and confidence 80 to 58 (TLS-only scan 75 to 73, confidence 100 to 68); a signed zone whose DS and NSEC queries got no answer goes 75 to 73, confidence 80 to 48; no weight, curve or SCORING_VERSION change (git diff of scoring.py against the base is empty). This case quotes scoring 4.2. Phase 278 changed one of its figures: a directory that reports no AD CS container now costs nothing, so 73 becomes 75 and the 276 error row no longer lowers the score, see UAT-278-16.
+
+### UAT-276-14: A nameserver that gave no usable answer is a disclosed lost DNSKEY check, never silence
+
+**ID:** UAT-276-14
+**Title:** A nameserver that gave no usable answer is a disclosed lost DNSKEY check, never silence
+**Maps to:** DNSSEC-10, D-37, review CR-01, IN-05, 276 review fix pass
+
+**What to test:** When one nameserver of a zone is silent, answers SERVFAIL, answers without the authoritative flag, returns unusable keys, is never asked, or a nameserver name's address cannot be looked up, the zone gets the extra not-checked row on signed and unsigned zones, naming the servers; NXDOMAIN and no-IPv4 names are stored and raise nothing; a scan where one server went silent no longer closes an earlier RSASHA1 or DS MISMATCH finding, and a scan where every server answers still closes a fixed one; the recommendation names scan.timeouts.dnssec_seconds only when the check ran out of time.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_review_fix_276.py::test_cr01_all_answering_zone_gains_no_row_and_no_error tests/test_review_fix_276.py::test_cr01_all_servers_answering_still_closes_a_fixed_finding tests/test_review_fix_276.py::test_cr01_disclosed_on_an_unsigned_zone tests/test_review_fix_276.py::test_cr01_each_unanswered_state_is_disclosed_on_a_signed_zone tests/test_review_fix_276.py::test_cr01_failed_name_lookup_is_disclosed tests/test_review_fix_276.py::test_cr01_finding_words_the_dnskey_check_on_both_surfaces tests/test_review_fix_276.py::test_cr01_hostile_names_are_sanitised_and_bounded tests/test_review_fix_276.py::test_cr01_nxdomain_and_no_ipv4_are_stable_states_not_errors tests/test_review_fix_276.py::test_cr01_server_never_asked_is_disclosed tests/test_review_fix_276.py::test_cr01_silent_server_does_not_close_weak_key_findings tests/test_review_fix_276.py::test_in05_a_check_that_was_not_short_of_time_does_not_suggest_it tests/test_review_fix_276.py::test_in05_recommendation_offers_the_time_budget_when_the_check_ran_out_of_time tests/test_dnssec_truth_276.py::test_unsigned_verdict_is_order_independent tests/test_dnssec_truth_276.py::test_unusable_keys_never_make_a_zone_signed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 14 cited nodes, 20 test items passed in the 276 review fix pass, exit 0 -- covered by `tests/test_review_fix_276.py::test_cr01_all_answering_zone_gains_no_row_and_no_error` and `tests/test_review_fix_276.py::test_cr01_all_servers_answering_still_closes_a_fixed_finding` and `tests/test_review_fix_276.py::test_cr01_disclosed_on_an_unsigned_zone` and `tests/test_review_fix_276.py::test_cr01_each_unanswered_state_is_disclosed_on_a_signed_zone` and `tests/test_review_fix_276.py::test_cr01_failed_name_lookup_is_disclosed` and `tests/test_review_fix_276.py::test_cr01_finding_words_the_dnskey_check_on_both_surfaces` and `tests/test_review_fix_276.py::test_cr01_hostile_names_are_sanitised_and_bounded` and `tests/test_review_fix_276.py::test_cr01_nxdomain_and_no_ipv4_are_stable_states_not_errors` and `tests/test_review_fix_276.py::test_cr01_server_never_asked_is_disclosed` and `tests/test_review_fix_276.py::test_cr01_silent_server_does_not_close_weak_key_findings` and `tests/test_review_fix_276.py::test_in05_a_check_that_was_not_short_of_time_does_not_suggest_it` and `tests/test_review_fix_276.py::test_in05_recommendation_offers_the_time_budget_when_the_check_ran_out_of_time` and `tests/test_dnssec_truth_276.py::test_unsigned_verdict_is_order_independent` and `tests/test_dnssec_truth_276.py::test_unusable_keys_never_make_a_zone_signed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 review fix pass)
+**Notes:** Measured before the fix: a silent second server closed 2 findings (closed 2, items_closed 1) in compute_closure. The new tests fail on the base code (review fix pass, 276-REVIEW-FIX.md).
+
+### UAT-276-15: A Kerberos row with no encryption types never proves a weak etype is gone, and an unreached named realm is a scan error
+
+**ID:** UAT-276-15
+**Title:** A Kerberos row with no encryption types never proves a weak etype is gone, and an unreached named realm is a scan error
+**Maps to:** KERB-07, D-38, review CR-02, IN-01, IN-02, 276 review fix pass
+
+**What to test:** A principal-unknown, KRB-ERROR or unreachable Kerberos row (also one stored before realms_tried existed) refuses Kerberos findings at that host:port in compute_closure, a row with etypes still closes a fixed RC4 finding, other families at the host are unaffected, a realm the host named (reply, placeholder reply, rootDSE) that was not reached or not tried for want of time makes the reported row a counted scan error naming it, principal unknown alone, a silent LDAP port and an unreachable parent-domain guess stay without one, a realm ending in a newline is refused, and a parent-domain guess that answered without pre-authentication reads no_preauth.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_review_fix_276.py::test_cr02_a_row_with_etypes_still_closes_a_fixed_rc4_finding tests/test_review_fix_276.py::test_cr02_b_phase_230_d25_stands_when_no_named_realm_was_lost tests/test_review_fix_276.py::test_cr02_b_realm_not_tried_for_want_of_time_is_named_too tests/test_review_fix_276.py::test_cr02_b_unreached_named_realm_is_a_counted_scan_error tests/test_review_fix_276.py::test_cr02_cut_short_realm_search_does_not_close_a_weak_etype_finding tests/test_review_fix_276.py::test_cr02_old_principal_unknown_row_without_realms_tried_is_refused_too tests/test_review_fix_276.py::test_cr02_other_families_at_the_host_are_unaffected tests/test_review_fix_276.py::test_cr02_per_row_evidence_for_the_kerberos_family_needs_etypes tests/test_review_fix_276.py::test_in01_a_realm_with_a_newline_is_not_valid tests/test_review_fix_276.py::test_in01_valid_realms_are_still_accepted tests/test_review_fix_276.py::test_in02_a_no_preauth_answer_to_the_guess_is_not_recorded_as_etypes
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 11 cited nodes, 18 test items passed in the 276 review fix pass, exit 0 -- covered by `tests/test_review_fix_276.py::test_cr02_a_row_with_etypes_still_closes_a_fixed_rc4_finding` and `tests/test_review_fix_276.py::test_cr02_b_phase_230_d25_stands_when_no_named_realm_was_lost` and `tests/test_review_fix_276.py::test_cr02_b_realm_not_tried_for_want_of_time_is_named_too` and `tests/test_review_fix_276.py::test_cr02_b_unreached_named_realm_is_a_counted_scan_error` and `tests/test_review_fix_276.py::test_cr02_cut_short_realm_search_does_not_close_a_weak_etype_finding` and `tests/test_review_fix_276.py::test_cr02_old_principal_unknown_row_without_realms_tried_is_refused_too` and `tests/test_review_fix_276.py::test_cr02_other_families_at_the_host_are_unaffected` and `tests/test_review_fix_276.py::test_cr02_per_row_evidence_for_the_kerberos_family_needs_etypes` and `tests/test_review_fix_276.py::test_in01_a_realm_with_a_newline_is_not_valid` and `tests/test_review_fix_276.py::test_in01_valid_realms_are_still_accepted` and `tests/test_review_fix_276.py::test_in02_a_no_preauth_answer_to_the_guess_is_not_recorded_as_etypes`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 review fix pass)
+**Notes:** Measured before the fix: a real realm dropped on both transports closed the RC4 finding (closed 1, items_closed 1). The new tests fail on the base code.
+
+### UAT-276-16: Partial DS MISMATCH, partial AD CS searches, dead system resolvers and dead code read and behave as decided
+
+**ID:** UAT-276-16
+**Title:** Partial DS MISMATCH, partial AD CS searches, dead system resolvers and dead code read and behave as decided
+**Maps to:** DNSSEC-08, ADCS-12, D-39, D-40, review WR-01, WR-02, WR-03, IN-03, IN-04, 276 review fix pass
+
+**What to test:** A DS MISMATCH on some nameservers only has its own text and advice (bring the named servers in line, leave the DS alone unless a rollover is in progress) and the every-server and old-row text is unchanged; an AD CS search that fails after returning entries says its checks may be incomplete, before any entry or in an old row it keeps the not-run text; a dead first system resolver no longer makes the zone unreachable at the default 10 s, a healthy first resolver is not slower and the total bound holds; no private DNSSEC scanner function is unused; a non-string stored cause does not raise.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_review_fix_276.py::test_in03_every_private_function_in_the_dnssec_scanner_is_used tests/test_review_fix_276.py::test_in04_a_non_string_cause_in_stored_adcs_json_does_not_raise tests/test_review_fix_276.py::test_wr01_dead_first_resolver_still_reaches_the_second_at_the_default_timeout tests/test_review_fix_276.py::test_wr01_healthy_first_resolver_is_not_slower tests/test_review_fix_276.py::test_wr01_total_bound_still_holds_when_every_resolver_is_dead tests/test_review_fix_276.py::test_wr02_an_old_row_without_the_server_lists_keeps_the_base_text tests/test_review_fix_276.py::test_wr02_every_server_failing_keeps_the_base_text_and_advice tests/test_review_fix_276.py::test_wr02_partial_ds_mismatch_has_its_own_text_and_advice tests/test_review_fix_276.py::test_wr03_a_search_that_fails_after_entries_says_may_be_incomplete tests/test_review_fix_276.py::test_wr03_a_search_that_fails_before_any_entry_says_not_run tests/test_review_fix_276.py::test_wr03_old_rows_without_the_count_keep_their_text tests/test_review_fix_276.py::test_wr03_result_code_after_entries_counts_them_and_says_may_be_incomplete tests/test_review_fix_276.py::test_wr03_result_code_with_no_entry_says_the_checks_were_not_run tests/test_dnssec_truth_276.py::test_chain_is_judged_per_nameserver tests/test_dnssec_truth_276.py::test_several_servers_failing_the_chain_are_all_named
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 15 cited nodes, 22 test items passed in the 276 review fix pass, exit 0 -- covered by `tests/test_review_fix_276.py::test_in03_every_private_function_in_the_dnssec_scanner_is_used` and `tests/test_review_fix_276.py::test_in04_a_non_string_cause_in_stored_adcs_json_does_not_raise` and `tests/test_review_fix_276.py::test_wr01_dead_first_resolver_still_reaches_the_second_at_the_default_timeout` and `tests/test_review_fix_276.py::test_wr01_healthy_first_resolver_is_not_slower` and `tests/test_review_fix_276.py::test_wr01_total_bound_still_holds_when_every_resolver_is_dead` and `tests/test_review_fix_276.py::test_wr02_an_old_row_without_the_server_lists_keeps_the_base_text` and `tests/test_review_fix_276.py::test_wr02_every_server_failing_keeps_the_base_text_and_advice` and `tests/test_review_fix_276.py::test_wr02_partial_ds_mismatch_has_its_own_text_and_advice` and `tests/test_review_fix_276.py::test_wr03_a_search_that_fails_after_entries_says_may_be_incomplete` and `tests/test_review_fix_276.py::test_wr03_a_search_that_fails_before_any_entry_says_not_run` and `tests/test_review_fix_276.py::test_wr03_old_rows_without_the_count_keep_their_text` and `tests/test_review_fix_276.py::test_wr03_result_code_after_entries_counts_them_and_says_may_be_incomplete` and `tests/test_review_fix_276.py::test_wr03_result_code_with_no_entry_says_the_checks_were_not_run` and `tests/test_dnssec_truth_276.py::test_chain_is_judged_per_nameserver` and `tests/test_dnssec_truth_276.py::test_several_servers_failing_the_chain_are_all_named`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 review fix pass)
+**Notes:** The WR-01 tests use loopback UDP stand-ins for two system resolvers (one never answers). The new tests fail on the base code.
+
+### UAT-276-17: Slow, dead and validating resolvers, a lost second realm, and schema gaps in a failed AD CS search are told apart
+
+**ID:** UAT-276-17
+**Title:** Slow, dead and validating resolvers, a lost second realm, and schema gaps in a failed AD CS search are told apart
+**Maps to:** DNSSEC-08, DNSSEC-10, KERB-07, ADCS-12, D-42 to D-46, 276 re-review
+
+**What to test:** System resolvers are asked one at a time, so several slow but working resolvers still find a zone, a dead one is paid for once per zone, and a zone with a broken chain is seen beside a dead resolver; failed, refused and never-made nameserver lookups are disclosed on the system and the configured-resolver path; the recommendation follows the cause; an unreadable DNSKEY record beside a readable one is disclosed and closes nothing; a host-named realm that was not reached beside another realm's encryption types adds one scan-error row and closes nothing; an AD CS schema gap is named even when the search then failed.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_rereview_fix_276.py::test_d42_slow_but_working_resolvers_still_find_the_zone tests/test_rereview_fix_276.py::test_d42_a_broken_chain_is_seen_beside_a_dead_resolver tests/test_rereview_fix_276.py::test_d42_a_dead_resolver_is_paid_for_once_per_zone tests/test_rereview_fix_276.py::test_d42_the_whole_lookup_stays_inside_its_time tests/test_rereview_fix_276.py::test_d42_the_retry_with_checking_disabled_stays_inside_the_share tests/test_rereview_fix_276.py::test_d42_nxdomain_is_an_answer_and_no_other_server_is_asked tests/test_rereview_fix_276.py::test_silent_name_lookup_is_disclosed_on_both_paths tests/test_rereview_fix_276.py::test_refused_name_lookup_is_disclosed_on_both_paths tests/test_rereview_fix_276.py::test_nxdomain_name_is_a_stable_state_on_both_paths tests/test_rereview_fix_276.py::test_name_without_ipv4_is_a_stable_state_on_both_paths tests/test_rereview_fix_276.py::test_names_never_looked_up_are_disclosed_as_out_of_time_on_both_paths tests/test_rereview_fix_276.py::test_d45_silent_server_advice tests/test_rereview_fix_276.py::test_d45_failed_lookup_advice tests/test_rereview_fix_276.py::test_d45_never_asked_server_advice_is_the_time_budget tests/test_rereview_fix_276.py::test_d45_unusable_key_beside_a_usable_one_is_disclosed_and_closes_nothing tests/test_rereview_fix_276.py::test_d43_a_lost_named_realm_is_one_extra_scan_error_row tests/test_rereview_fix_276.py::test_d43_the_lost_realm_does_not_close_its_weak_etype tests/test_rereview_fix_276.py::test_d43_no_extra_row_when_every_named_realm_answered tests/test_rereview_fix_276.py::test_hostile_realm_text_is_cleaned_and_bounded tests/test_rereview_fix_276.py::test_d44_template_schema_gap_is_named_when_the_search_then_fails tests/test_rereview_fix_276.py::test_d44_ca_schema_gap_never_claims_the_entries_were_assessed tests/test_rereview_fix_276.py::test_d44_a_search_that_returned_nothing_adds_no_schema_row tests/test_rereview_fix_276.py::test_d46_partial_mismatch_speaks_only_for_servers_that_answered
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped. 
+
+**Result:** - [x] PASS (2026-12-27 23 cited nodes, 34 test items passed in the 276 re-review fix pass, exit 0 -- covered by `tests/test_rereview_fix_276.py::test_d42_slow_but_working_resolvers_still_find_the_zone` and `tests/test_rereview_fix_276.py::test_d42_a_broken_chain_is_seen_beside_a_dead_resolver` and `tests/test_rereview_fix_276.py::test_d42_a_dead_resolver_is_paid_for_once_per_zone` and `tests/test_rereview_fix_276.py::test_d42_the_whole_lookup_stays_inside_its_time` and `tests/test_rereview_fix_276.py::test_d42_the_retry_with_checking_disabled_stays_inside_the_share` and `tests/test_rereview_fix_276.py::test_d42_nxdomain_is_an_answer_and_no_other_server_is_asked` and `tests/test_rereview_fix_276.py::test_silent_name_lookup_is_disclosed_on_both_paths` and `tests/test_rereview_fix_276.py::test_refused_name_lookup_is_disclosed_on_both_paths` and `tests/test_rereview_fix_276.py::test_nxdomain_name_is_a_stable_state_on_both_paths` and `tests/test_rereview_fix_276.py::test_name_without_ipv4_is_a_stable_state_on_both_paths` and `tests/test_rereview_fix_276.py::test_names_never_looked_up_are_disclosed_as_out_of_time_on_both_paths` and `tests/test_rereview_fix_276.py::test_d45_silent_server_advice` and `tests/test_rereview_fix_276.py::test_d45_failed_lookup_advice` and `tests/test_rereview_fix_276.py::test_d45_never_asked_server_advice_is_the_time_budget` and `tests/test_rereview_fix_276.py::test_d45_unusable_key_beside_a_usable_one_is_disclosed_and_closes_nothing` and `tests/test_rereview_fix_276.py::test_d43_a_lost_named_realm_is_one_extra_scan_error_row` and `tests/test_rereview_fix_276.py::test_d43_the_lost_realm_does_not_close_its_weak_etype` and `tests/test_rereview_fix_276.py::test_d43_no_extra_row_when_every_named_realm_answered` and `tests/test_rereview_fix_276.py::test_hostile_realm_text_is_cleaned_and_bounded` and `tests/test_rereview_fix_276.py::test_d44_template_schema_gap_is_named_when_the_search_then_fails` and `tests/test_rereview_fix_276.py::test_d44_ca_schema_gap_never_claims_the_entries_were_assessed` and `tests/test_rereview_fix_276.py::test_d44_a_search_that_returned_nothing_adds_no_schema_row` and `tests/test_rereview_fix_276.py::test_d46_partial_mismatch_speaks_only_for_servers_that_answered`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 re-review fix pass)
+**Notes:** 22 of the 34 items fail on the code before the pass, and 17 single-line breaks of the new code are each caught. The resolver tests use loopback DNS servers.
+
+### UAT-276-18: A weak Kerberos encryption type is resolved only when its own realm was read again
+
+**ID:** UAT-276-18
+**Title:** A weak Kerberos encryption type is resolved only when its own realm was read again
+**Maps to:** KERB-06, D-47 to D-49, 276 verification
+
+**What to test:** A weak encryption type found in one realm stays open when a later scan reads only another realm at the same host: the first realm answered with an error, was no longer named because the directory was silent, or lost its probe account. When it was found in more than one realm over time, each of them must be read again without the weak type, in one scan or in turn. It is then resolved, also after scans in between that could not read it, after a host was renamed (also when it was found again under the new name), and after an earlier resolution. Other findings at the same host and port are not affected. Upper and lower case do not make a different realm, and a stored scan without a realm keeps the earlier rule.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_kerberos_realm_closure_276.py::test_another_realms_etypes_do_not_close_the_finding tests/test_kerberos_realm_closure_276.py::test_a_realm_no_longer_named_by_a_silent_directory_does_not_close tests/test_kerberos_realm_closure_276.py::test_the_first_realm_losing_its_probe_account_does_not_close tests/test_kerberos_realm_closure_276.py::test_the_same_realm_without_the_weak_etype_still_closes tests/test_kerberos_realm_closure_276.py::test_realm_case_is_not_a_difference tests/test_kerberos_realm_closure_276.py::test_a_stored_scan_without_a_realm_keeps_the_old_rule tests/test_kerberos_realm_closure_276.py::test_a_current_row_without_a_realm_does_not_stand_in_for_a_known_one tests/test_kerberos_realm_closure_276.py::test_every_realm_the_finding_was_seen_in_must_be_read_clean tests/test_kerberos_realm_closure_276.py::test_a_renamed_host_keeps_its_realm_history tests/test_kerberos_realm_closure_276.py::test_one_scan_that_holds_the_finding_open_and_carried_counts_as_a_detection tests/test_kerberos_realm_closure_276.py::test_an_alias_added_after_the_new_name_closed_keeps_the_old_names_realm tests/test_kerberos_realm_closure_276.py::test_each_weak_type_has_its_own_realm_history tests/test_kerberos_realm_closure_276.py::test_the_lost_realm_notice_is_never_a_tracked_finding tests/test_kerberos_realm_closure_276.py::test_another_kind_of_finding_on_port_88_ignores_the_realm tests/test_kerberos_realm_closure_276.py::test_realm_reader
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 15 cited nodes, 36 test items passed in the 276 verification fix, exit 0 -- covered by `tests/test_kerberos_realm_closure_276.py::test_another_realms_etypes_do_not_close_the_finding` and `tests/test_kerberos_realm_closure_276.py::test_a_realm_no_longer_named_by_a_silent_directory_does_not_close` and `tests/test_kerberos_realm_closure_276.py::test_the_first_realm_losing_its_probe_account_does_not_close` and `tests/test_kerberos_realm_closure_276.py::test_the_same_realm_without_the_weak_etype_still_closes` and `tests/test_kerberos_realm_closure_276.py::test_realm_case_is_not_a_difference` and `tests/test_kerberos_realm_closure_276.py::test_a_stored_scan_without_a_realm_keeps_the_old_rule` and `tests/test_kerberos_realm_closure_276.py::test_a_current_row_without_a_realm_does_not_stand_in_for_a_known_one` and `tests/test_kerberos_realm_closure_276.py::test_every_realm_the_finding_was_seen_in_must_be_read_clean` and `tests/test_kerberos_realm_closure_276.py::test_a_renamed_host_keeps_its_realm_history` and `tests/test_kerberos_realm_closure_276.py::test_one_scan_that_holds_the_finding_open_and_carried_counts_as_a_detection` and `tests/test_kerberos_realm_closure_276.py::test_an_alias_added_after_the_new_name_closed_keeps_the_old_names_realm` and `tests/test_kerberos_realm_closure_276.py::test_each_weak_type_has_its_own_realm_history` and `tests/test_kerberos_realm_closure_276.py::test_the_lost_realm_notice_is_never_a_tracked_finding` and `tests/test_kerberos_realm_closure_276.py::test_another_kind_of_finding_on_port_88_ignores_the_realm` and `tests/test_kerberos_realm_closure_276.py::test_realm_reader`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-27  **Tester:** Automated (Phase 276 verification fix)
+**Notes:** The wrong closures were each seen on the code before the fix; the other items guard closures that must still happen. The network is a stand-in; the scanner rows and the closure code are real.
+
+## Series 277: Broker, Certificate Key and API Target Truth (Phase 277 — v5.35)
+
+**Last Updated:** 2026-12-28 (Phase 277 plan 277-08: 22 cases, 19 PASS on cited nodes run in plan 277-08 and on the live lab run of 2026-12-28, and UAT-277-20 to UAT-277-22 SKIP GAP, the Broker, Certificate Key and API Target Truth series)
+
+### UAT-277-01: Broker-only host with an open port is probed and its plaintext broker is found
+
+**ID:** UAT-277-01
+**Title:** Broker-only host with an open port is probed and its plaintext broker is found
+**Maps to:** DETECT-15, D-01, D-21, plan 277-08
+
+**What to test:** A target host whose port scan found only a broker default port open (9092 or 5672) and no TLS listener is probed by the broker scanner, and its plaintext Kafka or AMQP finding is on the report and the dashboard. Hosts are added after today's hosts in target order, only default broker ports are tried, and the drivers are told which hosts were only guessed.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_host_derivation_277.py::test_main_probes_a_host_with_only_9092_open_and_its_finding_is_on_both_surfaces tests/test_broker_host_derivation_277.py::test_main_probes_a_host_with_only_5672_open_and_its_finding_is_on_both_surfaces tests/test_broker_host_derivation_277.py::test_derive_keeps_todays_hosts_first_then_adds_open_hosts_in_target_order tests/test_broker_host_derivation_277.py::test_speculative_host_with_a_real_tls_broker_gets_its_row tests/test_broker_host_derivation_277.py::test_speculative_host_with_a_real_plaintext_redis_gets_its_row tests/test_broker_host_derivation_277.py::test_main_only_default_broker_ports_were_tried_on_the_added_hosts tests/test_broker_host_derivation_277.py::test_main_hands_the_drivers_the_added_hosts_as_speculative_and_no_other
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 9 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_host_derivation_277.py::test_main_probes_a_host_with_only_9092_open_and_its_finding_is_on_both_surfaces` and `tests/test_broker_host_derivation_277.py::test_main_probes_a_host_with_only_5672_open_and_its_finding_is_on_both_surfaces` and `tests/test_broker_host_derivation_277.py::test_derive_keeps_todays_hosts_first_then_adds_open_hosts_in_target_order` and `tests/test_broker_host_derivation_277.py::test_speculative_host_with_a_real_tls_broker_gets_its_row` and `tests/test_broker_host_derivation_277.py::test_speculative_host_with_a_real_plaintext_redis_gets_its_row` and `tests/test_broker_host_derivation_277.py::test_main_only_default_broker_ports_were_tried_on_the_added_hosts` and `tests/test_broker_host_derivation_277.py::test_main_hands_the_drivers_the_added_hosts_as_speculative_and_no_other`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** The probes are real drivers against loopback stand-ins. A refused default port leaves no row.
+
+### UAT-277-02: Hosts with no open port are named in one INFO notice that moves no score
+
+**ID:** UAT-277-02
+**Title:** Hosts with no open port are named in one INFO notice that moves no score
+**Maps to:** DETECT-15, D-02, D-32, plan 277-08
+
+**What to test:** Target hosts with no open port among the scanned ports are named in one INFO finding, Broker scanner did not probe some target hosts, with at most ten names and a count, on the report and the dashboard. It is an advisory, not a scan error, it moves no score, confidence or error rate, and it never calls a host safe. A broker_targets host is probed, not named.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_host_derivation_277.py::test_notice_text_names_ten_then_and_n_more_and_nothing_when_nothing_was_left_out tests/test_broker_host_derivation_277.py::test_notice_is_one_info_coverage_gap_on_the_report_and_on_the_dashboard tests/test_broker_host_derivation_277.py::test_notice_moves_no_score_confidence_error_count_or_probe_error_rate tests/test_broker_host_derivation_277.py::test_notice_never_calls_a_host_that_was_not_probed_safe tests/test_broker_host_derivation_277.py::test_main_names_the_host_with_nothing_open_once_and_it_is_not_an_error tests/test_broker_host_derivation_277.py::test_main_a_broker_targets_host_with_nothing_open_is_probed_not_named tests/test_broker_host_derivation_277.py::test_divergence_family_emits_the_broker_notice_on_both_surfaces tests/test_broker_notice_review_277.py::test_the_ordinary_text_is_unchanged tests/test_broker_notice_review_277.py::test_the_finding_description_is_the_stored_text
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 9 cited nodes, 11 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_host_derivation_277.py::test_notice_text_names_ten_then_and_n_more_and_nothing_when_nothing_was_left_out` and `tests/test_broker_host_derivation_277.py::test_notice_is_one_info_coverage_gap_on_the_report_and_on_the_dashboard` and `tests/test_broker_host_derivation_277.py::test_notice_moves_no_score_confidence_error_count_or_probe_error_rate` and `tests/test_broker_host_derivation_277.py::test_notice_never_calls_a_host_that_was_not_probed_safe` and `tests/test_broker_host_derivation_277.py::test_main_names_the_host_with_nothing_open_once_and_it_is_not_an_error` and `tests/test_broker_host_derivation_277.py::test_main_a_broker_targets_host_with_nothing_open_is_probed_not_named` and `tests/test_broker_host_derivation_277.py::test_divergence_family_emits_the_broker_notice_on_both_surfaces` and `tests/test_broker_notice_review_277.py::test_the_ordinary_text_is_unchanged` and `tests/test_broker_notice_review_277.py::test_the_finding_description_is_the_stored_text`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** The text of the ordinary path is pinned by the last two nodes. The wording of the early-end and resumed paths is UAT-277-19.
+
+### UAT-277-03: A host probed only because a port was open never receives a credential, also with the cleartext opt-in on
+
+**ID:** UAT-277-03
+**Title:** A host probed only because a port was open never receives a credential, also with the cleartext opt-in on
+**Maps to:** DETECT-15, D-22, D-31, plan 277-08
+
+**What to test:** With allow_cleartext_broker_probe on, RabbitMQ credentials and the management request go to the TLS host and to a host named in broker_targets and never to a host added only because some port was open. The greeting a TLS broker row needs carries no credential.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_host_derivation_277.py::test_credential_negative_speculative_host_gets_nothing_and_listed_host_still_does tests/test_broker_host_derivation_277.py::test_management_request_recorder_sees_no_call_for_a_speculative_host tests/test_broker_host_derivation_277.py::test_speculative_host_is_matched_in_the_normalised_form tests/test_broker_host_derivation_277.py::test_main_credential_and_management_request_go_to_the_tls_host_only_with_the_opt_in_on tests/test_broker_tls_family_277.py::test_greeting_sends_only_the_greeting_and_no_credential tests/test_broker_tls_family_277.py::test_greeting_functions_take_no_credential_parameter
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 13 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_host_derivation_277.py::test_credential_negative_speculative_host_gets_nothing_and_listed_host_still_does` and `tests/test_broker_host_derivation_277.py::test_management_request_recorder_sees_no_call_for_a_speculative_host` and `tests/test_broker_host_derivation_277.py::test_speculative_host_is_matched_in_the_normalised_form` and `tests/test_broker_host_derivation_277.py::test_main_credential_and_management_request_go_to_the_tls_host_only_with_the_opt_in_on` and `tests/test_broker_tls_family_277.py::test_greeting_sends_only_the_greeting_and_no_credential` and `tests/test_broker_tls_family_277.py::test_greeting_functions_take_no_credential_parameter`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** A recorder on the management port saw the request for the control host and none for the guessed host.
+
+### UAT-277-04: Ordinary HTTPS or silence on a broker default port of a derived host leaves no broker row
+
+**ID:** UAT-277-04
+**Title:** Ordinary HTTPS or silence on a broker default port of a derived host leaves no broker row
+**Maps to:** DETECT-15, D-21, D-31, plan 277-08
+
+**What to test:** A guessed host with an ordinary HTTPS service on a broker default port, a broker that demands a client certificate, a refused port or a silent default 6380 leaves no broker row and no error row. A port the operator listed for that host keeps its row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_host_derivation_277.py::test_https_peer_on_a_guessed_host_changes_nothing_on_port tests/test_broker_host_derivation_277.py::test_https_peer_class_broker_demanding_a_client_certificate_leaves_no_row tests/test_broker_host_derivation_277.py::test_https_peer_sslyze_api_error_still_asks_the_greeting_on_a_guessed_host tests/test_broker_host_derivation_277.py::test_speculative_6380_that_never_completes_a_handshake_leaves_no_error_row tests/test_broker_host_derivation_277.py::test_speculative_host_with_every_default_port_closed_has_no_row tests/test_broker_host_derivation_277.py::test_speculative_host_keeps_a_port_the_operator_listed_for_it
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 15 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_host_derivation_277.py::test_https_peer_on_a_guessed_host_changes_nothing_on_port` and `tests/test_broker_host_derivation_277.py::test_https_peer_class_broker_demanding_a_client_certificate_leaves_no_row` and `tests/test_broker_host_derivation_277.py::test_https_peer_sslyze_api_error_still_asks_the_greeting_on_a_guessed_host` and `tests/test_broker_host_derivation_277.py::test_speculative_6380_that_never_completes_a_handshake_leaves_no_error_row` and `tests/test_broker_host_derivation_277.py::test_speculative_host_with_every_default_port_closed_has_no_row` and `tests/test_broker_host_derivation_277.py::test_speculative_host_keeps_a_port_the_operator_listed_for_it`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** A broker demanding a client certificate on a host nobody named therefore leaves no row; the guides say to name it in broker_targets.
+
+### UAT-277-05: A host nmap found alive with nothing open is named, with and without other hosts, and a scan with nothing open ends early with the notice
+
+**ID:** UAT-277-05
+**Title:** A host nmap found alive with nothing open is named, with and without other hosts, and a scan with nothing open ends early with the notice
+**Maps to:** DETECT-15, D-32, D-35, plan 277-08
+
+**What to test:** With nmap discovery, a host that answered the liveness check but has no open port is named by the notice, with other hosts and when none has an open port. In the second case the scan ends early, prints the notice and stores it as the detail of the broker phase coverage entry, with no endpoint row. A failed liveness check names nobody.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_host_derivation_277.py::test_nmap_a_host_that_answered_with_nothing_open_is_named_once_a_dead_host_is_not tests/test_broker_host_derivation_277.py::test_nmap_a_broker_targets_host_that_answered_with_nothing_open_is_probed_not_named tests/test_broker_host_derivation_277.py::test_nmap_a_full_slash_24_names_ten_hosts_and_counts_the_rest tests/test_broker_host_derivation_277.py::test_nmap_nothing_open_anywhere_ends_early_and_the_notice_is_the_phase_detail tests/test_broker_host_derivation_277.py::test_nmap_early_end_with_no_responding_host_says_so_and_names_nobody tests/test_broker_host_derivation_277.py::test_nmap_failed_liveness_check_names_nobody_and_failed_sweep_names_its_hosts_not tests/test_broker_host_derivation_277.py::test_nmap_early_end_moves_no_reader_and_serves_the_row tests/test_broker_host_derivation_277.py::test_main_a_scan_with_no_open_host_skips_the_broker_phase_and_keeps_the_notice
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 12 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_host_derivation_277.py::test_nmap_a_host_that_answered_with_nothing_open_is_named_once_a_dead_host_is_not` and `tests/test_broker_host_derivation_277.py::test_nmap_a_broker_targets_host_that_answered_with_nothing_open_is_probed_not_named` and `tests/test_broker_host_derivation_277.py::test_nmap_a_full_slash_24_names_ten_hosts_and_counts_the_rest` and `tests/test_broker_host_derivation_277.py::test_nmap_nothing_open_anywhere_ends_early_and_the_notice_is_the_phase_detail` and `tests/test_broker_host_derivation_277.py::test_nmap_early_end_with_no_responding_host_says_so_and_names_nobody` and `tests/test_broker_host_derivation_277.py::test_nmap_failed_liveness_check_names_nobody_and_failed_sweep_names_its_hosts_not` and `tests/test_broker_host_derivation_277.py::test_nmap_early_end_moves_no_reader_and_serves_the_row` and `tests/test_broker_host_derivation_277.py::test_main_a_scan_with_no_open_host_skips_the_broker_phase_and_keeps_the_notice`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** The nmap runs are stubs; the real early-end path with nmap was also run live in plan 277-07 (scan-nmap-early.log in the untracked evidence directory).
+
+### UAT-277-06: Findings on several broker ports close in one scan and never on another port's evidence
+
+**ID:** UAT-277-06
+**Title:** Findings on several broker ports close in one scan and never on another port's evidence
+**Maps to:** DETECT-17, D-30, plan 277-08
+
+**What to test:** AMQPS 5671 and Redis TLS 6380 close in one scan, the three relabelled lab ports 25671, 26380 and 29093 all close, and a plaintext broker row counts for its own port. Another port's row, a row with a scan error, an unreached port or a scan where the broker phase did not run is no evidence.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_closure_277.py::test_closure_amqps_5671_and_redis_tls_6380_in_one_scan_both_close tests/test_broker_closure_277.py::test_closure_three_relabelled_lab_ports_all_close tests/test_broker_closure_277.py::test_closure_a_scan_with_only_an_amqps_row_closes tests/test_broker_closure_277.py::test_closure_a_plaintext_broker_row_counts_for_its_own_port tests/test_broker_closure_277.py::test_closure_refused_for_a_port_the_rescan_did_not_reach_while_the_others_close tests/test_broker_closure_277.py::test_closure_refused_another_ports_row_is_not_evidence_for_this_port tests/test_broker_closure_277.py::test_closure_refused_when_the_row_at_the_port_has_a_scan_error tests/test_broker_closure_277.py::test_closure_refused_when_the_broker_phase_did_not_run
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 8 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_closure_277.py::test_closure_amqps_5671_and_redis_tls_6380_in_one_scan_both_close` and `tests/test_broker_closure_277.py::test_closure_three_relabelled_lab_ports_all_close` and `tests/test_broker_closure_277.py::test_closure_a_scan_with_only_an_amqps_row_closes` and `tests/test_broker_closure_277.py::test_closure_a_plaintext_broker_row_counts_for_its_own_port` and `tests/test_broker_closure_277.py::test_closure_refused_for_a_port_the_rescan_did_not_reach_while_the_others_close` and `tests/test_broker_closure_277.py::test_closure_refused_another_ports_row_is_not_evidence_for_this_port` and `tests/test_broker_closure_277.py::test_closure_refused_when_the_row_at_the_port_has_a_scan_error` and `tests/test_broker_closure_277.py::test_closure_refused_when_the_broker_phase_did_not_run`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Real rows, real dedupe, real snapshot writer and real closure code. Closing of the weak-cipher finding itself also needs the complete check of UAT-277-14 to UAT-277-16.
+
+### UAT-277-07: The three Redis replies read as three titles and texts but one finding
+
+**ID:** UAT-277-07
+**Title:** The three Redis replies read as three titles and texts but one finding
+**Maps to:** DETECT-16, D-04 to D-06, plan 277-08
+
+**What to test:** A plaintext Redis that answers +PONG keeps the title Plaintext Redis listener (no auth); -NOAUTH, -DENIED and a stored row that did not record the reply read Plaintext Redis listener with the text of what was answered. Both titles share severity, remediation, closure and ticket identity, Trends and Compare key, and the dashboard shows the report's title and text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_redis_reply_kind_277.py::test_pong_keeps_the_title_and_text_it_always_had tests/test_redis_reply_kind_277.py::test_noauth_says_a_password_is_required_and_crosses_in_clear tests/test_redis_reply_kind_277.py::test_denied_says_protected_mode_refused_and_traffic_is_plaintext tests/test_redis_reply_kind_277.py::test_a_row_without_a_recorded_kind_says_so_and_claims_no_state tests/test_redis_reply_kind_277.py::test_ticket_and_closure_fingerprint_is_one_for_both_titles tests/test_redis_reply_kind_277.py::test_a_changed_reply_is_the_same_finding_everywhere tests/test_redis_reply_kind_277.py::test_trends_and_compare_key_is_one_for_both_titles tests/test_redis_reply_kind_277.py::test_dashboard_findings_show_the_report_title_and_text tests/test_redis_reply_kind_277.py::test_plaintext_counter_and_score_inputs_do_not_depend_on_the_kind
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 9 cited nodes, 25 test items passed in plan 277-08, exit 0 -- covered by `tests/test_redis_reply_kind_277.py::test_pong_keeps_the_title_and_text_it_always_had` and `tests/test_redis_reply_kind_277.py::test_noauth_says_a_password_is_required_and_crosses_in_clear` and `tests/test_redis_reply_kind_277.py::test_denied_says_protected_mode_refused_and_traffic_is_plaintext` and `tests/test_redis_reply_kind_277.py::test_a_row_without_a_recorded_kind_says_so_and_claims_no_state` and `tests/test_redis_reply_kind_277.py::test_ticket_and_closure_fingerprint_is_one_for_both_titles` and `tests/test_redis_reply_kind_277.py::test_a_changed_reply_is_the_same_finding_everywhere` and `tests/test_redis_reply_kind_277.py::test_trends_and_compare_key_is_one_for_both_titles` and `tests/test_redis_reply_kind_277.py::test_dashboard_findings_show_the_report_title_and_text` and `tests/test_redis_reply_kind_277.py::test_plaintext_counter_and_score_inputs_do_not_depend_on_the_kind`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** NOAUTH and DENIED were not run against a live server: neither lab Redis has a password and protected mode is off. Only loopback stand-ins and stored rows were used.
+
+### UAT-277-08: A TLS broker on a listed port is named after the family that answers its own greeting
+
+**ID:** UAT-277-08
+**Title:** A TLS broker on a listed port is named after the family that answers its own greeting
+**Maps to:** DETECT-17, D-09, D-23, plan 277-08
+
+**What to test:** On a port listed in broker_targets the scanner finishes the TLS handshake and sends each family's own harmless greeting; the family that answers names the row. A TLS Redis is REDIS-TLS and keeps its own suite also when it accepts only weak suites, an explicit default port answered by another family takes that family, two answers give a fixed order, and one slow case runs real sslyze with all three real drivers.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_tls_family_277.py::test_label_real_drivers_real_dedupe_name_the_family_that_answered tests/test_broker_tls_family_277.py::test_label_weak_suite_redis_is_redis_tls_with_its_real_suite tests/test_broker_tls_family_277.py::test_label_weak_suite_redis_with_real_sslyze_and_all_three_real_drivers tests/test_broker_tls_family_277.py::test_label_explicit_default_port_answered_by_another_family_is_that_family tests/test_broker_tls_family_277.py::test_explicit_default_port_redis_tls_probe_reaches_a_real_tls_redis tests/test_broker_tls_family_277.py::test_label_two_families_answering_gives_a_fixed_order_one_row
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 13 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_tls_family_277.py::test_label_real_drivers_real_dedupe_name_the_family_that_answered` and `tests/test_broker_tls_family_277.py::test_label_weak_suite_redis_is_redis_tls_with_its_real_suite` and `tests/test_broker_tls_family_277.py::test_label_weak_suite_redis_with_real_sslyze_and_all_three_real_drivers` and `tests/test_broker_tls_family_277.py::test_label_explicit_default_port_answered_by_another_family_is_that_family` and `tests/test_broker_tls_family_277.py::test_explicit_default_port_redis_tls_probe_reaches_a_real_tls_redis` and `tests/test_broker_tls_family_277.py::test_label_two_families_answering_gives_a_fixed_order_one_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Live, the lab labels were 26380 REDIS-TLS, 39380 REDIS-TLS, 25671 AMQPS and 29093 KAFKA-TLS in plan 277-07 and again on 2026-12-28 (UAT-277-17).
+
+### UAT-277-09: A broker type that no greeting confirmed is marked as not confirmed, never as a confirmed Kafka
+
+**ID:** UAT-277-09
+**Title:** A broker type that no greeting confirmed is marked as not confirmed, never as a confirmed Kafka
+**Maps to:** DETECT-17, D-10, D-23, plan 277-08
+
+**What to test:** When no family answers, for example because a client certificate is required, the row keeps the port's best-guess label and is marked type not confirmed. The weak-cipher finding text says so in one sentence on both surfaces, only for a marked row, junk in the marker is ignored, and a marked row that is still weak never closes the finding.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_tls_family_277.py::test_label_nobody_answers_keeps_todays_label_marks_it_and_keeps_one_row tests/test_broker_tls_family_277.py::test_label_finding_text_says_unconfirmed_only_for_marked_rows_on_both_surfaces tests/test_broker_tls_family_277.py::test_label_marker_reader_ignores_junk tests/test_broker_tls_family_277.py::test_greeting_client_certificate_required_is_false_and_never_raises tests/test_broker_closure_277.py::test_closure_refused_a_marked_unconfirmed_row_that_is_still_weak_stays_open
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 6 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_tls_family_277.py::test_label_nobody_answers_keeps_todays_label_marks_it_and_keeps_one_row` and `tests/test_broker_tls_family_277.py::test_label_finding_text_says_unconfirmed_only_for_marked_rows_on_both_surfaces` and `tests/test_broker_tls_family_277.py::test_label_marker_reader_ignores_junk` and `tests/test_broker_tls_family_277.py::test_greeting_client_certificate_required_is_false_and_never_raises` and `tests/test_broker_closure_277.py::test_closure_refused_a_marked_unconfirmed_row_that_is_still_weak_stays_open`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** The Motion page does not show the marker yet; that is a ledger row for Phase 279.
+
+### UAT-277-10: An RSA-PSS leaf key is named RSA-PSS and raises the findings of an RSA key on report, dashboard and CBOM
+
+**ID:** UAT-277-10
+**Title:** An RSA-PSS leaf key is named RSA-PSS and raises the findings of an RSA key on report, dashboard and CBOM
+**Maps to:** DETECT-18, D-12 to D-15, D-27, plan 277-08
+
+**What to test:** A leaf certificate whose key is id-RSASSA-PSS is stored as RSA-PSS with its size, and a PSS signature on an RSA key stays RSA. An RSA-PSS key raises the same findings, score, confidence and key counts as an RSA key of that size on the report and the dashboard, the CBOM key reference points at a component that exists, FIPS status and PQC deadline equal RSA, and closure, tickets, Trends and Compare see no change from RSA.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_rsa_pss_keys_277.py::test_record_leaf_cert_stores_rsa_pss_and_size tests/test_rsa_pss_keys_277.py::test_pss_signature_on_a_plain_rsa_key_stays_rsa tests/test_rsa_pss_keys_277.py::test_findings_equal_rsa_on_both_surfaces tests/test_rsa_pss_keys_277.py::test_the_key_finding_is_present_for_rsa_pss tests/test_rsa_pss_keys_277.py::test_score_confidence_and_key_counts_equal_rsa tests/test_rsa_pss_keys_277.py::test_cbom_certificate_key_reference_names_an_existing_component tests/test_rsa_pss_keys_277.py::test_cbom_fips_level_and_deadline_equal_rsa tests/test_rsa_pss_keys_277.py::test_dashboard_label_and_report_inventory_equal_rsa tests/test_rsa_pss_keys_277.py::test_closure_ticket_and_trends_identity_equal_for_a_stored_rsa_row tests/test_rsa_pss_keys_277.py::test_compare_is_silent_for_rsa_to_rsa_pss_and_still_reports_ecdsa
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 10 cited nodes, 30 test items passed in plan 277-08, exit 0 -- covered by `tests/test_rsa_pss_keys_277.py::test_record_leaf_cert_stores_rsa_pss_and_size` and `tests/test_rsa_pss_keys_277.py::test_pss_signature_on_a_plain_rsa_key_stays_rsa` and `tests/test_rsa_pss_keys_277.py::test_findings_equal_rsa_on_both_surfaces` and `tests/test_rsa_pss_keys_277.py::test_the_key_finding_is_present_for_rsa_pss` and `tests/test_rsa_pss_keys_277.py::test_score_confidence_and_key_counts_equal_rsa` and `tests/test_rsa_pss_keys_277.py::test_cbom_certificate_key_reference_names_an_existing_component` and `tests/test_rsa_pss_keys_277.py::test_cbom_fips_level_and_deadline_equal_rsa` and `tests/test_rsa_pss_keys_277.py::test_dashboard_label_and_report_inventory_equal_rsa` and `tests/test_rsa_pss_keys_277.py::test_closure_ticket_and_trends_identity_equal_for_a_stored_rsa_row` and `tests/test_rsa_pss_keys_277.py::test_compare_is_silent_for_rsa_to_rsa_pss_and_still_reports_ecdsa`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Old rows keep RSA until rescanned and the CBOM component name changes from RSA-2048 to RSA-PSS-2048. No lab profile serves an RSA-PSS key, so none was scanned live.
+
+### UAT-277-11: The REST fuzzer sends its probes under the spec's base path and the consent prompt shows it
+
+**ID:** UAT-277-11
+**Title:** The REST fuzzer sends its probes under the spec's base path and the consent prompt shows it
+**Maps to:** FUZZ-12, D-16, D-18, D-29, plan 277-08
+
+**What to test:** The fuzzer reads the base path from the spec (first server of the target host, else the first server, Swagger 2 basePath) and the request that reaches a loopback API is GET /v1/ping, not GET /ping. A root spec still requests the root. The consent prompt prints a Base URL line before the CONFIRM line, an old caller's prompt is unchanged, the JWKS lookup stays at the origin, and the request count is the same with and without a path.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_fuzz_base_path_277.py::test_path_table_good_values tests/test_fuzz_base_path_277.py::test_wire_request_arrives_under_the_spec_base_path tests/test_fuzz_base_path_277.py::test_wire_root_spec_still_requests_root tests/test_fuzz_base_path_277.py::test_prompt_shows_full_base_url_on_its_own_line_before_confirm tests/test_fuzz_base_path_277.py::test_prompt_without_base_url_is_unchanged_for_old_callers tests/test_fuzz_base_path_277.py::test_jwks_is_fetched_once_from_the_origin_even_with_a_base_path tests/test_fuzz_base_path_277.py::test_budget_request_count_is_the_same_with_and_without_a_path tests/test_fuzz_base_path_277.py::test_main_passes_origin_plus_path_never_the_spec_host
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 36 test items passed in plan 277-08, exit 0 -- covered by `tests/test_fuzz_base_path_277.py::test_path_table_good_values` and `tests/test_fuzz_base_path_277.py::test_wire_request_arrives_under_the_spec_base_path` and `tests/test_fuzz_base_path_277.py::test_wire_root_spec_still_requests_root` and `tests/test_fuzz_base_path_277.py::test_prompt_shows_full_base_url_on_its_own_line_before_confirm` and `tests/test_fuzz_base_path_277.py::test_prompt_without_base_url_is_unchanged_for_old_callers` and `tests/test_fuzz_base_path_277.py::test_jwks_is_fetched_once_from_the_origin_even_with_a_base_path` and `tests/test_fuzz_base_path_277.py::test_budget_request_count_is_the_same_with_and_without_a_path` and `tests/test_fuzz_base_path_277.py::test_main_passes_origin_plus_path_never_the_spec_host`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Run through run_scan.main and over a real loopback socket. No live https API was scanned.
+
+### UAT-277-12: A hostile base path in a spec is refused with a stated reason and can never move the host
+
+**ID:** UAT-277-12
+**Title:** A hostile base path in a spec is refused with a stated reason and can never move the host
+**Maps to:** FUZZ-12, D-17, D-26, plan 277-08
+
+**What to test:** A server path with an encoded dot segment, double encoding, a line break, a backslash, a space, non-ASCII text, a bad IPv6 literal, an unsupported scheme, an unusable variable default or a wrong type is refused: probes go to the root, the prompt says why on a Base path note line, control characters are stripped from what is shown, and the scheme, host and port never move.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_fuzz_base_path_277.py::test_malformed_path_gives_root_and_a_fixed_reason tests/test_fuzz_base_path_277.py::test_malformed_hostile_values_never_move_the_origin tests/test_fuzz_base_path_277.py::test_malformed_spec_shapes_never_raise tests/test_fuzz_base_path_277.py::test_wire_hostile_path_requests_root_and_prompt_shows_the_reason tests/test_fuzz_base_path_277.py::test_prompt_shows_the_refusal_reason_before_confirm tests/test_fuzz_base_path_277.py::test_prompt_strips_control_characters_from_the_shown_url_and_note tests/test_fuzz_base_path_277.py::test_main_hostile_path_is_root_with_a_note
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 32 test items passed in plan 277-08, exit 0 -- covered by `tests/test_fuzz_base_path_277.py::test_malformed_path_gives_root_and_a_fixed_reason` and `tests/test_fuzz_base_path_277.py::test_malformed_hostile_values_never_move_the_origin` and `tests/test_fuzz_base_path_277.py::test_malformed_spec_shapes_never_raise` and `tests/test_fuzz_base_path_277.py::test_wire_hostile_path_requests_root_and_prompt_shows_the_reason` and `tests/test_fuzz_base_path_277.py::test_prompt_shows_the_refusal_reason_before_confirm` and `tests/test_fuzz_base_path_277.py::test_prompt_strips_control_characters_from_the_shown_url_and_note` and `tests/test_fuzz_base_path_277.py::test_main_hostile_path_is_root_with_a_note`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** 26 hostile paths and malformed spec shapes; none raises.
+
+### UAT-277-13: Enabling TLS 1.3 beside the same weak TLS 1.2 suites does not close the broker weak-cipher finding
+
+**ID:** UAT-277-13
+**Title:** Enabling TLS 1.3 beside the same weak TLS 1.2 suites does not close the broker weak-cipher finding
+**Maps to:** DETECT-17, D-36, plan 277-08
+
+**What to test:** A broker that enables TLS 1.3 and still accepts the same weak TLS 1.2 suites stores a strong TLS 1.3 suite but the verdict is weak, and the weak-cipher finding does not close. A NULL or clean verdict changes no finding or text; since Phase 278 a weak verdict raises the finding even when a better suite is stored, see UAT-278-20.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_suite_check_277_review.py::test_cr01_enabling_tls13_with_the_weak_tls12_suite_left_does_not_close tests/test_broker_suite_check_277_review.py::test_closure_a_verdict_of_weak_never_closes_even_when_the_stored_suite_is_strong tests/test_broker_suite_check_277_review.py::test_merge_a_row_that_stored_a_flagged_suite_is_weak_even_when_another_says_clean tests/test_broker_suite_check_277_review.py::test_findings_and_their_texts_do_not_depend_on_the_verdict
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 6 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_suite_check_277_review.py::test_cr01_enabling_tls13_with_the_weak_tls12_suite_left_does_not_close` and `tests/test_broker_suite_check_277_review.py::test_closure_a_verdict_of_weak_never_closes_even_when_the_stored_suite_is_strong` and `tests/test_broker_suite_check_277_review.py::test_merge_a_row_that_stored_a_flagged_suite_is_weak_even_when_another_says_clean` and `tests/test_broker_suite_check_277_review.py::test_findings_and_their_texts_do_not_depend_on_the_verdict`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Before the review fix this sequence closed the finding (closed 1). A real server shows it live: UAT-277-17. The verdict column is named tls_suite_check since Phase 278 and email rows carry it too.
+
+### UAT-277-14: A weak suite accepted only on TLS 1.0 or 1.1 keeps the broker finding open and a partial check never counts as clean
+
+**ID:** UAT-277-14
+**Title:** A weak suite accepted only on TLS 1.0 or 1.1 keeps the broker finding open and a partial check never counts as clean
+**Maps to:** DETECT-17, D-41, plan 277-08
+
+**What to test:** The suite enumeration requests TLS 1.0, 1.1, 1.2 and 1.3. Clean needs all four finished, at least one accepted suite and none weak. A weak suite only on TLS 1.0 or 1.1 gives weak, a command that did not finish gives no verdict, and the old versions never change the stored version, suite or certificate. A real TLS 1.0 only server and a real TLS 1.0 to 1.3 server were checked.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_suite_check_d41_277_review.py::test_the_enumeration_requests_all_four_cipher_commands tests/test_broker_suite_check_d41_277_review.py::test_all_four_finished_nothing_flagged_is_clean tests/test_broker_suite_check_d41_277_review.py::test_a_weak_suite_only_on_tls10_beside_a_clean_tls12_is_weak tests/test_broker_suite_check_d41_277_review.py::test_a_weak_suite_only_on_tls11_is_weak tests/test_broker_suite_check_d41_277_review.py::test_a_command_that_did_not_finish_leaves_the_verdict_null tests/test_broker_suite_check_d41_277_review.py::test_no_accepted_suite_in_any_version_is_not_clean tests/test_broker_suite_check_d41_277_review.py::test_the_old_versions_never_reach_the_stored_row tests/test_broker_suite_check_d41_277_review.py::test_real_tls10_only_server_with_a_weak_suite_is_weak tests/test_broker_suite_check_d41_277_review.py::test_real_server_offering_tls10_to_tls13_stores_the_same_row_as_before tests/test_broker_suite_check_d41_277_review.py::test_redis_verdict_needs_the_handshake_version_among_the_accepted
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 10 cited nodes, 17 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_suite_check_d41_277_review.py::test_the_enumeration_requests_all_four_cipher_commands` and `tests/test_broker_suite_check_d41_277_review.py::test_all_four_finished_nothing_flagged_is_clean` and `tests/test_broker_suite_check_d41_277_review.py::test_a_weak_suite_only_on_tls10_beside_a_clean_tls12_is_weak` and `tests/test_broker_suite_check_d41_277_review.py::test_a_weak_suite_only_on_tls11_is_weak` and `tests/test_broker_suite_check_d41_277_review.py::test_a_command_that_did_not_finish_leaves_the_verdict_null` and `tests/test_broker_suite_check_d41_277_review.py::test_no_accepted_suite_in_any_version_is_not_clean` and `tests/test_broker_suite_check_d41_277_review.py::test_the_old_versions_never_reach_the_stored_row` and `tests/test_broker_suite_check_d41_277_review.py::test_real_tls10_only_server_with_a_weak_suite_is_weak` and `tests/test_broker_suite_check_d41_277_review.py::test_real_server_offering_tls10_to_tls13_stores_the_same_row_as_before` and `tests/test_broker_suite_check_d41_277_review.py::test_redis_verdict_needs_the_handshake_version_among_the_accepted`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Per-version suite lists use sslyze result stand-ins; one server context cannot offer a weak suite on 1.0 only.
+
+### UAT-277-15: A default Redis port closes only when it answered the greeting and a full check found nothing weak, also after it was unlisted
+
+**ID:** UAT-277-15
+**Title:** A default Redis port closes only when it answered the greeting and a full check found nothing weak, also after it was unlisted
+**Maps to:** DETECT-17, D-37, plan 277-08
+
+**What to test:** A default Redis port (6379 or 6380) nobody listed is enumerated once, only after the PING was answered, never on a guessed silent host. A port that was listed and is unlisted later, or an RSA-only port that gains an ECDHE suite while keeping a weak one, does not close. A real fix closes, sslyze failing refuses, and a row stored before the column never closes.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_suite_check_277_review.py::test_cr02_a_listed_port_unlisted_later_does_not_close tests/test_broker_suite_check_277_review.py::test_cr02_an_rsa_only_default_port_that_gains_an_ecdhe_suite_does_not_close tests/test_broker_suite_check_277_review.py::test_a_real_fix_on_a_default_redis_port_closes tests/test_broker_suite_check_277_review.py::test_sslyze_failing_on_a_default_redis_port_refuses tests/test_broker_suite_check_277_review.py::test_redis_driver_enumerates_a_default_port_once_after_the_ping tests/test_broker_suite_check_277_review.py::test_redis_driver_does_not_enumerate_a_port_that_did_not_answer_the_ping tests/test_broker_suite_check_277_review.py::test_redis_driver_does_not_enumerate_a_guessed_host_that_stayed_silent tests/test_broker_suite_check_277_review.py::test_closure_a_row_from_before_the_column_never_closes_the_weak_cipher_finding
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 10 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_suite_check_277_review.py::test_cr02_a_listed_port_unlisted_later_does_not_close` and `tests/test_broker_suite_check_277_review.py::test_cr02_an_rsa_only_default_port_that_gains_an_ecdhe_suite_does_not_close` and `tests/test_broker_suite_check_277_review.py::test_a_real_fix_on_a_default_redis_port_closes` and `tests/test_broker_suite_check_277_review.py::test_sslyze_failing_on_a_default_redis_port_refuses` and `tests/test_broker_suite_check_277_review.py::test_redis_driver_enumerates_a_default_port_once_after_the_ping` and `tests/test_broker_suite_check_277_review.py::test_redis_driver_does_not_enumerate_a_port_that_did_not_answer_the_ping` and `tests/test_broker_suite_check_277_review.py::test_redis_driver_does_not_enumerate_a_guessed_host_that_stayed_silent` and `tests/test_broker_suite_check_277_review.py::test_closure_a_row_from_before_the_column_never_closes_the_weak_cipher_finding`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** The default Redis port in these tests is a free port patched into the default list; 6380 itself is never bound.
+
+### UAT-277-16: A real fix on a listed broker port closes the weak-cipher finding and a failed check refuses it
+
+**ID:** UAT-277-16
+**Title:** A real fix on a listed broker port closes the weak-cipher finding and a failed check refuses it
+**Maps to:** DETECT-17, D-36, D-30, plan 277-08
+
+**What to test:** A real fix on a listed broker port closes the weak-cipher finding when the rescan finished a complete check, one complete enumeration is enough, a cipher command that did not finish refuses, a row with an sslyze fallback closes no title, other titles of the port keep today's rule, and host aliases are read on the current name.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_suite_check_277_review.py::test_a_real_fix_on_a_listed_port_closes tests/test_broker_suite_check_277_review.py::test_a_row_with_sslyze_fallback_set_closes_no_title tests/test_broker_suite_check_277_review.py::test_closure_other_titles_of_the_port_keep_todays_rule tests/test_broker_suite_check_277_review.py::test_closure_host_aliases_close_on_a_clean_verdict_of_the_current_name tests/test_broker_closure_277.py::test_closure_refused_when_a_cipher_command_did_not_complete tests/test_broker_closure_277.py::test_closure_one_complete_enumeration_is_enough
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 6 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_suite_check_277_review.py::test_a_real_fix_on_a_listed_port_closes` and `tests/test_broker_suite_check_277_review.py::test_a_row_with_sslyze_fallback_set_closes_no_title` and `tests/test_broker_suite_check_277_review.py::test_closure_other_titles_of_the_port_keep_todays_rule` and `tests/test_broker_suite_check_277_review.py::test_closure_host_aliases_close_on_a_clean_verdict_of_the_current_name` and `tests/test_broker_closure_277.py::test_closure_refused_when_a_cipher_command_did_not_complete` and `tests/test_broker_closure_277.py::test_closure_one_complete_enumeration_is_enough`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Real drivers, real sslyze and loopback peers.
+
+### UAT-277-17: A real fix on a live broker port closes the weak-cipher finding and enabling TLS 1.3 does not
+
+**ID:** UAT-277-17
+**Title:** A real fix on a live broker port closes the weak-cipher finding and enabling TLS 1.3 does not
+**Maps to:** DETECT-17, D-36, D-41, plan 277-08
+
+**What to test:** Bring up the broker and redis-tls lab profiles and scan them with the real scanner into scratch databases, with every broker port listed in broker_targets and scan.ports_tls. Record the stored label, suite and verdict of each TLS broker port. Change the redis-tls container at run time only, rescan the same database, and check which findings close; then do the opposite on a fresh database: weak suites kept, TLS 1.3 enabled.
+
+**Steps:**
+```
+cd quantum-chaos-enterprise-lab && PROFILE_ARGS="--profile broker --profile redis-tls" ./lab.sh up
+.venv/bin/python run_scan.py --quiet --config <scratch config with tls_enum_mode deep> --allow-internal-targets
+docker exec chaoslab-redis-tls-1 redis-cli -p 6379 CONFIG SET tls-ciphers "ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256"
+(rescan into the same scratch database; scratch output directory and database, never quirk-output/quirk.db)
+```
+
+**Pass Criteria:** The finding on 39380 is closed by the rescan and the findings on 25671, 26380 and 29093 stay open; with TLS 1.3 enabled and the weak suites kept nothing closes.
+
+**Result:** - [x] PASS (live run 2026-12-28 at f9cb25ea against the chaos lab broker and redis-tls profiles with scratch databases under /Volumes/Digs-1TB/tmp-pytest/277-lab2: the four TLS broker ports stored 25671 AMQPS 26380 REDIS-TLS 29093 KAFKA-TLS and 39380 REDIS-TLS with an empty sslyze_fallback and broker_suite_check weak; after a run-time change of the redis-tls container to ECDHE-RSA GCM suites only, confirmed by openssl s_client refusing AES128-SHA, a deep TLS rescan closed the finding on 39380 and left the other three open, while a fast-mode rescan left it not_observed because the TLS scanner also reports that port; with TLS 1.3 enabled and the weak TLS 1.2 suites kept the stored suite became TLS_AES_256_GCM_SHA384 and the finding did not close; the four brokers stayed healthy after 400 extra connections per port; evidence .planning/phases/277-broker-certificate-key-api-target-truth/277-evidence/lab-review.txt)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** In the default fast TLS mode the same fix leaves the finding on 39380 not_observed with refused 2, because the TLS scanner also reports that port and its findings close only in deep mode (scan.tls_enum_mode: deep); this is documented in the operators guide. The broker phase took 230 s on the eight-port scan, as before the review fix. Evidence is untracked, in .planning/phases/277-broker-certificate-key-api-target-truth/277-evidence/lab-review.txt; the container was changed at run time only and no lab file was edited. The stored verdict column read broker_suite_check on 2026-12-28 and is named tls_suite_check since Phase 278; the live run is a record of that day. The 2026-12-28 closure run on the Phase 278 tree is in UAT-278-30.
+
+### UAT-277-18: Broker TLS rows with no version never stand beside a successful row of the same host and port
+
+**ID:** UAT-277-18
+**Title:** Broker TLS rows with no version never stand beside a successful row of the same host and port
+**Maps to:** DETECT-17, D-39, plan 277-08
+
+**What to test:** A TLS 1.0 only Redis on a listed port gives one row named Redis, bare TLS rows with neither a version nor an error never stand beside a successful row at the same host and port whatever the driver order, other ports are untouched, and when no driver got a version one row stays.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_wr01_bare_rows_277_review.py::test_a_tls10_only_redis_on_a_listed_port_is_one_row_named_redis tests/test_broker_wr01_bare_rows_277_review.py::test_bare_rows_beside_a_successful_row_are_dropped_whatever_the_driver_order tests/test_broker_wr01_bare_rows_277_review.py::test_bare_rows_on_another_port_are_not_touched_by_a_success_elsewhere tests/test_broker_wr01_bare_rows_277_review.py::test_no_driver_got_a_version_one_row_stays tests/test_broker_wr01_bare_rows_277_review.py::test_no_driver_got_a_version_the_one_that_answered_its_greeting_stays tests/test_broker_wr01_bare_rows_277_review.py::test_the_dedupe_is_idempotent_for_bare_rows tests/test_broker_wr01_bare_rows_277_review.py::test_an_error_row_is_never_taken_for_a_bare_row
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 7 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_wr01_bare_rows_277_review.py::test_a_tls10_only_redis_on_a_listed_port_is_one_row_named_redis` and `tests/test_broker_wr01_bare_rows_277_review.py::test_bare_rows_beside_a_successful_row_are_dropped_whatever_the_driver_order` and `tests/test_broker_wr01_bare_rows_277_review.py::test_bare_rows_on_another_port_are_not_touched_by_a_success_elsewhere` and `tests/test_broker_wr01_bare_rows_277_review.py::test_no_driver_got_a_version_one_row_stays` and `tests/test_broker_wr01_bare_rows_277_review.py::test_no_driver_got_a_version_the_one_that_answered_its_greeting_stays` and `tests/test_broker_wr01_bare_rows_277_review.py::test_the_dedupe_is_idempotent_for_bare_rows` and `tests/test_broker_wr01_bare_rows_277_review.py::test_an_error_row_is_never_taken_for_a_bare_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Found by the code review as WR-01: before the fix a KAFKA-TLS and an AMQPS row without a version stood beside the REDIS-TLS row.
+
+### UAT-277-19: The early-end and resumed-scan notices say only what is true on their path
+
+**ID:** UAT-277-19
+**Title:** The early-end and resumed-scan notices say only what is true on their path
+**Maps to:** DETECT-15, D-35, D-40, plan 277-08
+
+**What to test:** When the scan ended early the notice says so and does not advise naming a host that is already named; when the scan was resumed it says no open port is on record, not that none was found. The printed line, the stored phase detail, the report finding and the dashboard finding carry the same text, and a resumed scan names each host once.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_notice_review_277.py::test_early_end_text_does_not_advise_naming_and_says_the_scan_ended_before_the_broker_check tests/test_broker_notice_review_277.py::test_resumed_text_says_no_open_port_is_on_record_not_that_none_was_found tests/test_broker_notice_review_277.py::test_early_end_with_a_named_host_prints_and_stores_the_same_text tests/test_broker_notice_review_277.py::test_early_end_through_main_stores_the_early_text tests/test_broker_notice_review_277.py::test_resumed_scan_names_hosts_with_the_resumed_text_in_every_surface tests/test_broker_host_derivation_277.py::test_notice_survives_a_resume_once_in_the_rabbit_list_and_never_in_the_email_list tests/test_broker_host_derivation_277.py::test_nmap_resume_names_the_current_hosts_in_the_one_row_and_a_new_open_port_replaces_it
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 7 test items passed in plan 277-08, exit 0 -- covered by `tests/test_broker_notice_review_277.py::test_early_end_text_does_not_advise_naming_and_says_the_scan_ended_before_the_broker_check` and `tests/test_broker_notice_review_277.py::test_resumed_text_says_no_open_port_is_on_record_not_that_none_was_found` and `tests/test_broker_notice_review_277.py::test_early_end_with_a_named_host_prints_and_stores_the_same_text` and `tests/test_broker_notice_review_277.py::test_early_end_through_main_stores_the_early_text` and `tests/test_broker_notice_review_277.py::test_resumed_scan_names_hosts_with_the_resumed_text_in_every_surface` and `tests/test_broker_host_derivation_277.py::test_notice_survives_a_resume_once_in_the_rabbit_list_and_never_in_the_email_list` and `tests/test_broker_host_derivation_277.py::test_nmap_resume_names_the_current_hosts_in_the_one_row_and_a_new_open_port_replaces_it`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Adding the port to scan.ports_tls, which the early-end text advises, helps in the default and custom nmap port scopes only, not with top1000 or all; the guides say so and the ledger holds a row.
+
+### UAT-277-20: Weak cipher suite on email TLS endpoint can close when TLS 1.3 is enabled and the weak TLS 1.2 suites stay
+
+**ID:** UAT-277-20
+**Title:** Weak cipher suite on email TLS endpoint can close when TLS 1.3 is enabled and the weak TLS 1.2 suites stay
+**Maps to:** DETECT-17, D-36, ledger 261228-email-weak-cipher-closes-when-tls13-enabled
+
+**What to test:** Scan an implicit-TLS mail peer that accepts a weak TLS 1.2 suite, enable TLS 1.3 beside it and rescan. The finding should stay open.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_closure_278.py::test_tls13_enabled_but_the_weak_suite_still_accepted_stays_open_on_25_and_on_465
+```
+
+**Pass Criteria:** The weak-cipher finding of the email TLS endpoint stays open while a weak suite is still accepted.
+
+**Result:** - [x] PASS (2026-12-28 1 cited nodes, 1 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_closure_278.py::test_tls13_enabled_but_the_weak_suite_still_accepted_stays_open_on_25_and_on_465`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Found by the Phase 277 code review follow-up, not fixed here (out of scope). Ledger row 261228-email-weak-cipher-closes-when-tls13-enabled. The generic TLS scanner is not affected, as its weak-cipher findings read the whole enumeration. Closed by Phase 278: the email scanner now keeps a verdict from the complete check of every suite, so the finding stays open, see UAT-278-29. The old probe file is evidence of the defect only.
+
+### UAT-277-21: A broker that accepts a weak suite beside a better stored suite raises the weak-cipher finding
+
+**ID:** UAT-277-21
+**Title:** A broker that accepts a weak suite beside a better stored suite raises the weak-cipher finding
+**Maps to:** DETECT-17, D-38, ledger 261228-broker-weak-suite-not-stored-raises-no-finding
+
+**What to test:** Scan a TLS broker that negotiates TLS 1.3 first and still accepts weak TLS 1.2 suites. The finding Weak cipher suite on broker TLS endpoint should be raised.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite
+```
+
+**Pass Criteria:** The weak-cipher finding is raised for a broker that accepts a weak suite in any version.
+
+**Result:** - [x] PASS (2026-12-28 1 cited nodes, 1 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rsa_key_exchange]`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Decision D-38. Ledger row 261228-broker-weak-suite-not-stored-raises-no-finding, Phase 278 (scoring 4.3). Seen live on 2026-12-28: with TLS 1.3 enabled the lab Redis raised no weak-cipher finding on 39380. Closed by Phase 278 D-18, see UAT-278-20 and UAT-278-22 to UAT-278-26; the broker finding and the broker counter now agree.
+
+### UAT-277-22: A live Redis that answers -NOAUTH or -DENIED is titled Plaintext Redis listener
+
+**ID:** UAT-277-22
+**Title:** A live Redis that answers -NOAUTH or -DENIED is titled Plaintext Redis listener
+**Maps to:** DETECT-16, D-04, plan 277-08
+
+**What to test:** Scan a Redis server that requires a password (NOAUTH) and one in protected mode that refuses the scanner's address (DENIED). The finding reads Plaintext Redis listener with the matching text.
+
+**Steps:**
+```
+(not run: needs a Redis with requirepass or a protected-mode Redis reachable from a non-loopback address, which the lab does not provide)
+```
+
+**Pass Criteria:** The finding title is Plaintext Redis listener and the text names the reply.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: neither lab Redis has a password and protected mode is off, so a live -NOAUTH or -DENIED reply was not produced; UAT-277-07 covers the titles with loopback stand-ins and stored rows)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 277 plan 277-08)
+**Notes:** Said in plan 277-04 and plan 277-07 as not run. The lab services have no password; a lab profile with a password would be a new profile and is not part of this phase.
+
+## Series 278: OpenAPI Findings and Scoring 4.3 (Phase 278 — v5.35)
+
+One case per observable behaviour of Phase 278. A PASS cites only tests that were run in plan 278-11 at the commit named in the case, nothing else counts. What was not shown is SKIP with GAP and the reason. Plan 278-11 ran the nodes on 2026-12-28. UAT-278-53 to UAT-278-66 were added by the review fixes (278-12 to 278-14): their nodes were run again on 2026-12-28 at 9c094041, on sslyze 6.3.1 and on sslyze 7.1.0.
+
+### UAT-278-01: A server URL is stored as host and the declared port, or the scheme default only when none is declared
+
+**ID:** UAT-278-01
+**Title:** A server URL is stored as host and the declared port, or the scheme default only when none is declared
+**Maps to:** SPEC-05, D-01, plan 278-11
+
+**What to test:** Scan an OpenAPI spec whose server is http://api.example.com:8080/v1. The OPENAPI row holds host api.example.com and port 8080, not a host column of api.example.com:8080 and port 80. A server with no port gets 80 for http and 443 for https. An IPv6 literal is stored without brackets and its port is kept, server variables take their defaults, and two entries that differ only in the path are one row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_authority_278.py::test_server_url_gives_host_and_declared_port tests/test_openapi_authority_278.py::test_variables_take_their_default tests/test_openapi_rows_278.py::test_http_server_with_port_is_stored_as_host_and_port tests/test_openapi_rows_278.py::test_http_server_without_port_uses_80_only_then tests/test_openapi_rows_278.py::test_ipv6_literal_is_stored_without_brackets_and_port tests/test_openapi_rows_278.py::test_server_variables_are_expanded_for_the_row tests/test_openapi_rows_278.py::test_servers_that_differ_only_in_path_give_one_row
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 20 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_authority_278.py::test_server_url_gives_host_and_declared_port` and `tests/test_openapi_authority_278.py::test_variables_take_their_default` and `tests/test_openapi_rows_278.py::test_http_server_with_port_is_stored_as_host_and_port` and `tests/test_openapi_rows_278.py::test_http_server_without_port_uses_80_only_then` and `tests/test_openapi_rows_278.py::test_ipv6_literal_is_stored_without_brackets_and_port` and `tests/test_openapi_rows_278.py::test_server_variables_are_expanded_for_the_row` and `tests/test_openapi_rows_278.py::test_servers_that_differ_only_in_path_give_one_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Rows stored by older scans are read by the same helper, so they show the same host and port and nothing stored is rewritten, see UAT-278-45.
+
+### UAT-278-02: User information in a server URL is never stored and never printed
+
+**ID:** UAT-278-02
+**Title:** User information in a server URL is never stored and never printed
+**Maps to:** SPEC-05, D-01, D-51, plan 278-11
+
+**What to test:** A server URL of the form http://user:pw@api.example.com:8080 is stored without user:pw. No column of an OPENAPI row, no log line of the validator, no report format, no API response and no export holds it, also when an older stored row still carries it in the host column.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_authority_278.py::test_userinfo_is_dropped_and_never_stored tests/test_openapi_authority_278.py::test_userinfo_is_cut_before_variables_are_expanded tests/test_openapi_rows_278.py::test_no_column_of_any_row_holds_userinfo tests/test_openapi_rows_278.py::test_validator_warning_log_holds_no_userinfo tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_reaches_no_report_format tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_reaches_no_api_response_or_export tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_is_not_rewritten tests/test_openapi_surfaces_278.py::test_session_target_fallback_and_compare_hosts_show_no_userinfo
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 21 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_authority_278.py::test_userinfo_is_dropped_and_never_stored` and `tests/test_openapi_authority_278.py::test_userinfo_is_cut_before_variables_are_expanded` and `tests/test_openapi_rows_278.py::test_no_column_of_any_row_holds_userinfo` and `tests/test_openapi_rows_278.py::test_validator_warning_log_holds_no_userinfo` and `tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_reaches_no_report_format` and `tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_reaches_no_api_response_or_export` and `tests/test_openapi_surfaces_278.py::test_sentinel_in_a_stored_row_is_not_rewritten` and `tests/test_openapi_surfaces_278.py::test_session_target_fallback_and_compare_hosts_show_no_userinfo`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** A hostile server text, path or security scheme name is cleaned of control characters and the table separator when the row is written.
+
+### UAT-278-03: A Swagger 2 spec raises the same plaintext server row as OpenAPI 3
+
+**ID:** UAT-278-03
+**Title:** A Swagger 2 spec raises the same plaintext server row as OpenAPI 3
+**Maps to:** SPEC-05, D-28, plan 278-11
+
+**What to test:** A Swagger 2 spec with host, basePath and schemes containing http gives a plaintext server row. A spec with no schemes, or no host, raises nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_authority_278.py::test_swagger2_host_basepath_and_schemes_give_the_same_record_as_openapi3 tests/test_openapi_authority_278.py::test_swagger2_absent_or_unusable_schemes_or_host_give_nothing_and_raise_nothing tests/test_openapi_rows_278.py::test_swagger2_gives_the_same_rows_as_openapi3 tests/test_openapi_rows_278.py::test_swagger2_without_http_scheme_or_host_raises_no_plaintext_row
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 17 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_authority_278.py::test_swagger2_host_basepath_and_schemes_give_the_same_record_as_openapi3` and `tests/test_openapi_authority_278.py::test_swagger2_absent_or_unusable_schemes_or_host_give_nothing_and_raise_nothing` and `tests/test_openapi_rows_278.py::test_swagger2_gives_the_same_rows_as_openapi3` and `tests/test_openapi_rows_278.py::test_swagger2_without_http_scheme_or_host_raises_no_plaintext_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Closes the ledger row about Swagger 2 schemes on the branch only, the row stays OPEN until the milestone PR merges.
+
+### UAT-278-04: A plaintext server on loopback is an INFO row and raises no finding, any other host is HIGH
+
+**ID:** UAT-278-04
+**Title:** A plaintext server on loopback is an INFO row and raises no finding, any other host is HIGH
+**Maps to:** SPEC-04, D-07, plan 278-11
+
+**What to test:** A server on localhost, a name under .localhost, 127.0.0.0/8 or ::1 is a development entry: an INFO row, no finding. A private address such as 10.0.0.5, and a look-alike name such as localhost.example.com, still raise the HIGH finding.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_authority_278.py::test_loopback_hosts tests/test_openapi_authority_278.py::test_not_loopback_hosts tests/test_openapi_rows_278.py::test_plaintext_server_on_loopback_is_stored_as_info tests/test_openapi_rows_278.py::test_every_other_plaintext_server_stays_high_private_addresses_included tests/test_openapi_findings_278.py::test_loopback_server_raises_no_plaintext_finding tests/test_openapi_findings_278.py::test_private_and_lookalike_servers_stay_high
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 39 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_authority_278.py::test_loopback_hosts` and `tests/test_openapi_authority_278.py::test_not_loopback_hosts` and `tests/test_openapi_rows_278.py::test_plaintext_server_on_loopback_is_stored_as_info` and `tests/test_openapi_rows_278.py::test_every_other_plaintext_server_stays_high_private_addresses_included` and `tests/test_openapi_findings_278.py::test_loopback_server_raises_no_plaintext_finding` and `tests/test_openapi_findings_278.py::test_private_and_lookalike_servers_stay_high`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Old rows get the same rule when read.
+
+### UAT-278-05: Both OpenAPI findings read the same on the report, the dashboard and the print page
+
+**ID:** UAT-278-05
+**Title:** Both OpenAPI findings read the same on the report, the dashboard and the print page
+**Maps to:** SPEC-04, D-04, D-05, plan 278-11
+
+**What to test:** One HIGH titled API spec declares a plaintext HTTP server and one MEDIUM titled API operations without authentication, with equal host, port, severity, description and recommendation from the report deriver and the dashboard deriver. The titles carry no count, host or path, the text says it was read from the spec and not tested against the server, and no quantum sentence appears. The finding list, Technical, HTML, DOCX, Executive, the dashboard list and the print page show each once.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_findings_278.py::test_new_rows_give_one_high_and_one_medium_with_equal_text_on_both_derivers tests/test_openapi_findings_278.py::test_titles_carry_no_count_host_or_path_and_texts_carry_no_quantum_sentence tests/test_openapi_findings_278.py::test_one_row_per_title_has_the_spec_row_as_source_on_the_dashboard tests/test_openapi_surfaces_278.py::test_surface_lists_both_findings_once tests/test_openapi_surfaces_278.py::test_rendered_reports_show_both_findings_once tests/test_openapi_surfaces_278.py::test_dashboard_list_and_storyline_by_finding_key
+cd src/dashboard && npx vitest run src/pages/__tests__/print-openapi-findings-278.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 14 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_findings_278.py::test_new_rows_give_one_high_and_one_medium_with_equal_text_on_both_derivers` and `tests/test_openapi_findings_278.py::test_titles_carry_no_count_host_or_path_and_texts_carry_no_quantum_sentence` and `tests/test_openapi_findings_278.py::test_one_row_per_title_has_the_spec_row_as_source_on_the_dashboard` and `tests/test_openapi_surfaces_278.py::test_surface_lists_both_findings_once` and `tests/test_openapi_surfaces_278.py::test_rendered_reports_show_both_findings_once` and `tests/test_openapi_surfaces_278.py::test_dashboard_list_and_storyline_by_finding_key` and `src/dashboard/src/pages/__tests__/print-openapi-findings-278.test.tsx::"renders both titles with severity, host and port on the same row"` and `src/dashboard/src/pages/__tests__/print-openapi-findings-278.test.tsx::"shows no quantum-risk sentence, no http_creds finding and no empty-findings placeholder"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The print page is the React page, covered by two vitest tests. Limit: the HTML report cuts a long description at 200 characters, so the not tested sentence can be cut off there.
+
+### UAT-278-06: All operations without a security requirement are one finding per API with a bounded list
+
+**ID:** UAT-278-06
+**Title:** All operations without a security requirement are one finding per API with a bounded list
+**Maps to:** SPEC-05, SPEC-04, D-02, D-50, plan 278-11
+
+**What to test:** A spec with three operations without a security requirement gives one row and one MEDIUM finding that says 3 operations and lists METHOD path entries. 5000 operations give one bounded row that says how many are not listed. Two scans of one API show the largest count and that scan's paths, and say how many scans declare it.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_rows_278.py::test_unauthenticated_operations_are_one_row_with_total_and_list tests/test_openapi_rows_278.py::test_5000_operations_give_one_bounded_row_that_says_how_many_are_left_out tests/test_openapi_rows_278.py::test_long_operation_path_is_cut_to_200_characters tests/test_openapi_findings_278.py::test_medium_one_per_host_port_largest_count_that_scans_paths_and_the_scan_count tests/test_openapi_findings_278.py::test_medium_two_unnamed_apis_are_one_medium_with_the_largest_count tests/test_openapi_findings_278.py::test_medium_same_api_in_two_scans_with_equal_counts_is_stable_in_any_order tests/test_openapi_untrusted_text_278.py::test_5000_operations_with_long_paths_give_the_total_and_a_bounded_list_in_the_same_format tests/test_openapi_untrusted_text_278.py::test_operation_methods_that_differ_only_in_case_are_one_operation
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 8 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_rows_278.py::test_unauthenticated_operations_are_one_row_with_total_and_list` and `tests/test_openapi_rows_278.py::test_5000_operations_give_one_bounded_row_that_says_how_many_are_left_out` and `tests/test_openapi_rows_278.py::test_long_operation_path_is_cut_to_200_characters` and `tests/test_openapi_findings_278.py::test_medium_one_per_host_port_largest_count_that_scans_paths_and_the_scan_count` and `tests/test_openapi_findings_278.py::test_medium_two_unnamed_apis_are_one_medium_with_the_largest_count` and `tests/test_openapi_findings_278.py::test_medium_same_api_in_two_scans_with_equal_counts_is_stable_in_any_order` and `tests/test_openapi_untrusted_text_278.py::test_5000_operations_with_long_paths_give_the_total_and_a_bounded_list_in_the_same_format` and `tests/test_openapi_untrusted_text_278.py::test_operation_methods_that_differ_only_in_case_are_one_operation`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The MEDIUM is still raised for a spec whose only server is loopback.
+
+### UAT-278-07: A spec with a plaintext server and the REST fuzzer raise one finding, and the OpenAPI title wins
+
+**ID:** UAT-278-07
+**Title:** A spec with a plaintext server and the REST fuzzer raise one finding, and the OpenAPI title wins
+**Maps to:** SPEC-04, D-06, D-25, plan 278-11
+
+**What to test:** When one scan holds an OpenAPI plaintext server row and a REST fuzz http_creds row, only the HIGH API spec declares a plaintext HTTP server is shown, with a sentence that the spec also declares authentication. A development-only spec raises neither. A scan with no OpenAPI plaintext row keeps its http_creds finding, and another scan's rows do not suppress it.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_findings_278.py::test_suppress_http_creds_when_the_same_scan_holds_a_plaintext_spec_row tests/test_openapi_findings_278.py::test_suppress_counts_a_loopback_spec_row_so_a_development_spec_raises_neither_finding tests/test_openapi_findings_278.py::test_suppress_keeps_the_http_creds_finding_when_no_spec_plaintext_row_covers_it tests/test_openapi_findings_278.py::test_suppress_needs_the_same_scan_not_a_neighbour tests/test_openapi_findings_278.py::test_credentials_sentence_when_the_same_scan_declares_authentication_not_otherwise tests/test_openapi_findings_278.py::test_whole_scan_lists_the_plaintext_server_once_and_no_http_creds_finding
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 7 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_findings_278.py::test_suppress_http_creds_when_the_same_scan_holds_a_plaintext_spec_row` and `tests/test_openapi_findings_278.py::test_suppress_counts_a_loopback_spec_row_so_a_development_spec_raises_neither_finding` and `tests/test_openapi_findings_278.py::test_suppress_keeps_the_http_creds_finding_when_no_spec_plaintext_row_covers_it` and `tests/test_openapi_findings_278.py::test_suppress_needs_the_same_scan_not_a_neighbour` and `tests/test_openapi_findings_278.py::test_credentials_sentence_when_the_same_scan_declares_authentication_not_otherwise` and `tests/test_openapi_findings_278.py::test_whole_scan_lists_the_plaintext_server_once_and_no_http_creds_finding`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The chaos lab fuzz target names http://localhost:20100, so a full scan that also reads its spec shows a loopback INFO row and neither finding.
+
+### UAT-278-08: A --fuzz scan lists its REST fuzz findings in the command-line report and scores like the dashboard
+
+**ID:** UAT-278-08
+**Title:** A --fuzz scan lists its REST fuzz findings in the command-line report and scores like the dashboard
+**Maps to:** SPEC-04, D-55, plan 278-11
+
+**What to test:** Every fuzz kind that raises a finding, including the CRITICAL algorithm confusion, is in the CLI findings of a whole run_scan main call with and without a database path. They equal the dashboard's findings by field, the CLI score equals the dashboard score, no row is stored twice, http_creds is still suppressed beside an OpenAPI plaintext row, and a resumed scan keeps the findings. A run without --fuzz adds nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_fuzz_cli_findings_278.py::test_every_fuzz_kind_that_raises_a_finding_is_in_the_cli_findings tests/test_fuzz_cli_findings_278.py::test_cli_findings_equal_the_dashboards_by_field_and_the_scores_are_equal tests/test_fuzz_cli_findings_278.py::test_no_fuzz_row_is_stored_twice tests/test_fuzz_cli_findings_278.py::test_http_creds_is_still_suppressed_beside_an_openapi_plaintext_row tests/test_fuzz_cli_findings_278.py::test_no_fuzz_flag_adds_nothing tests/test_fuzz_cli_findings_278.py::test_resumed_scan_keeps_the_fuzz_findings
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 7 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_fuzz_cli_findings_278.py::test_every_fuzz_kind_that_raises_a_finding_is_in_the_cli_findings` and `tests/test_fuzz_cli_findings_278.py::test_cli_findings_equal_the_dashboards_by_field_and_the_scores_are_equal` and `tests/test_fuzz_cli_findings_278.py::test_no_fuzz_row_is_stored_twice` and `tests/test_fuzz_cli_findings_278.py::test_http_creds_is_still_suppressed_beside_an_openapi_plaintext_row` and `tests/test_fuzz_cli_findings_278.py::test_no_fuzz_flag_adds_nothing` and `tests/test_fuzz_cli_findings_278.py::test_resumed_scan_keeps_the_fuzz_findings`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Before 278 the CLI report left these findings out and its score differed from the dashboard's. The fuzzer is a stub in these tests, and the real fuzzer run is UAT-278-43.
+
+### UAT-278-09: OpenAPI findings never close by themselves
+
+**ID:** UAT-278-09
+**Title:** OpenAPI findings never close by themselves
+**Maps to:** SPEC-04, D-26, D-27, plan 278-11
+
+**What to test:** A later clean spec, a scan with no spec, a spec that failed to load, a different spec, a closed port, and another family rechecking the same port all leave both OpenAPI titles open and counted as refused. The refusal names both titles, once each.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_closure_278.py::test_neither_openapi_title_closes_whatever_the_next_scan_holds tests/test_openapi_closure_278.py::test_the_refusal_names_both_titles_and_is_one_constant_each tests/test_openapi_closure_278.py::test_a_refused_openapi_finding_is_carried_forward_and_counted_as_refused tests/test_openapi_closure_278.py::test_another_family_rechecking_the_port_does_not_close_an_openapi_finding
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 22 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_closure_278.py::test_neither_openapi_title_closes_whatever_the_next_scan_holds` and `tests/test_openapi_closure_278.py::test_the_refusal_names_both_titles_and_is_one_constant_each` and `tests/test_openapi_closure_278.py::test_a_refused_openapi_finding_is_carried_forward_and_counted_as_refused` and `tests/test_openapi_closure_278.py::test_another_family_rechecking_the_port_does_not_close_an_openapi_finding`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Why: no stored evidence says which spec a scan read. The operator closes the ticket by hand after scanning the corrected spec.
+
+### UAT-278-10: A real finding on the same host and port closes as it would without the spec row
+
+**ID:** UAT-278-10
+**Title:** A real finding on the same host and port closes as it would without the spec row
+**Maps to:** SPEC-04, D-27, plan 278-11
+
+**What to test:** An HTTP finding at host:80 closes when the port answers with TLS, whether or not an OpenAPI row sits at that host and port. An OpenAPI row alone does not let a finding there close, and it does not hide a failed probe.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_closure_278.py::test_control_the_http_finding_closes_when_the_port_answers_with_tls tests/test_openapi_closure_278.py::test_real_http_finding_closes_as_without_the_openapi_row tests/test_openapi_closure_278.py::test_carried_finding_closes_later_although_the_detecting_scan_held_an_openapi_row tests/test_openapi_closure_278.py::test_openapi_row_alone_at_the_host_port_does_not_let_a_finding_there_close tests/test_openapi_closure_278.py::test_openapi_row_beside_a_failed_probe_does_not_hide_the_failure
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 11 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_closure_278.py::test_control_the_http_finding_closes_when_the_port_answers_with_tls` and `tests/test_openapi_closure_278.py::test_real_http_finding_closes_as_without_the_openapi_row` and `tests/test_openapi_closure_278.py::test_carried_finding_closes_later_although_the_detecting_scan_held_an_openapi_row` and `tests/test_openapi_closure_278.py::test_openapi_row_alone_at_the_host_port_does_not_let_a_finding_there_close` and `tests/test_openapi_closure_278.py::test_openapi_row_beside_a_failed_probe_does_not_hide_the_failure`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-11: The two removed agility weights are gone and a config that still sets them loads without a warning
+
+**ID:** UAT-278-11
+**Title:** The two removed agility weights are gone and a config that still sets them loads without a warning
+**Maps to:** SCORE-29, D-09, D-31, plan 278-11
+
+**What to test:** SCORE_WEIGHTS holds 38 weights summing to 285.0 and neither agility_openapi_plaintext_ratio nor agility_fuzz_crypto_posture_ratio. A config or calibration override that names them loads silently and changes nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_one_charge_per_fact_278.py::test_removed_weights_are_not_in_score_weights tests/test_one_charge_per_fact_278.py::test_removed_weights_in_a_config_change_nothing_and_say_nothing tests/test_one_charge_per_fact_278.py::test_a_yaml_config_with_the_removed_weights_loads_without_a_warning tests/test_one_charge_per_fact_278.py::test_the_two_removed_ratios_are_no_longer_in_the_evidence
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 5 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_one_charge_per_fact_278.py::test_removed_weights_are_not_in_score_weights` and `tests/test_one_charge_per_fact_278.py::test_removed_weights_in_a_config_change_nothing_and_say_nothing` and `tests/test_one_charge_per_fact_278.py::test_a_yaml_config_with_the_removed_weights_loads_without_a_warning` and `tests/test_one_charge_per_fact_278.py::test_the_two_removed_ratios_are_no_longer_in_the_evidence`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The weights table in docs/configuration.md equals SCORE_WEIGHTS by name, value and total.
+
+### UAT-278-12: A stored row that raises no finding moves no score and a finding costs exactly its ceiling
+
+**ID:** UAT-278-12
+**Title:** A stored row that raises no finding moves no score and a finding costs exactly its ceiling
+**Maps to:** SCORE-29, D-09, D-10, plan 278-11
+
+**What to test:** An unmarked fuzz row, a loopback OpenAPI row or a scan error beside them adds nothing to the agility subscore. A plaintext server costs its HIGH ceiling once, and the plaintext counter equals the number of HIGH findings.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_one_charge_per_fact_278.py::test_a_finding_costs_exactly_its_severity_ceiling tests/test_one_charge_per_fact_278.py::test_a_stored_row_that_raises_no_finding_moves_the_score_by_nothing tests/test_one_charge_per_fact_278.py::test_the_plaintext_counter_equals_the_high_findings tests/test_one_charge_per_fact_278.py::test_an_openapi_row_beside_a_clean_estate_moves_no_subscore
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 71 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_one_charge_per_fact_278.py::test_a_finding_costs_exactly_its_severity_ceiling` and `tests/test_one_charge_per_fact_278.py::test_a_stored_row_that_raises_no_finding_moves_the_score_by_nothing` and `tests/test_one_charge_per_fact_278.py::test_the_plaintext_counter_equals_the_high_findings` and `tests/test_one_charge_per_fact_278.py::test_an_openapi_row_beside_a_clean_estate_moves_no_subscore`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Other terms that may pair with a ceiling, a weak JWT algorithm and a code-signing certificate, are not changed in 278 and are ledger rows.
+
+### UAT-278-13: S/MIME: one certificate counts once, a 256-bit EC key is not weak and a serial collision hides nothing after a rescan
+
+**ID:** UAT-278-13
+**Title:** S/MIME: one certificate counts once, a 256-bit EC key is not weak and a serial collision hides nothing after a rescan
+**Maps to:** SCORE-30, D-12, D-33, D-58, plan 278-11
+
+**What to test:** The S/MIME counters equal their findings. One certificate in userCertificate and userSMIMECertificate counts once, an EC-256 key is not weak, a scan error row counts nothing. A certificate is identified by its SHA-256 fingerprint, so two issuers that share a serial number give two findings. Rows stored before 4.3 have no fingerprint and group by serial as before.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_counters_278.py::test_smime_counters_equal_their_findings_over_the_family_rows tests/test_identity_counters_278.py::test_smime_one_certificate_in_two_attributes_counts_once tests/test_identity_counters_278.py::test_smime_ec256_is_not_a_weak_key tests/test_identity_counters_278.py::test_smime_a_row_with_a_scan_error_counts_nothing tests/test_identity_counters_278.py::test_scanner_writes_the_fingerprint_and_replaces_the_separator_in_the_dn tests/test_identity_counters_278.py::test_smime_two_issuers_with_the_same_serial_are_two_findings_and_count_two tests/test_identity_counters_278.py::test_smime_old_rows_without_a_fingerprint_group_by_serial_as_before tests/test_identity_counters_278.py::test_smime_a_hostile_dn_decides_neither_serial_nor_expiry_through_the_scanner
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 28 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_identity_counters_278.py::test_smime_counters_equal_their_findings_over_the_family_rows` and `tests/test_identity_counters_278.py::test_smime_one_certificate_in_two_attributes_counts_once` and `tests/test_identity_counters_278.py::test_smime_ec256_is_not_a_weak_key` and `tests/test_identity_counters_278.py::test_smime_a_row_with_a_scan_error_counts_nothing` and `tests/test_identity_counters_278.py::test_scanner_writes_the_fingerprint_and_replaces_the_separator_in_the_dn` and `tests/test_identity_counters_278.py::test_smime_two_issuers_with_the_same_serial_are_two_findings_and_count_two` and `tests/test_identity_counters_278.py::test_smime_old_rows_without_a_fingerprint_group_by_serial_as_before` and `tests/test_identity_counters_278.py::test_smime_a_hostile_dn_decides_neither_serial_nor_expiry_through_the_scanner`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Visible only after a rescan: a hidden second certificate appears once a new scan stores fingerprints, and then costs its HIGH finding.
+
+### UAT-278-14: AD CS: facts are read from delimited tokens, weak-RSA CA keys are counted and a scan error row is no evidence
+
+**ID:** UAT-278-14
+**Title:** AD CS: facts are read from delimited tokens, weak-RSA CA keys are counted and a scan error row is no evidence
+**Maps to:** SCORE-30, D-12, D-13, D-14, plan 278-11
+
+**What to test:** A CA named weak-signing-alg or a template named esc2-web ticks nothing. A real weak RSA-1024 CA ticks the signing counter and raises its finding. An AD CS row with a scan error is not identity evidence.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_counters_278.py::test_adcs_counters_equal_their_findings_over_the_family_rows tests/test_identity_counters_278.py::test_adcs_a_ca_whose_name_reads_like_a_hash_reason_is_read_by_its_real_reason tests/test_identity_counters_278.py::test_adcs_a_template_whose_name_reads_like_esc2_is_read_by_its_real_class tests/test_identity_counters_278.py::test_adcs_a_weak_rsa_ca_ticks_the_signing_counter tests/test_identity_counters_278.py::test_adcs_hostile_names_tick_nothing tests/test_identity_counters_278.py::test_adcs_a_row_with_a_scan_error_is_not_identity_evidence
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 42 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_identity_counters_278.py::test_adcs_counters_equal_their_findings_over_the_family_rows` and `tests/test_identity_counters_278.py::test_adcs_a_ca_whose_name_reads_like_a_hash_reason_is_read_by_its_real_reason` and `tests/test_identity_counters_278.py::test_adcs_a_template_whose_name_reads_like_esc2_is_read_by_its_real_class` and `tests/test_identity_counters_278.py::test_adcs_a_weak_rsa_ca_ticks_the_signing_counter` and `tests/test_identity_counters_278.py::test_adcs_hostile_names_tick_nothing` and `tests/test_identity_counters_278.py::test_adcs_a_row_with_a_scan_error_is_not_identity_evidence`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The Microsoft AD behaviour is not measured, see UAT-278-48.
+
+### UAT-278-15: DNSSEC: NSEC and DS mismatch are counted and the keys of one zone count once
+
+**ID:** UAT-278-15
+**Title:** DNSSEC: NSEC and DS mismatch are counted and the keys of one zone count once
+**Maps to:** SCORE-30, D-12, D-33, plan 278-11
+
+**What to test:** NSEC and DS mismatch rows tick the DNSSEC counter that their findings raise, a KSK and a ZSK of one zone are one fact, two different conditions of one zone are two, and the driver reads Weak DNSSEC signing or chain of trust.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_counters_278.py::test_dnssec_counter_equals_its_findings_over_the_family_rows tests/test_identity_counters_278.py::test_dnssec_nsec_and_ds_mismatch_are_counted tests/test_identity_counters_278.py::test_dnssec_a_ksk_and_a_zsk_of_one_zone_are_one_fact tests/test_identity_counters_278.py::test_dnssec_two_different_conditions_of_one_zone_are_two_facts tests/test_identity_counters_278.py::test_dnssec_nsec_now_costs_identity_points tests/test_identity_counters_278.py::test_driver_labels_say_what_the_counters_now_count
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 35 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_identity_counters_278.py::test_dnssec_counter_equals_its_findings_over_the_family_rows` and `tests/test_identity_counters_278.py::test_dnssec_nsec_and_ds_mismatch_are_counted` and `tests/test_identity_counters_278.py::test_dnssec_a_ksk_and_a_zsk_of_one_zone_are_one_fact` and `tests/test_identity_counters_278.py::test_dnssec_two_different_conditions_of_one_zone_are_two_facts` and `tests/test_identity_counters_278.py::test_dnssec_nsec_now_costs_identity_points` and `tests/test_identity_counters_278.py::test_driver_labels_say_what_the_counters_now_count`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** NSEC and DS mismatch each cost one point of Identity Trust, one point lower on the family and no change of the headline.
+
+### UAT-278-16: A directory that reports no AD CS container costs nothing and is not assessed
+
+**ID:** UAT-278-16
+**Title:** A directory that reports no AD CS container costs nothing and is not assessed
+**Maps to:** SCORE-30, D-15, D-43, plan 278-11
+
+**What to test:** A target whose container is reported absent has no scan error and no identity assessment. Its four coverage gap rows cost nothing, also beside a healthy target, and a scan of that directory alone has no computed score. A refused bind or a failed read still costs its penalty.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_counters_278.py::test_container_absent_only_identity_target_is_not_assessed tests/test_identity_counters_278.py::test_container_absent_target_is_no_scan_error_but_still_a_probe_error tests/test_identity_counters_278.py::test_container_absent_alone_scores_nothing tests/test_identity_counters_278.py::test_bind_refused_keeps_its_penalty_and_is_not_identity_evidence tests/test_identity_counters_278.py::test_read_refused_keeps_its_penalty_and_is_not_identity_evidence tests/test_identity_counters_278.py::test_container_absent_target_still_lowers_confidence_through_probe_error tests/test_not_completed_findings_276.py::test_container_not_found_counts_once_as_scan_error_never_assessed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 13 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_identity_counters_278.py::test_container_absent_only_identity_target_is_not_assessed` and `tests/test_identity_counters_278.py::test_container_absent_target_is_no_scan_error_but_still_a_probe_error` and `tests/test_identity_counters_278.py::test_container_absent_alone_scores_nothing` and `tests/test_identity_counters_278.py::test_bind_refused_keeps_its_penalty_and_is_not_identity_evidence` and `tests/test_identity_counters_278.py::test_read_refused_keeps_its_penalty_and_is_not_identity_evidence` and `tests/test_identity_counters_278.py::test_container_absent_target_still_lowers_confidence_through_probe_error` and `tests/test_not_completed_findings_276.py::test_container_not_found_counts_once_as_scan_error_never_assessed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The container-not-found target still shows its INFO row and still lowers confidence. An estate that scored 73 with the error row scores 75.
+
+### UAT-278-17: A mixed AD CS estate charges each target for what it holds
+
+**ID:** UAT-278-17
+**Title:** A mixed AD CS estate charges each target for what it holds
+**Maps to:** SCORE-30, D-43, plan 278-11
+
+**What to test:** An absent target beside a healthy Kerberos target costs nothing. A second healthy AD CS target keeps its own gaps. A target missing one of two containers stays assessed and charged as before. Row order and duplicate rows change nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_counters_278.py::test_mixed_estate_absent_target_beside_a_healthy_kerberos_target_costs_nothing tests/test_identity_counters_278.py::test_mixed_estate_second_healthy_adcs_target_keeps_its_own_gaps tests/test_identity_counters_278.py::test_container_missing_one_of_two_stays_assessed_and_charged_as_today tests/test_identity_counters_278.py::test_container_state_does_not_depend_on_row_order_or_duplicates tests/test_identity_counters_278.py::test_container_absent_plus_an_unrelated_fact_row_is_not_absent
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 10 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_identity_counters_278.py::test_mixed_estate_absent_target_beside_a_healthy_kerberos_target_costs_nothing` and `tests/test_identity_counters_278.py::test_mixed_estate_second_healthy_adcs_target_keeps_its_own_gaps` and `tests/test_identity_counters_278.py::test_container_missing_one_of_two_stays_assessed_and_charged_as_today` and `tests/test_identity_counters_278.py::test_container_state_does_not_depend_on_row_order_or_duplicates` and `tests/test_identity_counters_278.py::test_container_absent_plus_an_unrelated_fact_row_is_not_absent`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-18: When scoring fails the API says the score was not computed and never returns 0
+
+**ID:** UAT-278-18
+**Title:** When scoring fails the API says the score was not computed and never returns 0
+**Maps to:** SCORE-31, D-16, D-32, plan 278-11
+
+**What to test:** When evidence building, scoring or confidence raises, /api/scan/latest returns 200 with a null score, no rating, the fixed reason Score not computed: scoring failed on the server; see the server log. and no exception text. The roadmap has no lifts and no projected score. The server log holds the exception. A zero-domain scan keeps its own state.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_scan_latest_not_computed_278.py::test_reason_text_is_the_fixed_string tests/test_scan_latest_not_computed_278.py::test_normal_response_has_a_score_and_no_reason tests/test_scan_latest_not_computed_278.py::test_evidence_failure tests/test_scan_latest_not_computed_278.py::test_scoring_failure tests/test_scan_latest_not_computed_278.py::test_confidence_failure tests/test_scan_latest_not_computed_278.py::test_lift_context_with_failing_evidence_never_calls_the_scorer tests/test_scan_latest_not_computed_278.py::test_zero_domains_assessed_keeps_its_own_state tests/test_scan_latest_not_computed_278.py::test_compare_route_with_a_failing_side_still_compares
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 8 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_scan_latest_not_computed_278.py::test_reason_text_is_the_fixed_string` and `tests/test_scan_latest_not_computed_278.py::test_normal_response_has_a_score_and_no_reason` and `tests/test_scan_latest_not_computed_278.py::test_evidence_failure` and `tests/test_scan_latest_not_computed_278.py::test_scoring_failure` and `tests/test_scan_latest_not_computed_278.py::test_confidence_failure` and `tests/test_scan_latest_not_computed_278.py::test_lift_context_with_failing_evidence_never_calls_the_scorer` and `tests/test_scan_latest_not_computed_278.py::test_zero_domains_assessed_keeps_its_own_state` and `tests/test_scan_latest_not_computed_278.py::test_compare_route_with_a_failing_side_still_compares`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-19: Executive, the print page, Roadmap, Data at Rest and Healthcare say Not computed and the reason
+
+**ID:** UAT-278-19
+**Title:** Executive, the print page, Roadmap, Data at Rest and Healthcare say Not computed and the reason
+**Maps to:** SCORE-31, D-17, plan 278-11
+
+**What to test:** With a failed score the Executive page, the print page, the Roadmap, Data at Rest and Healthcare show Not computed and the reason. No gauge at 0, no POOR, no projected score, no null and no NaN. A failed confidence alone leaves the score and says Confidence not computed.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/score-not-computed-278.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 8 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"evidence failure: confidence reads not computed, not 0% or a level"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"normal response still shows its number and confidence"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"evidence failure: confidence prints as not computed"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"scoring failure: confidence is as in a normal response"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"evidence failure prints that the roadmap was not computed"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"scoring failure keeps the items and says why there are no lifts"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"scoring failure keeps the roadmap and says lifts and projection are missing"` and `src/dashboard/src/pages/__tests__/score-not-computed-278.test.tsx::"normal response shows the projected score and no failure note"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The two tests that run each of the two failures through the Executive page and the print page are in the same file and the same run, 24 passed in the file together with the print test file.
+
+### UAT-278-20: A broker that accepts a weak suite beside TLS 1.3 raises the weak-cipher finding and names the suites
+
+**ID:** UAT-278-20
+**Title:** A broker that accepts a weak suite beside TLS 1.3 raises the weak-cipher finding and names the suites
+**Maps to:** SCORE-29, D-18, D-35, D-40, plan 278-11
+
+**What to test:** A Kafka, RabbitMQ or Redis TLS port that negotiates TLS 1.3 first and still accepts a weak suite raises one HIGH Weak cipher suite on broker TLS endpoint that names the weak suites and says A stronger suite is also offered. A row with a weak verdict and no TLS version raises it too and is never counted as plaintext. A clean or empty verdict raises nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_the_row_predicate tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rsa_key_exchange] tests/test_broker_weak_suite_finding_278.py::test_a_row_with_a_weak_verdict_and_no_version_is_a_finding_and_one_charge_and_not_plaintext tests/test_broker_weak_suite_finding_278.py::test_verdict_null_clean_and_a_good_suite_raise_nothing_and_two_rows_one_port_give_one_finding tests/test_broker_weak_suite_finding_278.py::test_the_counter_charges_a_better_stored_suite_with_a_weak_verdict_once_per_port tests/test_broker_weak_suite_finding_278.py::test_finding_and_counter_agree_on_every_name
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 6 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_the_row_predicate` and `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rsa_key_exchange]` and `tests/test_broker_weak_suite_finding_278.py::test_a_row_with_a_weak_verdict_and_no_version_is_a_finding_and_one_charge_and_not_plaintext` and `tests/test_broker_weak_suite_finding_278.py::test_verdict_null_clean_and_a_good_suite_raise_nothing_and_two_rows_one_port_give_one_finding` and `tests/test_broker_weak_suite_finding_278.py::test_the_counter_charges_a_better_stored_suite_with_a_weak_verdict_once_per_port` and `tests/test_broker_weak_suite_finding_278.py::test_finding_and_counter_agree_on_every_name`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Live, plan 278-09 run of 2026-12-28: with TLS 1.3 enabled beside the weak suites the lab Redis on 26380 still raised the HIGH, and Kafka 29093 and RabbitMQ 25671 raised it as the weak controls.
+
+### UAT-278-21: A mail server that accepts a weak suite beside a better stored suite raises the weak-cipher finding
+
+**ID:** UAT-278-21
+**Title:** A mail server that accepts a weak suite beside a better stored suite raises the weak-cipher finding
+**Maps to:** SCORE-29, D-19, D-35, D-40, plan 278-11
+
+**What to test:** On both STARTTLS and implicit TLS ports a weak accepted suite raises one HIGH Weak cipher suite on email TLS endpoint although the stored suite is better. The text says server and never broker, and the important fact is in the first 120 characters.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-starttls] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-implicit] tests/test_email_weak_suite_finding_278.py::test_the_email_texts_say_server_and_never_broker[export-starttls] tests/test_email_weak_suite_finding_278.py::test_the_important_fact_is_in_the_first_120_characters_for_every_kind tests/test_email_weak_suite_finding_278.py::test_a_verdict_weak_row_is_one_weak_cipher_charge_and_the_finding_agrees_on_every_surface tests/test_email_weak_suite_finding_278.py::test_rows_of_one_host_port_name_every_weak_suite_each_recorded
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 6 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-implicit]` and `tests/test_email_weak_suite_finding_278.py::test_the_email_texts_say_server_and_never_broker[export-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_the_important_fact_is_in_the_first_120_characters_for_every_kind` and `tests/test_email_weak_suite_finding_278.py::test_a_verdict_weak_row_is_one_weak_cipher_charge_and_the_finding_agrees_on_every_surface` and `tests/test_email_weak_suite_finding_278.py::test_rows_of_one_host_port_name_every_weak_suite_each_recorded`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Closes the ledger rows about weak suites not stored on the branch only.
+
+### UAT-278-22: Weak suite kind no encryption: NULL suites on a broker and on a mail port
+
+**ID:** UAT-278-22
+**Title:** Weak suite kind no encryption: NULL suites on a broker and on a mail port
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** A NULL suite raises the HIGH on both, the text says no encryption and that anyone on the network path can read and change the traffic, the quantum sentence says it is not a quantum risk, and it is not called an ECDHE suite.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[null] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[null-starttls] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[null-implicit] tests/test_email_weak_suite_finding_278.py::test_a_null_or_anonymous_stored_suite_is_not_called_an_ecdhe_suite_any_more
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 4 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[null]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[null-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[null-implicit]` and `tests/test_email_weak_suite_finding_278.py::test_a_null_or_anonymous_stored_suite_is_not_called_an_ecdhe_suite_any_more`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-23: Weak suite kind no server authentication: anonymous suites on a broker and on a mail port
+
+**ID:** UAT-278-23
+**Title:** Weak suite kind no server authentication: anonymous suites on a broker and on a mail port
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** An anonymous suite raises the HIGH on both and the text says no server authentication, so anyone in the path can pose as the server.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[anonymous] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[anonymous-starttls] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[anonymous-implicit]
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 3 cited nodes, 3 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[anonymous]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[anonymous-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[anonymous-implicit]`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Suites with OpenSSL style names are a known gap and a ledger row.
+
+### UAT-278-24: Weak suite kind export grade: export suites on a broker and on a mail port
+
+**ID:** UAT-278-24
+**Title:** Weak suite kind export grade: export suites on a broker and on a mail port
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** An export-grade suite raises the HIGH on both and the text says export-grade, broken cipher or hash and that export suites use deliberately weakened keys.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[export] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[export-starttls] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[export-implicit]
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 3 cited nodes, 3 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[export]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[export-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[export-implicit]`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-25: Weak suite kind broken cipher or hash: 3DES and RC4 on a broker and on a mail port
+
+**ID:** UAT-278-25
+**Title:** Weak suite kind broken cipher or hash: 3DES and RC4 on a broker and on a mail port
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** A 3DES or RC4 suite raises the HIGH on both, the text names the cipher as broken or too weak, and an ECDHE 3DES suite is not called non-forward-secret.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[3des] tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rc4] tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[ecdhe_3des] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[3des-starttls] tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rc4-implicit]
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 5 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[3des]` and `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rc4]` and `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[ecdhe_3des]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[3des-starttls]` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rc4-implicit]`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-26: Weak suite kind RSA key exchange: no forward secrecy on a broker and on a mail port
+
+**ID:** UAT-278-26
+**Title:** Weak suite kind RSA key exchange: no forward secrecy on a broker and on a mail port
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** An RSA key exchange suite raises the HIGH on both and the text says no forward secrecy and quantum-vulnerable, and the recommendation adds the ML-KEM migration sentence.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rsa_key_exchange] tests/test_broker_weak_suite_finding_278.py::test_the_old_wording_is_gone_and_the_quantum_sentence_follows_the_kind tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-implicit]
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 3 cited nodes, 3 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_one_high_with_its_own_true_sentences_on_both_derivers_for_a_better_stored_suite[rsa_key_exchange]` and `tests/test_broker_weak_suite_finding_278.py::test_the_old_wording_is_gone_and_the_quantum_sentence_follows_the_kind` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_suite_that_is_accepted_but_not_stored_raises_one_high_on_both_derivers[rsa_key_exchange-implicit]`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-27: ECDHE and DHE with AES-CBC are not flagged and no weak suite scores higher than before
+
+**ID:** UAT-278-27
+**Title:** ECDHE and DHE with AES-CBC are not flagged and no weak suite scores higher than before
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** ECDHE and DHE with AES-CBC and the AEAD suites stay unflagged. Everything the old broker finding, the old email finding and the old counters flagged is still flagged, so no charge is lost.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_tls_suite_check_278.py::test_ecdhe_and_dhe_with_aes_cbc_and_aead_suites_stay_unflagged tests/test_tls_suite_check_278.py::test_the_shared_predicate_answers_like_the_old_counter_for_every_name tests/test_tls_suite_check_278.py::test_nothing_the_old_broker_or_email_finding_flagged_is_lost tests/test_tls_suite_check_278.py::test_forward_secrecy_is_never_denied_to_an_ephemeral_suite_and_rsa_is_never_claimed_for_other_key_exchange tests/test_email_weak_suite_finding_278.py::test_over_every_suite_name_the_finding_and_both_counters_agree_and_no_old_charge_is_lost tests/test_email_weak_suite_finding_278.py::test_the_old_finding_and_the_old_counters_are_subsets_of_the_shared_predicate
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 11 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_tls_suite_check_278.py::test_ecdhe_and_dhe_with_aes_cbc_and_aead_suites_stay_unflagged` and `tests/test_tls_suite_check_278.py::test_the_shared_predicate_answers_like_the_old_counter_for_every_name` and `tests/test_tls_suite_check_278.py::test_nothing_the_old_broker_or_email_finding_flagged_is_lost` and `tests/test_tls_suite_check_278.py::test_forward_secrecy_is_never_denied_to_an_ephemeral_suite_and_rsa_is_never_claimed_for_other_key_exchange` and `tests/test_email_weak_suite_finding_278.py::test_over_every_suite_name_the_finding_and_both_counters_agree_and_no_old_charge_is_lost` and `tests/test_email_weak_suite_finding_278.py::test_the_old_finding_and_the_old_counters_are_subsets_of_the_shared_predicate`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Over 564 suite names no weak-suite row rises in score, see 278-SCORE-MOVEMENT.md.
+
+### UAT-278-28: A server that speaks only TLS 1.0 or 1.1 with a weak suite raises the finding and is never counted as plaintext
+
+**ID:** UAT-278-28
+**Title:** A server that speaks only TLS 1.0 or 1.1 with a weak suite raises the finding and is never counted as plaintext
+**Maps to:** SCORE-29, D-30, D-40, plan 278-11
+
+**What to test:** A mail or broker server that offers only TLS 1.0 or 1.1 with a weak suite has verdict weak and no version. The finding is raised and the row is a TLS row for the counters, never plaintext or STARTTLS missing. With sound suites the verdict is clean and the row stays as before.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_suite_check_278.py::test_weak_suite_offered_only_on_tls10_and_tls11_is_found_in_step_two_with_no_version tests/test_email_suite_check_278.py::test_clean_verdict_for_a_server_with_only_sound_suites_on_tls10_and_tls11_has_no_version tests/test_email_weak_suite_finding_278.py::test_a_weak_verdict_without_a_version_raises_the_finding_and_is_never_plaintext_or_starttls_missing tests/test_email_weak_suite_finding_278.py::test_a_clean_verdict_without_a_version_keeps_being_counted_as_before tests/test_email_throttled_row_278.py::test_the_real_legacy_only_server_is_unchanged tests/test_email_throttled_row_278.py::test_a_server_that_conclusively_refuses_1_2_and_1_3_and_speaks_only_1_0_is_not_such_a_row
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 8 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_suite_check_278.py::test_weak_suite_offered_only_on_tls10_and_tls11_is_found_in_step_two_with_no_version` and `tests/test_email_suite_check_278.py::test_clean_verdict_for_a_server_with_only_sound_suites_on_tls10_and_tls11_has_no_version` and `tests/test_email_weak_suite_finding_278.py::test_a_weak_verdict_without_a_version_raises_the_finding_and_is_never_plaintext_or_starttls_missing` and `tests/test_email_weak_suite_finding_278.py::test_a_clean_verdict_without_a_version_keeps_being_counted_as_before` and `tests/test_email_throttled_row_278.py::test_the_real_legacy_only_server_is_unchanged` and `tests/test_email_throttled_row_278.py::test_a_server_that_conclusively_refuses_1_2_and_1_3_and_speaks_only_1_0_is_not_such_a_row`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** A TLS 1.0 or 1.1 only mail server with sound suites is still counted as plaintext, a ledger row.
+
+### UAT-278-29: Neither email suite title closes on a NULL or weak verdict
+
+**ID:** UAT-278-29
+**Title:** Neither email suite title closes on a NULL or weak verdict
+**Maps to:** SCORE-29, D-19, D-39, plan 278-11
+
+**What to test:** A rescan whose complete check was unfinished leaves the HIGH open, and so does a weak verdict, also when TLS 1.3 was enabled. The MEDIUM Non-PFS title is not a closure row, so nothing can close it wrongly, and a suite it used to name is a HIGH now.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_closure_278.py::test_tls13_enabled_but_the_weak_suite_still_accepted_stays_open_on_25_and_on_465 tests/test_email_closure_278.py::test_the_non_pfs_medium_never_enters_the_closure_snapshot_so_nothing_can_close_it_wrongly tests/test_email_closure_278.py::test_a_suite_the_medium_used_to_name_is_a_high_now_and_stays_open_until_clean tests/test_email_closure_not_tls_row_278.py::test_the_suite_titles_still_need_the_clean_verdict
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 5 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_closure_278.py::test_tls13_enabled_but_the_weak_suite_still_accepted_stays_open_on_25_and_on_465` and `tests/test_email_closure_278.py::test_the_non_pfs_medium_never_enters_the_closure_snapshot_so_nothing_can_close_it_wrongly` and `tests/test_email_closure_278.py::test_a_suite_the_medium_used_to_name_is_a_high_now_and_stays_open_until_clean` and `tests/test_email_closure_not_tls_row_278.py::test_the_suite_titles_still_need_the_clean_verdict`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Closes the email closure ledger row on the branch only.
+
+### UAT-278-30: A real fix closes the mail finding per port, and only the fixed port closes
+
+**ID:** UAT-278-30
+**Title:** A real fix closes the mail finding per port, and only the fixed port closes
+**Maps to:** SCORE-29, D-19, D-36, D-39, plan 278-11
+
+**What to test:** After the weak suites are disabled a rescan with a clean verdict closes the finding on that port. A port that refused the connection, a port that is still weak and a port with an unfinished check stay open. Each port closes on its own row, not on the row that carries the scan JSON. A broker scan that was throttled closes nothing and the later full scan does.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_closure_278.py::test_a_real_fix_on_465_closes_while_25_refused_the_connection tests/test_email_closure_278.py::test_each_port_closes_on_its_own_row_not_on_the_row_that_carries_the_json tests/test_email_closure_278.py::test_one_port_fixed_and_another_not_only_the_fixed_one_closes tests/test_email_closure_278.py::test_a_row_from_before_this_phase_followed_by_a_clean_scan_closes tests/test_suite_doubt_278.py::test_closure_email_the_throttled_scan_does_not_close_the_finding_and_the_later_full_scan_does tests/test_suite_doubt_278.py::test_closure_broker_the_throttled_scan_does_not_close_the_finding_and_the_later_full_scan_does
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 6 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_closure_278.py::test_a_real_fix_on_465_closes_while_25_refused_the_connection` and `tests/test_email_closure_278.py::test_each_port_closes_on_its_own_row_not_on_the_row_that_carries_the_json` and `tests/test_email_closure_278.py::test_one_port_fixed_and_another_not_only_the_fixed_one_closes` and `tests/test_email_closure_278.py::test_a_row_from_before_this_phase_followed_by_a_clean_scan_closes` and `tests/test_suite_doubt_278.py::test_closure_email_the_throttled_scan_does_not_close_the_finding_and_the_later_full_scan_does` and `tests/test_suite_doubt_278.py::test_closure_broker_the_throttled_scan_does_not_close_the_finding_and_the_later_full_scan_does`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Live on the chaos lab Postfix, Dovecot and Redis, plan 278-09 run of 2026-12-28: all seven mail findings closed with 9 two_sided_verified events after TLS 1.2 ECDHE-AES-GCM and TLS 1.3 only were configured, and nothing closed on an empty verdict.
+
+### UAT-278-31: A mail finding on a STARTTLS port closes although the TLS scan also lists the port
+
+**ID:** UAT-278-31
+**Title:** A mail finding on a STARTTLS port closes although the TLS scan also lists the port
+**Maps to:** SCORE-29, D-60, plan 278-11
+
+**What to test:** On ports 25, 587, 143 and 110 the TLS scanner stores an unknown, not TLS row. That row does not keep an email finding open when the email scan rechecked the port with a conclusive row. Any other unknown, closed or scan error row, a port that is implicit TLS, a null protocol and a finding of another family still refuse.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_closure_not_tls_row_278.py::test_a_real_fix_closes_whatever_scans_list_the_port_in_the_tls_scan tests/test_email_closure_not_tls_row_278.py::test_all_seven_ports_close_in_one_scan_with_the_tls_scanner_listing_the_four_starttls_ports tests/test_email_closure_not_tls_row_278.py::test_an_unknown_row_that_is_not_open_not_tls_still_refuses_current tests/test_email_closure_not_tls_row_278.py::test_a_closed_row_beside_the_email_row_refuses tests/test_email_closure_not_tls_row_278.py::test_an_implicit_tls_port_that_the_tls_scanner_calls_not_tls_refuses tests/test_email_closure_not_tls_row_278.py::test_a_finding_of_another_family_at_the_same_port_still_refuses tests/test_email_closure_not_tls_row_278.py::test_the_exemption_is_per_finding_a_http_finding_at_a_mail_port_is_not_closed_by_it
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 44 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_closure_not_tls_row_278.py::test_a_real_fix_closes_whatever_scans_list_the_port_in_the_tls_scan` and `tests/test_email_closure_not_tls_row_278.py::test_all_seven_ports_close_in_one_scan_with_the_tls_scanner_listing_the_four_starttls_ports` and `tests/test_email_closure_not_tls_row_278.py::test_an_unknown_row_that_is_not_open_not_tls_still_refuses_current` and `tests/test_email_closure_not_tls_row_278.py::test_a_closed_row_beside_the_email_row_refuses` and `tests/test_email_closure_not_tls_row_278.py::test_an_implicit_tls_port_that_the_tls_scanner_calls_not_tls_refuses` and `tests/test_email_closure_not_tls_row_278.py::test_a_finding_of_another_family_at_the_same_port_still_refuses` and `tests/test_email_closure_not_tls_row_278.py::test_the_exemption_is_per_finding_a_http_finding_at_a_mail_port_is_not_closed_by_it`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Live, plan 278-09: all seven mail findings closed on the lab while the TLS scanner also listed the STARTTLS ports.
+
+### UAT-278-32: A stalling mail server is bounded by a 240 second deadline per port and keeps its version, suite and certificate
+
+**ID:** UAT-278-32
+**Title:** A stalling mail server is bounded by a 240 second deadline per port and keeps its version, suite and certificate
+**Maps to:** SCORE-29, D-30, D-42, D-46, plan 278-11
+
+**What to test:** The deadline covers the whole check of a port. Step one is stopped early enough that one plain handshake fits, so a peer that stalls sslyze but answers one handshake keeps its suite and certificate with verdict empty. The process exits while peers never answer, and seven stalled ports of one host end together.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_suite_check_278.py::test_deadline_reserve_is_a_quarter_of_the_deadline_at_most tests/test_email_fallback_drip_278.py::test_a_dripping_peer_cannot_hold_the_fallback_worker_or_its_slot_past_the_deadline
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 2 cited nodes, 7 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_suite_check_278.py::test_deadline_reserve_is_a_quarter_of_the_deadline_at_most` and `tests/test_email_fallback_drip_278.py::test_a_dripping_peer_cannot_hold_the_fallback_worker_or_its_slot_past_the_deadline`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** EMAIL_PORT_DEADLINE_SECONDS is 240 and EMAIL_FALLBACK_RESERVE_SECONDS is 20. The 15 second figure in the plan text is not in the code. Run and passed in plan 278-11 but not cited, because each takes 8 to 23 seconds against a stalling peer and would push the corpus gate over its chunk guard: test_deadline_bounds_the_whole_check_of_a_port_whatever_stalls and test_deadline_is_measured_from_the_start_of_the_port_and_covers_the_fallback_too and test_deadline_seven_ports_of_one_host_all_stalled_through_scan_email_targets and test_stalled_sslyze_that_answers_one_handshake_keeps_suite_and_certificate_with_verdict_null and test_stalled_second_step_keeps_the_row_of_step_one_field_for_field and test_process_exits_with_code_0_while_peers_never_answer.
+
+### UAT-278-33: One host cannot take the sslyze workers of other hosts
+
+**ID:** UAT-278-33
+**Title:** One host cannot take the sslyze workers of other hosts
+**Maps to:** SCORE-29, D-57, plan 278-11
+
+**What to test:** A host keeps at most 3 sslyze workers, 7 built-in-check workers and 2 confirmation workers, with 64, 64 and 32 across the scan. Ten stalling hosts do not deny a healthy host. At the global limit the ports without a worker say so and one warning names the count and the ports.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_host_cap_278.py::test_scan_email_targets_warns_once_and_only_for_the_slot_reason tests/test_email_host_cap_278.py::test_a_task_that_waits_for_a_busy_host_slot_gets_it_when_a_sibling_finishes tests/test_email_host_cap_278.py::test_a_host_whose_workers_were_abandoned_is_refused_at_once_not_after_the_deadline tests/test_email_suite_check_278.py::test_a_slot_is_returned_only_when_the_worker_really_ends
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 4 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_host_cap_278.py::test_scan_email_targets_warns_once_and_only_for_the_slot_reason` and `tests/test_email_host_cap_278.py::test_a_task_that_waits_for_a_busy_host_slot_gets_it_when_a_sibling_finishes` and `tests/test_email_host_cap_278.py::test_a_host_whose_workers_were_abandoned_is_refused_at_once_not_after_the_deadline` and `tests/test_email_suite_check_278.py::test_a_slot_is_returned_only_when_the_worker_really_ends`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Limit: a dripping peer can still hold an sslyze worker or a confirmation worker past its deadline, bounded by the caps, a ledger row. Run and passed in plan 278-11 but not cited, because each takes 8 to 23 seconds against a stalling peer and would push the corpus gate over its chunk guard: test_ten_stalling_hosts_do_not_deny_a_healthy_host_scanned_after_them and test_a_host_holds_at_most_its_cap_however_many_of_its_ports_stall and test_when_the_global_limit_is_reached_the_ports_without_a_worker_say_so_and_one_warning_names_them and test_left_workers_are_bounded_by_slots_however_many_ports_stall.
+
+### UAT-278-34: A port no worker was free for reads NOT_ASSESSED or no_sslyze_slot and is never charged
+
+**ID:** UAT-278-34
+**Title:** A port no worker was free for reads NOT_ASSESSED or no_sslyze_slot and is never charged
+**Maps to:** SCORE-29, D-57, plan 278-11
+
+**What to test:** A port that found no sslyze worker reads sslyze_fallback no_sslyze_slot and was scanned by the built-in check only. A port that found no worker even for the built-in check reads tls_blocker_reason NOT_ASSESSED and was never contacted. Such a row never closes, never raises and never counts, and a real stall of a port is still a TIMEOUT. One warning separates the two groups.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_not_assessed_278.py::test_the_warning_names_unassessed_ports_apart_from_ports_that_only_missed_sslyze tests/test_email_not_assessed_278.py::test_a_missing_worker_for_step_two_or_the_confirmation_leaves_the_verdict_null_and_the_row_unchanged
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 2 cited nodes, 2 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_not_assessed_278.py::test_the_warning_names_unassessed_ports_apart_from_ports_that_only_missed_sslyze` and `tests/test_email_not_assessed_278.py::test_a_missing_worker_for_step_two_or_the_confirmation_leaves_the_verdict_null_and_the_row_unchanged`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Live: no row of either kind occurred in any scan of the plan 278-09 lab run, so the live case was not shown. Run and passed in plan 278-11 but not cited, because each takes 8 to 23 seconds against a stalling peer and would push the corpus gate over its chunk guard: test_every_port_of_one_stalling_host_gets_its_one_fallback_handshake_attempt and test_a_real_stall_of_one_port_is_still_a_timeout and test_with_no_worker_free_in_the_process_the_row_is_not_assessed_and_not_a_timeout and test_a_not_assessed_row_never_closes_raises_or_counts.
+
+### UAT-278-35: A mail server that limits connections reads not_conclusive or NOT_ANSWERED and is not charged
+
+**ID:** UAT-278-35
+**Title:** A mail server that limits connections reads not_conclusive or NOT_ANSWERED and is not charged
+**Maps to:** SCORE-29, D-61, plan 278-11
+
+**What to test:** A port that connected and then answered no TLS probe returns to the built-in check and reads sslyze_fallback not_conclusive. If the built-in check is refused as well, by an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR or a close before the greeting, the row reads NOT_ANSWERED. Such a row charges nothing, raises nothing and closes nothing, on all six labels including the implicit ports 465, 993 and 995. A refusal in the middle of the dialogue keeps its scan error, a normal server costs no extra connection and a server that conclusively speaks only TLS 1.0 is not such a row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_throttled_row_278.py::test_a_port_that_starts_limiting_after_the_first_connections_is_not_a_row_without_a_reason tests/test_email_throttled_row_278.py::test_the_throttled_row_charges_nothing_raises_nothing_and_changes_no_score tests/test_email_throttled_row_278.py::test_the_throttled_row_never_closes_a_finding tests/test_email_throttled_row_278.py::test_the_builtin_check_records_a_refused_greeting_or_a_drop_as_not_answered tests/test_email_throttled_row_278.py::test_a_transient_ehlo_reply_after_a_good_greeting_keeps_its_scan_error_phase_265_wr03 tests/test_email_throttled_row_278.py::test_a_normal_server_costs_no_extra_connection_and_records_no_fallback tests/test_email_throttled_row_278.py::test_an_implicit_port_that_starts_limiting_is_not_an_observation tests/test_email_throttled_row_278.py::test_a_weak_suite_found_by_the_confirmation_is_kept_when_every_probe_was_dropped tests/test_email_imap_greeting_278.py::test_a_server_that_greeted_and_then_failed_capability_keeps_its_scan_error tests/test_email_imap_greeting_278.py::test_no_usable_greeting_is_still_not_answered
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 10 cited nodes, 35 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_throttled_row_278.py::test_a_port_that_starts_limiting_after_the_first_connections_is_not_a_row_without_a_reason` and `tests/test_email_throttled_row_278.py::test_the_throttled_row_charges_nothing_raises_nothing_and_changes_no_score` and `tests/test_email_throttled_row_278.py::test_the_throttled_row_never_closes_a_finding` and `tests/test_email_throttled_row_278.py::test_the_builtin_check_records_a_refused_greeting_or_a_drop_as_not_answered` and `tests/test_email_throttled_row_278.py::test_a_transient_ehlo_reply_after_a_good_greeting_keeps_its_scan_error_phase_265_wr03` and `tests/test_email_throttled_row_278.py::test_a_normal_server_costs_no_extra_connection_and_records_no_fallback` and `tests/test_email_throttled_row_278.py::test_an_implicit_port_that_starts_limiting_is_not_an_observation` and `tests/test_email_throttled_row_278.py::test_a_weak_suite_found_by_the_confirmation_is_kept_when_every_probe_was_dropped` and `tests/test_email_imap_greeting_278.py::test_a_server_that_greeted_and_then_failed_capability_keeps_its_scan_error` and `tests/test_email_imap_greeting_278.py::test_no_usable_greeting_is_still_not_answered`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Live, plan 278-09: with a Postfix connection limit in force ports 25 and 587 read an empty verdict and raised no finding, and nothing closed on an empty verdict. The Dovecot limit only dropped connections and never returned an empty verdict. The implicit ports and IMAP and POP3 are shown against loopback peers only, see UAT-278-51.
+
+### UAT-278-36: The suite check costs fewer connections when a weak suite is found at once than for a clean server, and the numbers depend on the sslyze version
+
+**ID:** UAT-278-36
+**Title:** The suite check costs fewer connections when a weak suite is found at once than for a clean server, and the numbers depend on the sslyze version
+**Maps to:** SCORE-29, D-30, plan 278-11
+
+**What to test:** Step one, the certificate, TLS 1.2 and TLS 1.3, finds a weak suite and no TLS 1.0 or 1.1 hello is sent. A clean server gets the second step, TLS 1.0 and 1.1. STARTTLS not offered costs 2 connections and no second step, and a refused port gives an empty verdict and no second step.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_suite_check_278.py::test_weak_first_step_gives_weak_and_the_peer_sees_no_tls10_or_tls11_hello tests/test_email_suite_check_278.py::test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos tests/test_email_suite_check_278.py::test_weak_first_step_does_not_ask_for_tls10_and_tls11 tests/test_email_suite_check_278.py::test_starttls_not_offered_gives_a_row_without_a_verdict_and_no_second_step tests/test_email_suite_check_278.py::test_refused_port_gives_null_and_no_second_step tests/test_email_suite_check_278.py::test_starttls_dialogue_modes_give_the_verdicts_of_implicit_tls
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 14 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_suite_check_278.py::test_weak_first_step_gives_weak_and_the_peer_sees_no_tls10_or_tls11_hello` and `tests/test_email_suite_check_278.py::test_clean_needs_step_two_and_the_peer_sees_tls10_and_tls11_hellos` and `tests/test_email_suite_check_278.py::test_weak_first_step_does_not_ask_for_tls10_and_tls11` and `tests/test_email_suite_check_278.py::test_starttls_not_offered_gives_a_row_without_a_verdict_and_no_second_step` and `tests/test_email_suite_check_278.py::test_refused_port_gives_null_and_no_second_step` and `tests/test_email_suite_check_278.py::test_starttls_dialogue_modes_give_the_verdicts_of_implicit_tls`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Measured on loopback in 278-14: sslyze 6.3.1 gives 170 connections when weak at once, 413 when clean and 421 for a TLS 1.0 and 1.1 only server; sslyze 7.1.0 gives 15, 33 and 33, and 76 for a server that accepts nearly every suite. The tests assert that step two happened and that a normal server costs no extra connection, never a fixed number. The table is in docs/operators-guide.md under Email scanner.
+
+### UAT-278-37: A reset or a close is not a refusal until it has happened twice, each time followed by an accepted control handshake
+
+**ID:** UAT-278-37
+**Title:** A reset or a close is not a refusal until it has happened twice, each time followed by an accepted control handshake
+**Maps to:** SCORE-29, D-56, plan 278-11
+
+**What to test:** A server that resets or closes every TLS 1.0 and 1.1 hello still becomes clean after the confirmation. A server that sends proper alerts needs none. A throttle that resets flagged suites but accepts them in the confirmation is weak with the name, a control handshake that is reset gives an empty verdict, and a timeout gives an empty verdict. A weak suite found stays weak whatever else failed. Broker and email use the same classifier.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_suite_doubt_278.py::test_a_server_that_resets_or_closes_every_tls10_and_tls11_hello_is_clean_after_the_confirmation tests/test_suite_doubt_278.py::test_a_server_that_sends_proper_alerts_is_clean_with_no_extra_connection tests/test_suite_doubt_278.py::test_a_throttle_that_resets_flagged_suites_but_accepts_them_in_the_confirmation_is_weak_with_the_name tests/test_suite_doubt_278.py::test_a_throttle_that_still_resets_the_control_gives_null_never_clean tests/test_suite_doubt_278.py::test_a_timeout_on_one_flagged_suite_gives_null tests/test_suite_doubt_278.py::test_a_weak_suite_found_is_kept_whatever_else_failed_and_no_confirmation_is_made tests/test_suite_doubt_278.py::test_the_private_sslyze_api_failing_gives_null_never_clean_and_never_raises
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 15 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_suite_doubt_278.py::test_a_server_that_resets_or_closes_every_tls10_and_tls11_hello_is_clean_after_the_confirmation` and `tests/test_suite_doubt_278.py::test_a_server_that_sends_proper_alerts_is_clean_with_no_extra_connection` and `tests/test_suite_doubt_278.py::test_a_throttle_that_resets_flagged_suites_but_accepts_them_in_the_confirmation_is_weak_with_the_name` and `tests/test_suite_doubt_278.py::test_a_throttle_that_still_resets_the_control_gives_null_never_clean` and `tests/test_suite_doubt_278.py::test_a_timeout_on_one_flagged_suite_gives_null` and `tests/test_suite_doubt_278.py::test_a_weak_suite_found_is_kept_whatever_else_failed_and_no_confirmation_is_made` and `tests/test_suite_doubt_278.py::test_the_private_sslyze_api_failing_gives_null_never_clean_and_never_raises`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** The check runs on sslyze 6.x and 7.x through one adapter chosen by feature detection (278-14); a missing name or attribute gives an empty verdict, never a wrong one. A refusal counts only when it is a TLS alert or protocol error of a closed list; a plain-text answer or a transient alert needs two confirmations, each followed by an accepted control handshake.
+
+### UAT-278-38: Weak suite names are validated and bounded where the text is built
+
+**ID:** UAT-278-38
+**Title:** Weak suite names are validated and bounded where the text is built
+**Maps to:** SCORE-29, D-38, D-45, plan 278-11
+
+**What to test:** A pushed payload with 10000 names, a 1 MB name, control characters, a URL, markup or a pipe gives a clean bounded text in bounded time, with no unflagged name printed. Names with nothing valid say so and keep the finding.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_weak_suite_finding_278.py::test_pushed_names_give_a_clean_bounded_text_within_a_time_bound tests/test_broker_weak_suite_finding_278.py::test_names_with_nothing_valid_say_so_and_keep_the_finding tests/test_broker_weak_suite_finding_278.py::test_a_name_cut_short_by_the_length_bound_is_not_read_as_a_name tests/test_broker_weak_suite_finding_278.py::test_weak_plus_unflagged_names_only_the_weak_one tests/test_tls_suite_check_278.py::test_encode_drops_names_outside_the_shape tests/test_tls_suite_check_278.py::test_encode_ten_thousand_names_is_bounded_and_fast
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 24 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_broker_weak_suite_finding_278.py::test_pushed_names_give_a_clean_bounded_text_within_a_time_bound` and `tests/test_broker_weak_suite_finding_278.py::test_names_with_nothing_valid_say_so_and_keep_the_finding` and `tests/test_broker_weak_suite_finding_278.py::test_a_name_cut_short_by_the_length_bound_is_not_read_as_a_name` and `tests/test_broker_weak_suite_finding_278.py::test_weak_plus_unflagged_names_only_the_weak_one` and `tests/test_tls_suite_check_278.py::test_encode_drops_names_outside_the_shape` and `tests/test_tls_suite_check_278.py::test_encode_ten_thousand_names_is_bounded_and_fast`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-39: A plaintext server whose host the spec does not name still raises one HIGH that says so
+
+**ID:** UAT-278-39
+**Title:** A plaintext server whose host the spec does not name still raises one HIGH that says so
+**Maps to:** SPEC-05, D-41, D-49, D-54, plan 278-11
+
+**What to test:** An http entry with no host (http://), a host variable with no usable default or an authority with a backslash before an at sign gives one HIGH under host unknown and port 80 whose text says one or more plain-HTTP servers that do not name a usable host, never prints unknown as a host and stores no login. In a merged view the text says how many scans declare such a server.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_authority_278.py::test_d41_http_server_with_no_resolvable_host_keeps_a_placeholder_row tests/test_openapi_authority_278.py::test_backslash_before_an_at_in_the_authority_is_ambiguous_and_stores_nothing_from_it tests/test_openapi_rows_278.py::test_unresolvable_http_host_keeps_one_high_row_under_the_placeholder tests/test_openapi_findings_278.py::test_placeholder_host_text_says_one_or_more_servers_and_never_prints_unknown_as_a_host tests/test_openapi_findings_278.py::test_placeholder_in_a_merged_view_counts_the_scans_that_declare_such_a_server tests/test_openapi_findings_278.py::test_ambiguous_backslash_authority_reads_as_unnamed_host_with_no_login_in_any_text
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 22 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_authority_278.py::test_d41_http_server_with_no_resolvable_host_keeps_a_placeholder_row` and `tests/test_openapi_authority_278.py::test_backslash_before_an_at_in_the_authority_is_ambiguous_and_stores_nothing_from_it` and `tests/test_openapi_rows_278.py::test_unresolvable_http_host_keeps_one_high_row_under_the_placeholder` and `tests/test_openapi_findings_278.py::test_placeholder_host_text_says_one_or_more_servers_and_never_prints_unknown_as_a_host` and `tests/test_openapi_findings_278.py::test_placeholder_in_a_merged_view_counts_the_scans_that_declare_such_a_server` and `tests/test_openapi_findings_278.py::test_ambiguous_backslash_authority_reads_as_unnamed_host_with_no_login_in_any_text`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-40: A pushed payload and a merged view list a plaintext server once
+
+**ID:** UAT-278-40
+**Title:** A pushed payload and a merged view list a plaintext server once
+**Maps to:** SPEC-04, D-44, D-50, plan 278-11
+
+**What to test:** A pushed payload with a spec row and a fuzz row shows the HIGH once and no http_creds finding. Two payloads of one sensor do not suppress each other. Two scans or payloads that name one server show the HIGH once, and two different unnamed specs show one unknown HIGH.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_findings_278.py::test_pushed_payload_with_a_spec_row_and_a_fuzz_row_shows_the_high_once_and_no_http_creds tests/test_openapi_findings_278.py::test_pushed_two_payloads_of_one_sensor_do_not_suppress_each_other tests/test_openapi_findings_278.py::test_pushed_two_payloads_naming_one_server_show_it_once_and_two_unnamed_specs_one_unknown_high tests/test_openapi_findings_278.py::test_merged_two_scans_and_two_payloads_naming_one_server_show_the_high_once tests/test_openapi_findings_278.py::test_suppress_merged_view_per_source_scan_the_second_scan_keeps_its_http_creds_finding
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 5 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_findings_278.py::test_pushed_payload_with_a_spec_row_and_a_fuzz_row_shows_the_high_once_and_no_http_creds` and `tests/test_openapi_findings_278.py::test_pushed_two_payloads_of_one_sensor_do_not_suppress_each_other` and `tests/test_openapi_findings_278.py::test_pushed_two_payloads_naming_one_server_show_it_once_and_two_unnamed_specs_one_unknown_high` and `tests/test_openapi_findings_278.py::test_merged_two_scans_and_two_payloads_naming_one_server_show_the_high_once` and `tests/test_openapi_findings_278.py::test_suppress_merged_view_per_source_scan_the_second_scan_keeps_its_http_creds_finding`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-41: No Non-PFS finding is raised for the suite that the weak-cipher finding names
+
+**ID:** UAT-278-41
+**Title:** No Non-PFS finding is raised for the suite that the weak-cipher finding names
+**Maps to:** SCORE-29, D-35, plan 278-11
+
+**What to test:** A stored flagged suite raises the HIGH and never the MEDIUM beside it. A sound but not forward-secret suite still raises the MEDIUM, and a sound suite beside another weak suite gives both findings about two suites.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_weak_suite_finding_278.py::test_a_stored_flagged_suite_raises_the_high_and_never_the_medium_beside_it tests/test_email_weak_suite_finding_278.py::test_the_medium_still_fires_for_a_sound_but_not_forward_secret_stored_suite tests/test_email_weak_suite_finding_278.py::test_a_sound_stored_suite_and_another_weak_suite_gives_both_findings_about_two_suites tests/test_email_weak_suite_finding_278.py::test_the_high_text_for_a_flagged_stored_suite_names_it_and_is_the_text_of_the_shared_function
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 5 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_email_weak_suite_finding_278.py::test_a_stored_flagged_suite_raises_the_high_and_never_the_medium_beside_it` and `tests/test_email_weak_suite_finding_278.py::test_the_medium_still_fires_for_a_sound_but_not_forward_secret_stored_suite` and `tests/test_email_weak_suite_finding_278.py::test_a_sound_stored_suite_and_another_weak_suite_gives_both_findings_about_two_suites` and `tests/test_email_weak_suite_finding_278.py::test_the_high_text_for_a_flagged_stored_suite_names_it_and_is_the_text_of_the_shared_function`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:**
+
+### UAT-278-42: The scoring version is 4.3 with its note and history
+
+**ID:** UAT-278-42
+**Title:** The scoring version is 4.3 with its note and history
+**Maps to:** SCORE-32, D-22, plan 278-11
+
+**What to test:** SCORING_VERSION is 4.3 and the note reads scoring v4.3 — not comparable with v4.2 or earlier scores. A score carries both, and the source history names every rule change that moves a score and the decisions measured to move nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_scoring_version_278.py::test_scoring_version_is_4_3 tests/test_scoring_version_278.py::test_the_note_names_the_version_it_belongs_to tests/test_scoring_version_278.py::test_the_result_of_a_score_carries_the_new_version_and_note tests/test_scoring_version_278.py::test_scoring_source_records_the_phase_278_bump_and_keeps_the_older_history tests/test_scoring_version_278.py::test_the_history_names_every_rule_change_that_moves_a_score tests/test_scoring_version_278.py::test_the_history_says_which_decisions_were_measured_to_move_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 6 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_scoring_version_278.py::test_scoring_version_is_4_3` and `tests/test_scoring_version_278.py::test_the_note_names_the_version_it_belongs_to` and `tests/test_scoring_version_278.py::test_the_result_of_a_score_carries_the_new_version_and_note` and `tests/test_scoring_version_278.py::test_scoring_source_records_the_phase_278_bump_and_keeps_the_older_history` and `tests/test_scoring_version_278.py::test_the_history_names_every_rule_change_that_moves_a_score` and `tests/test_scoring_version_278.py::test_the_history_says_which_decisions_were_measured_to_move_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Only the Executive page shows the version. Compare, Trends, History and the print page rescore stored scans with the running code and show no version marker.
+
+### UAT-278-43: A real --fuzz run writes every report because every endpoint row carries a naive UTC time
+
+**ID:** UAT-278-43
+**Title:** A real --fuzz run writes every report because every endpoint row carries a naive UTC time
+**Maps to:** SPEC-04, D-59, plan 278-11
+
+**What to test:** The real REST fuzzer run through run_scan main writes every report and the CLI score equals the dashboard's. An aware scanned_at of another zone is converted to UTC, not stripped, and the fuzzer writes naive UTC itself.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_scanned_at_naive_utc_278.py::test_real_fuzzer_scan_writes_every_report_and_the_cli_score_equals_the_dashboards tests/test_scanned_at_naive_utc_278.py::test_an_aware_non_utc_scanned_at_is_converted_not_stripped tests/test_scanned_at_naive_utc_278.py::test_stamp_scan_session_handles_naive_none_and_aware tests/test_scanned_at_naive_utc_278.py::test_the_fuzzer_itself_writes_naive_utc
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 4 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_scanned_at_naive_utc_278.py::test_real_fuzzer_scan_writes_every_report_and_the_cli_score_equals_the_dashboards` and `tests/test_scanned_at_naive_utc_278.py::test_an_aware_non_utc_scanned_at_is_converted_not_stripped` and `tests/test_scanned_at_naive_utc_278.py::test_stamp_scan_session_handles_naive_none_and_aware` and `tests/test_scanned_at_naive_utc_278.py::test_the_fuzzer_itself_writes_naive_utc`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Decision D-59.
+
+### UAT-278-44: Hostile text in a spec reaches no log, row, report or error text
+
+**ID:** UAT-278-44
+**Title:** Hostile text in a spec reaches no log, row, report or error text
+**Maps to:** SPEC-05, D-53, plan 278-11
+
+**What to test:** A sentinel in a server URL, a value, a path, a YAML error or an external reference reaches no log line, outcome, exception text or printed text. A 1 MB failing value costs bounded time and 5000 operations stay bounded.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_untrusted_text_278.py::test_one_megabyte_value_that_fails_validation_costs_bounded_time tests/test_openapi_untrusted_text_278.py::test_validator_warning_names_only_the_exception_class_and_a_plain_keyword tests/test_openapi_untrusted_text_278.py::test_loading_a_hostile_document_leaks_nothing_in_log_outcome_exception_or_print tests/test_openapi_untrusted_text_278.py::test_sentinel_in_server_and_values_reaches_no_log_row_or_outcome tests/test_openapi_findings_278.py::test_hostile_operation_text_is_sanitised_before_it_reaches_any_finding tests/test_openapi_findings_278.py::test_no_userinfo_and_no_raw_spec_text_beyond_the_operation_list_reaches_a_finding tests/test_openapi_findings_278.py::test_hostile_operation_path_in_html_docx_and_markdown
+cd src/dashboard && npx vitest run src/pages/__tests__/print-openapi-findings-278.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 12 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_untrusted_text_278.py::test_one_megabyte_value_that_fails_validation_costs_bounded_time` and `tests/test_openapi_untrusted_text_278.py::test_validator_warning_names_only_the_exception_class_and_a_plain_keyword` and `tests/test_openapi_untrusted_text_278.py::test_loading_a_hostile_document_leaks_nothing_in_log_outcome_exception_or_print` and `tests/test_openapi_untrusted_text_278.py::test_sentinel_in_server_and_values_reaches_no_log_row_or_outcome` and `tests/test_openapi_findings_278.py::test_hostile_operation_text_is_sanitised_before_it_reaches_any_finding` and `tests/test_openapi_findings_278.py::test_no_userinfo_and_no_raw_spec_text_beyond_the_operation_list_reaches_a_finding` and `tests/test_openapi_findings_278.py::test_hostile_operation_path_in_html_docx_and_markdown` and `src/dashboard/src/pages/__tests__/print-openapi-findings-278.test.tsx::"keeps markup from an operation path out of the DOM"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Limit: the Technical markdown cell does not escape a link or a backtick from an operation path, a ledger row.
+
+### UAT-278-45: Rows stored by older scans are read by the same helper and nothing stored is rewritten
+
+**ID:** UAT-278-45
+**Title:** Rows stored by older scans are read by the same helper and nothing stored is rewritten
+**Maps to:** SPEC-05, D-03, plan 278-11
+
+**What to test:** An old row with host:port in the host column, port 80 and one row per operation shows the normalised host and port and one grouped MEDIUM on both derivers, equal to the findings of the same spec scanned now. An old IPv6 host is split, an old unresolvable host reads as the placeholder, and the loopback rule applies.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_findings_278.py::test_old_rows_show_the_normalised_host_and_port_and_one_grouped_medium_on_both_derivers tests/test_openapi_findings_278.py::test_old_rows_and_new_rows_of_the_same_spec_give_equal_findings tests/test_openapi_rows_278.py::test_new_rows_and_hand_built_old_rows_of_the_same_spec_give_equal_facts tests/test_openapi_rows_278.py::test_old_ipv6_host_column_is_split tests/test_openapi_rows_278.py::test_loopback_rule_applies_to_old_rows_too tests/test_openapi_rows_278.py::test_old_operation_rows_of_one_scan_become_one_fact_in_row_id_order tests/test_openapi_rows_278.py::test_reading_changes_no_row tests/test_openapi_surfaces_278.py::test_old_twin_and_new_scan_are_one_finding_in_compare_and_trends
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 14 test items passed in plan 278-11 at d32b5582, exit 0 -- covered by `tests/test_openapi_findings_278.py::test_old_rows_show_the_normalised_host_and_port_and_one_grouped_medium_on_both_derivers` and `tests/test_openapi_findings_278.py::test_old_rows_and_new_rows_of_the_same_spec_give_equal_findings` and `tests/test_openapi_rows_278.py::test_new_rows_and_hand_built_old_rows_of_the_same_spec_give_equal_facts` and `tests/test_openapi_rows_278.py::test_old_ipv6_host_column_is_split` and `tests/test_openapi_rows_278.py::test_loopback_rule_applies_to_old_rows_too` and `tests/test_openapi_rows_278.py::test_old_operation_rows_of_one_scan_become_one_fact_in_row_id_order` and `tests/test_openapi_rows_278.py::test_reading_changes_no_row` and `tests/test_openapi_surfaces_278.py::test_old_twin_and_new_scan_are_one_finding_in_compare_and_trends`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Limit: an old operations row does not record its scheme, so its port can differ from a new row of an http server that declares no port.
+
+### UAT-278-46: The lab cannot prove the DNSSEC-08 check against a real validating chain
+
+**ID:** UAT-278-46
+**Title:** The lab cannot prove the DNSSEC-08 check against a real validating chain
+**Maps to:** SCORE-30, plan 278-11
+
+**What to test:** Run the DNSSEC lab profile and compare the DS mismatch check with a real zone.
+
+**Steps:**
+```
+(not run: the chaos lab cannot prove the DNSSEC-08 check, so it is shown by unit tests with stubbed resolvers only)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the chaos lab cannot prove the DNSSEC-08 check, so it is shown by unit tests with stubbed resolvers only)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-47: The impacket wire tests of the identity scanners run only where impacket is installed
+
+**ID:** UAT-278-47
+**Title:** The impacket wire tests of the identity scanners run only where impacket is installed
+**Maps to:** SCORE-30, plan 278-11
+
+**What to test:** Run the Kerberos and AD CS wire tests in the Linux Full Suite job.
+
+**Steps:**
+```
+(not run: the impacket wire tests skip in the Linux Full Suite job, so a green CI run does not show them and they were run on this Mac only)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the impacket wire tests skip in the Linux Full Suite job, so a green CI run does not show them and they were run on this Mac only)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-48: A real Microsoft Active Directory with and without AD CS was never measured
+
+**ID:** UAT-278-48
+**Title:** A real Microsoft Active Directory with and without AD CS was never measured
+**Maps to:** SCORE-30, plan 278-11
+
+**What to test:** Scan a Microsoft AD domain controller with an AD CS container and one without.
+
+**Steps:**
+```
+(not run: no Microsoft Active Directory was ever measured, the AD CS facts are proven against stand-ins and the Samba lab only)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: no Microsoft Active Directory was ever measured, the AD CS facts are proven against stand-ins and the Samba lab only)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-49: A password-protected Redis and an RSA-PSS leaf certificate exist only as local stand-ins
+
+**ID:** UAT-278-49
+**Title:** A password-protected Redis and an RSA-PSS leaf certificate exist only as local stand-ins
+**Maps to:** SCORE-29, plan 278-11
+
+**What to test:** Scan a Redis that answers NOAUTH and a server with an RSA-PSS leaf certificate from a real CA.
+
+**Steps:**
+```
+(not run: a password-protected Redis and an RSA-PSS certificate exist only as local stand-ins, no real server or CA was used)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: a password-protected Redis and an RSA-PSS certificate exist only as local stand-ins, no real server or CA was used)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-50: A real fix of Kafka and RabbitMQ was not driven to a clean verdict
+
+**ID:** UAT-278-50
+**Title:** A real fix of Kafka and RabbitMQ was not driven to a clean verdict
+**Maps to:** SCORE-29, plan 278-11
+
+**What to test:** Reconfigure the lab Kafka and RabbitMQ to modern suites and rescan until the weak-cipher finding closes.
+
+**Steps:**
+```
+(not run: only Redis was driven to a clean verdict with a real fix on the lab, Kafka and RabbitMQ were not driven to clean)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: only Redis was driven to a clean verdict with a real fix on the lab, Kafka and RabbitMQ were not driven to clean)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-51: The connection limit rule on ports 465, 993 and 995 and on IMAP and POP3 is shown only against loopback peers
+
+**ID:** UAT-278-51
+**Title:** The connection limit rule on ports 465, 993 and 995 and on IMAP and POP3 is shown only against loopback peers
+**Maps to:** SCORE-29, plan 278-11
+
+**What to test:** Put a real Postfix and Dovecot under a connection limit and scan all six mail ports.
+
+**Steps:**
+```
+(not run: the connection-limit rule on ports 465, 993 and 995 and on IMAP and POP3 is proven against loopback peers only, a live limit was driven on Postfix ports 25 and 587 alone)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the connection-limit rule on ports 465, 993 and 995 and on IMAP and POP3 is proven against loopback peers only, a live limit was driven on Postfix ports 25 and 587 alone)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-52: The suite check and the identity scanners were run on Python 3.14 locally and 3.11 only in CI
+
+**ID:** UAT-278-52
+**Title:** The suite check and the identity scanners were run on Python 3.14 locally and 3.11 only in CI
+**Maps to:** SCORE-32, plan 278-11
+
+**What to test:** Run the whole suite on Python 3.11.
+
+**Steps:**
+```
+(not run: the code ran on Python 3.14 locally and Python 3.11 runs only in CI, so the first 3.11 run of this phase is the Linux Full Suite job)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the code ran on Python 3.14 locally and Python 3.11 runs only in CI, so the first 3.11 run of this phase is the Linux Full Suite job)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-11)
+**Notes:** Stated as a limit in 278-evidence/ledger-candidates.md and in plan 278-11. Not shown, so not passed.
+
+### UAT-278-53: A spec's size and alias expansion are bounded before it is read
+
+**ID:** UAT-278-53
+**Title:** A spec's size and alias expansion are bounded before it is read
+**Maps to:** SPEC-05, plan 278-12
+
+**What to test:** A spec that expands through aliases, refers to itself or nests very deeply is refused before it is validated, and the refusal is recorded as the spec outcome. A normal spec with anchors, aliases and a merge key still loads. Text in a server URL and in an operation is cut before it is copied.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_alias_bound_278.py::test_a_document_with_expanding_aliases_is_refused_before_validation tests/test_openapi_alias_bound_278.py::test_a_cyclic_spec_is_refused tests/test_openapi_alias_bound_278.py::test_a_document_that_contains_itself_is_refused tests/test_openapi_alias_bound_278.py::test_five_hundred_levels_of_aliases_are_measured_without_expanding_them tests/test_openapi_alias_bound_278.py::test_merge_keys_are_counted_before_they_are_expanded tests/test_openapi_alias_bound_278.py::test_a_refused_expansion_is_recorded_as_the_spec_outcome tests/test_openapi_alias_bound_278.py::test_a_normal_spec_with_anchors_aliases_and_a_merge_key_loads_as_safe_load_reads_it tests/test_openapi_alias_bound_278.py::test_shared_aliases_that_stay_small_still_load tests/test_openapi_alias_bound_278.py::test_limits_are_above_what_a_document_without_aliases_can_reach tests/test_openapi_alias_bound_278.py::test_a_non_text_ref_is_external_and_is_never_converted_to_text tests/test_openapi_bounds_278.py::test_a_server_url_is_cut_before_it_is_copied tests/test_openapi_bounds_278.py::test_a_stored_operation_text_is_cut_before_it_is_copied
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 12 cited nodes, 12 test items passed on sslyze 6.3.1 and 12 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_alias_bound_278.py::test_a_document_with_expanding_aliases_is_refused_before_validation` and `tests/test_openapi_alias_bound_278.py::test_a_cyclic_spec_is_refused` and `tests/test_openapi_alias_bound_278.py::test_a_document_that_contains_itself_is_refused` and `tests/test_openapi_alias_bound_278.py::test_five_hundred_levels_of_aliases_are_measured_without_expanding_them` and `tests/test_openapi_alias_bound_278.py::test_merge_keys_are_counted_before_they_are_expanded` and `tests/test_openapi_alias_bound_278.py::test_a_refused_expansion_is_recorded_as_the_spec_outcome` and `tests/test_openapi_alias_bound_278.py::test_a_normal_spec_with_anchors_aliases_and_a_merge_key_loads_as_safe_load_reads_it` and `tests/test_openapi_alias_bound_278.py::test_shared_aliases_that_stay_small_still_load` and `tests/test_openapi_alias_bound_278.py::test_limits_are_above_what_a_document_without_aliases_can_reach` and `tests/test_openapi_alias_bound_278.py::test_a_non_text_ref_is_external_and_is_never_converted_to_text` and `tests/test_openapi_bounds_278.py::test_a_server_url_is_cut_before_it_is_copied` and `tests/test_openapi_bounds_278.py::test_a_stored_operation_text_is_cut_before_it_is_copied`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The refusal is the normal parse refusal, so a refused spec gives no rows. The deep-nesting cases and the large real spec (about 2 seconds) are left out of the citation; run them with `tests/test_openapi_alias_bound_278.py`.
+
+### UAT-278-54: A spec download is bounded as received, as decoded and in total time
+
+**ID:** UAT-278-54
+**Title:** A spec download is bounded as received, as decoded and in total time
+**Maps to:** SPEC-05, plan 278-12
+
+**What to test:** A download stops at its size limit, the limit counts the decoded body, a compressed body is never expanded past it, a compressed spec within the limit is decoded once, and a download that never ends is given up.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_download_278.py::test_the_download_stops_at_the_limit tests/test_openapi_download_278.py::test_the_limit_counts_the_decoded_body tests/test_openapi_download_278.py::test_a_compressed_body_is_never_expanded_past_the_limit tests/test_openapi_download_278.py::test_a_compressed_spec_within_the_limit_is_decoded_once tests/test_openapi_download_278.py::test_a_download_that_never_ends_is_given_up
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 5 test items passed on sslyze 6.3.1 and 5 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_download_278.py::test_the_download_stops_at_the_limit` and `tests/test_openapi_download_278.py::test_the_limit_counts_the_decoded_body` and `tests/test_openapi_download_278.py::test_a_compressed_body_is_never_expanded_past_the_limit` and `tests/test_openapi_download_278.py::test_a_compressed_spec_within_the_limit_is_decoded_once` and `tests/test_openapi_download_278.py::test_a_download_that_never_ends_is_given_up`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The cases with a space in their parameter id (broken gzip bodies, other encodings, text the reader refuses, the time limit in each phase of the exchange) are left out of the citation and run in `tests/test_openapi_download_278.py`; the time-limit cases take about 1 second each.
+
+### UAT-278-55: Plaintext servers and security schemes are capped at 200 per spec and the count left out is stated
+
+**ID:** UAT-278-55
+**Title:** Plaintext servers and security schemes are capped at 200 per spec and the count left out is stated
+**Maps to:** SPEC-04, plan 278-12
+
+**What to test:** More than 200 plaintext servers keep the first 200 (a non-loopback server after loopback ones is kept) and the finding says how many were left out. Up to 200 nothing is said. More than 200 security schemes are cut at 200 and a warning names the count.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_bounds_278.py::test_plaintext_servers_are_capped_and_the_finding_says_how_many_were_left_out tests/test_openapi_bounds_278.py::test_the_server_cap_keeps_a_non_loopback_server_that_comes_after_loopback_ones tests/test_openapi_bounds_278.py::test_up_to_the_cap_nothing_is_said_about_servers_left_out tests/test_openapi_bounds_278.py::test_security_scheme_rows_are_capped_and_a_warning_names_the_count
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 4 test items passed on sslyze 6.3.1 and 4 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_bounds_278.py::test_plaintext_servers_are_capped_and_the_finding_says_how_many_were_left_out` and `tests/test_openapi_bounds_278.py::test_the_server_cap_keeps_a_non_loopback_server_that_comes_after_loopback_ones` and `tests/test_openapi_bounds_278.py::test_up_to_the_cap_nothing_is_said_about_servers_left_out` and `tests/test_openapi_bounds_278.py::test_security_scheme_rows_are_capped_and_a_warning_names_the_count`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The limit is a limit on what is stored for one spec; a spec that declares more is not shown in full.
+
+### UAT-278-56: A scheme given by a server variable and an unquoted Swagger 2.0 version are read
+
+**ID:** UAT-278-56
+**Title:** A scheme given by a server variable and an unquoted Swagger 2.0 version are read
+**Maps to:** SPEC-05, plan 278-12
+
+**What to test:** A server written as {scheme}://host takes its scheme from the variable's default: http gives a plaintext server, https does not, and an undefined or unusable default gives no server. A default that cannot be written out keeps the server under the placeholder host. A Swagger version written as the number 2.0 is a Swagger 2 spec, for the posture rows and for the fuzzer's base path.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_with_an_http_default_is_a_plaintext_server tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_with_an_https_default_is_read_as_https tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_that_is_not_defined_gives_no_server tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_without_a_usable_default_gives_no_server tests/test_openapi_spec_forms_278.py::test_a_variable_default_that_cannot_be_written_out_keeps_the_server_with_the_placeholder_host tests/test_openapi_swagger2_detection_278.py::test_an_unquoted_swagger_version_is_read_as_swagger_2 tests/test_fuzz_base_path_277.py::test_malformed_spec_shapes_never_raise tests/test_openapi_review_fixes_278.py::test_a_swagger2_spec_with_surrogates_is_stored
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 12 test items passed on sslyze 6.3.1 and 12 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_with_an_http_default_is_a_plaintext_server` and `tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_with_an_https_default_is_read_as_https` and `tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_that_is_not_defined_gives_no_server` and `tests/test_openapi_spec_forms_278.py::test_a_scheme_variable_without_a_usable_default_gives_no_server` and `tests/test_openapi_spec_forms_278.py::test_a_variable_default_that_cannot_be_written_out_keeps_the_server_with_the_placeholder_host` and `tests/test_openapi_swagger2_detection_278.py::test_an_unquoted_swagger_version_is_read_as_swagger_2` and `tests/test_fuzz_base_path_277.py::test_malformed_spec_shapes_never_raise` and `tests/test_openapi_review_fixes_278.py::test_a_swagger2_spec_with_surrogates_is_stored`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** Strings of a spec with lone surrogates are stored. The parameter table of `test_is_swagger2` has spaces in its ids and is left out of the citation.
+
+### UAT-278-57: A host is never read from a server URL that was cut inside its authority
+
+**ID:** UAT-278-57
+**Title:** A host is never read from a server URL that was cut inside its authority
+**Maps to:** SPEC-05, plan 278-12
+
+**What to test:** A very long userinfo, host, variable default or tab run that reaches the cut gives a server with no name, never a name read from the cut text. A backslash in a cut authority does not end it; one inside the kept text still does. A long path still gives the right host.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_server_cut_278.py::test_a_long_userinfo_is_not_read_as_the_host tests/test_openapi_server_cut_278.py::test_an_authority_with_no_end_in_the_kept_part_is_unnamed tests/test_openapi_server_cut_278.py::test_a_long_variable_default_keeps_the_server_unnamed tests/test_openapi_server_cut_278.py::test_a_backslash_in_a_cut_authority_does_not_end_it tests/test_openapi_server_cut_278.py::test_a_backslash_that_ends_an_authority_inside_the_kept_text_still_ends_it tests/test_openapi_server_cut_278.py::test_a_long_path_still_gives_the_right_host tests/test_openapi_server_cut_278.py::test_a_long_swagger_2_host_is_not_read_as_a_host
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 7 cited nodes, 7 test items passed on sslyze 6.3.1 and 7 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_server_cut_278.py::test_a_long_userinfo_is_not_read_as_the_host` and `tests/test_openapi_server_cut_278.py::test_an_authority_with_no_end_in_the_kept_part_is_unnamed` and `tests/test_openapi_server_cut_278.py::test_a_long_variable_default_keeps_the_server_unnamed` and `tests/test_openapi_server_cut_278.py::test_a_backslash_in_a_cut_authority_does_not_end_it` and `tests/test_openapi_server_cut_278.py::test_a_backslash_that_ends_an_authority_inside_the_kept_text_still_ends_it` and `tests/test_openapi_server_cut_278.py::test_a_long_path_still_gives_the_right_host` and `tests/test_openapi_server_cut_278.py::test_a_long_swagger_2_host_is_not_read_as_a_host`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The server is kept under the placeholder host and the finding says the host is not named.
+
+### UAT-278-58: Compare and the CBOM source list show one host label for an OpenAPI row
+
+**ID:** UAT-278-58
+**Title:** Compare and the CBOM source list show one host label for an OpenAPI row
+**Maps to:** SPEC-05, plan 278-12
+
+**What to test:** An OPENAPI row is labelled host:port with one port, no login and a bracketed IPv6 address in the algorithm sources of the CBOM and the algorithm list. Compare lists one unchanged spec under one host name, with no login. Rows of other kinds and error rows keep their text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_review_fixes_278.py::test_source_label_of_an_openapi_row_has_one_port_and_no_userinfo tests/test_openapi_review_fixes_278.py::test_source_label_of_other_rows_is_the_plain_host_and_port tests/test_openapi_review_fixes_278.py::test_host_without_port_of_an_openapi_row tests/test_openapi_review_fixes_278.py::test_host_without_port_of_other_rows_and_error_rows_is_unchanged_text tests/test_openapi_review_fixes_278.py::test_compare_lists_one_unchanged_spec_under_one_host_name tests/test_openapi_surfaces_278.py::test_session_target_fallback_and_compare_hosts_show_no_userinfo
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 6 cited nodes, 17 test items passed on sslyze 6.3.1 and 17 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_review_fixes_278.py::test_source_label_of_an_openapi_row_has_one_port_and_no_userinfo` and `tests/test_openapi_review_fixes_278.py::test_source_label_of_other_rows_is_the_plain_host_and_port` and `tests/test_openapi_review_fixes_278.py::test_host_without_port_of_an_openapi_row` and `tests/test_openapi_review_fixes_278.py::test_host_without_port_of_other_rows_and_error_rows_is_unchanged_text` and `tests/test_openapi_review_fixes_278.py::test_compare_lists_one_unchanged_spec_under_one_host_name` and `tests/test_openapi_surfaces_278.py::test_session_target_fallback_and_compare_hosts_show_no_userinfo`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The login in the stored row is never shown.
+
+### UAT-278-59: A broker port whose sslyze run was not made or not finished is a visible not-assessed row
+
+**ID:** UAT-278-59
+**Title:** A broker port whose sslyze run was not made or not finished is a visible not-assessed row
+**Maps to:** SCORE-29, plan 278-14
+
+**What to test:** A listening Kafka or RabbitMQ port that got no sslyze run (`no_sslyze_slot`) or whose run did not finish (`sslyze_timeout`) gets a row that says the suites were not enumerated. The row carries a scan error, scores like the API error row, is never plaintext, raises no Data in Motion finding and never closes a finding. Redis keeps its row and says the same. One warning names the affected ports. A closed port stays silent.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_broker_not_assessed_278.py::test_redis_says_the_suites_were_not_enumerated_and_keeps_its_row tests/test_broker_not_assessed_278.py::test_the_row_carries_a_scan_error_so_it_never_closes_a_finding tests/test_broker_not_assessed_278.py::test_the_row_has_no_data_in_motion_finding_like_the_api_error_row tests/test_broker_not_assessed_278.py::test_the_row_scores_like_the_api_error_row_and_is_never_plaintext tests/test_broker_not_assessed_278.py::test_one_warning_names_the_affected_ports tests/test_broker_not_assessed_278.py::test_a_run_that_does_not_finish_has_its_own_reason_not_no_connectivity tests/test_broker_not_assessed_278.py::test_a_listening_port_without_an_sslyze_run_is_a_not_assessed_row tests/test_broker_not_assessed_278.py::test_a_closed_port_stays_silent
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 8 cited nodes, 12 test items passed on sslyze 6.3.1 and 12 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_broker_not_assessed_278.py::test_redis_says_the_suites_were_not_enumerated_and_keeps_its_row` and `tests/test_broker_not_assessed_278.py::test_the_row_carries_a_scan_error_so_it_never_closes_a_finding` and `tests/test_broker_not_assessed_278.py::test_the_row_has_no_data_in_motion_finding_like_the_api_error_row` and `tests/test_broker_not_assessed_278.py::test_the_row_scores_like_the_api_error_row_and_is_never_plaintext` and `tests/test_broker_not_assessed_278.py::test_one_warning_names_the_affected_ports` and `tests/test_broker_not_assessed_278.py::test_a_run_that_does_not_finish_has_its_own_reason_not_no_connectivity` and `tests/test_broker_not_assessed_278.py::test_a_listening_port_without_an_sslyze_run_is_a_not_assessed_row` and `tests/test_broker_not_assessed_278.py::test_a_closed_port_stays_silent`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The four cases that wait for a greeting on a speculative port take about 4 seconds each and are left out of the citation; run them in `tests/test_broker_not_assessed_278.py`.
+
+### UAT-278-60: A mail port that found no free worker says so, once, and the wait is bounded
+
+**ID:** UAT-278-60
+**Title:** A mail port that found no free worker says so, once, and the wait is bounded
+**Maps to:** SCORE-29, plan 278-14
+
+**What to test:** A mail port that finds no worker free for sslyze is a not-assessed row. One warning names the ports and is raised only for that reason. A host whose workers were all abandoned is refused at once, and a task that waits for a busy host slot gets it when a sibling finishes.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_email_host_cap_278.py::test_a_task_that_waits_for_a_busy_host_slot_gets_it_when_a_sibling_finishes tests/test_email_host_cap_278.py::test_scan_email_targets_warns_once_and_only_for_the_slot_reason tests/test_email_host_cap_278.py::test_a_host_whose_workers_were_abandoned_is_refused_at_once_not_after_the_deadline tests/test_sslyze_worker_278.py::test_a_wait_for_a_slot_that_runs_out_is_told_apart_from_a_host_whose_workers_all_stalled
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 4 cited nodes, 4 test items passed on sslyze 6.3.1 and 4 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_email_host_cap_278.py::test_a_task_that_waits_for_a_busy_host_slot_gets_it_when_a_sibling_finishes` and `tests/test_email_host_cap_278.py::test_scan_email_targets_warns_once_and_only_for_the_slot_reason` and `tests/test_email_host_cap_278.py::test_a_host_whose_workers_were_abandoned_is_refused_at_once_not_after_the_deadline` and `tests/test_sslyze_worker_278.py::test_a_wait_for_a_slot_that_runs_out_is_told_apart_from_a_host_whose_workers_all_stalled`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The cases that run to the real port deadline take 8 to 31 seconds and are left out of the citation: `tests/test_email_host_cap_278.py::test_a_host_holds_at_most_its_cap_however_many_of_its_ports_stall`, `::test_when_the_global_limit_is_reached_the_ports_without_a_worker_say_so_and_one_warning_names_them`, `::test_ten_stalling_hosts_do_not_deny_a_healthy_host_scanned_after_them`, and in `tests/test_sslyze_worker_278.py` the two wait and deadline cases.
+
+### UAT-278-61: A reset, a close or a plain-text answer is no refusal until it has happened twice, each time followed by an accepted control handshake
+
+**ID:** UAT-278-61
+**Title:** A reset, a close or a plain-text answer is no refusal until it has happened twice, each time followed by an accepted control handshake
+**Maps to:** SCORE-29, D-62, plan 278-13
+
+**What to test:** A refusal of the confirm kind settles a suite only when it happens twice and the control handshake after each succeeds. A refusal of the closed list settles at once. A plain-text answer or an internal error to the weak probe does not make a port clean, and a server that answers every probe in plain text is never clean. A server that resets or closes every TLS 1.0 and 1.1 hello is clean after the confirmation. The check opens the confirming handshake through one adapter on sslyze 6 and sslyze 7.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_suite_adapter_278.py::test_a_confirm_kind_refusal_settles_only_when_it_happens_twice_each_time_followed_by_an_accepted_control tests/test_suite_adapter_278.py::test_anything_but_two_refusals_each_followed_by_an_accepted_control_is_null tests/test_suite_adapter_278.py::test_a_conclusive_refusal_settles_at_once_with_no_control tests/test_suite_adapter_278.py::test_an_accepted_confirmation_is_a_weak_suite_whichever_round_it_comes tests/test_suite_adapter_278.py::test_the_sslyze7_signature_is_used_with_the_openssl_version_of_each_suite tests/test_suite_adapter_278.py::test_the_sslyze6_signature_groups_by_the_legacy_flag tests/test_suite_limit_278.py::test_a_refusal_of_the_confirm_kind_settles_only_when_it_happens_twice tests/test_suite_limit_278.py::test_one_plain_text_or_internal_error_answer_to_the_weak_probe_does_not_make_the_port_clean tests/test_suite_limit_278.py::test_a_server_that_answers_every_probe_in_plain_text_is_never_clean_and_the_row_says_why tests/test_suite_doubt_278.py::test_a_server_that_resets_or_closes_every_tls10_and_tls11_hello_is_clean_after_the_confirmation tests/test_suite_doubt_278.py::test_a_throttle_that_still_resets_the_control_gives_null_never_clean
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 11 cited nodes, 26 test items passed on sslyze 6.3.1 and 26 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_suite_adapter_278.py::test_a_confirm_kind_refusal_settles_only_when_it_happens_twice_each_time_followed_by_an_accepted_control` and `tests/test_suite_adapter_278.py::test_anything_but_two_refusals_each_followed_by_an_accepted_control_is_null` and `tests/test_suite_adapter_278.py::test_a_conclusive_refusal_settles_at_once_with_no_control` and `tests/test_suite_adapter_278.py::test_an_accepted_confirmation_is_a_weak_suite_whichever_round_it_comes` and `tests/test_suite_adapter_278.py::test_the_sslyze7_signature_is_used_with_the_openssl_version_of_each_suite` and `tests/test_suite_adapter_278.py::test_the_sslyze6_signature_groups_by_the_legacy_flag` and `tests/test_suite_limit_278.py::test_a_refusal_of_the_confirm_kind_settles_only_when_it_happens_twice` and `tests/test_suite_limit_278.py::test_one_plain_text_or_internal_error_answer_to_the_weak_probe_does_not_make_the_port_clean` and `tests/test_suite_limit_278.py::test_a_server_that_answers_every_probe_in_plain_text_is_never_clean_and_the_row_says_why` and `tests/test_suite_doubt_278.py::test_a_server_that_resets_or_closes_every_tls10_and_tls11_hello_is_clean_after_the_confirmation` and `tests/test_suite_doubt_278.py::test_a_throttle_that_still_resets_the_control_gives_null_never_clean`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The nodes were run on both versions: sslyze 6.3.1 and sslyze 7.1.0. A peer that answers connections at random can rarely pass both confirmations by chance; that is a stated limit (UAT-278-65).
+
+### UAT-278-62: The sensor push carries the operations note byte for byte
+
+**ID:** UAT-278-62
+**Title:** The sensor push carries the operations note byte for byte
+**Maps to:** SPEC-04, plan 278-12
+
+**What to test:** The operations text of an OpenAPI row (`tls_enum_notes`) reaches the console unchanged through the sensor wire. The verbatim columns are the JSON, DN and service detail columns, every column is pushed or assigned by the console, and a none value is omitted.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_openapi_review_fixes_278.py::test_the_operations_note_survives_the_sensor_wire_unchanged tests/test_sensor_wire_column_gate.py::test_verbatim_columns_are_json_dn_and_service_detail tests/test_sensor_wire_column_gate.py::test_every_column_is_pushed_or_console_assigned tests/test_sensor_wire_column_gate.py::test_encode_omits_none_and_console_assigned tests/test_sensor_wire_column_gate.py::test_console_assigned_is_exactly_the_three_console_columns
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 5 cited nodes, 5 test items passed on sslyze 6.3.1 and 5 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_openapi_review_fixes_278.py::test_the_operations_note_survives_the_sensor_wire_unchanged` and `tests/test_sensor_wire_column_gate.py::test_verbatim_columns_are_json_dn_and_service_detail` and `tests/test_sensor_wire_column_gate.py::test_every_column_is_pushed_or_console_assigned` and `tests/test_sensor_wire_column_gate.py::test_encode_omits_none_and_console_assigned` and `tests/test_sensor_wire_column_gate.py::test_console_assigned_is_exactly_the_three_console_columns`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** The wire gate reads the real column list, so a new column fails it until it is placed.
+
+### UAT-278-63: The Data in Motion tab shows a mail row with a weak verdict and no version as a weak suite
+
+**ID:** UAT-278-63
+**Title:** The Data in Motion tab shows a mail row with a weak verdict and no version as a weak suite
+**Maps to:** SCORE-29, plan 278-14
+
+**What to test:** A mail row with a weak verdict and no version is a weak-suite row, not TLS not confirmed. A row with no version and no verdict is still TLS not confirmed. The names in the text are the validated ones, never the raw column.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_weak_no_version_278.py::test_a_weak_verdict_without_a_version_is_a_weak_suite_row_not_tls_not_confirmed tests/test_motion_weak_no_version_278.py::test_a_row_with_no_version_and_no_verdict_is_still_tls_not_confirmed tests/test_motion_weak_no_version_278.py::test_the_names_in_the_text_are_the_validated_ones_never_the_raw_column
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-28 3 cited nodes, 3 test items passed on sslyze 6.3.1 and 3 on sslyze 7.1.0 at 9c094041, exit 0 on both -- covered by `tests/test_motion_weak_no_version_278.py::test_a_weak_verdict_without_a_version_is_a_weak_suite_row_not_tls_not_confirmed` and `tests/test_motion_weak_no_version_278.py::test_a_row_with_no_version_and_no_verdict_is_still_tls_not_confirmed` and `tests/test_motion_weak_no_version_278.py::test_the_names_in_the_text_are_the_validated_ones_never_the_raw_column`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** When this case was written the tab still showed LOW for a broker row with a weak verdict and for a mail row with a version and a weak verdict; since Phase 279 both are HIGH, see UAT-278-66 and UAT-279-20 and ledger row 261222-motion-tab-reads-evaluator-findings.
+
+### UAT-278-64: Real mail servers and brokers with a connection limit were not scanned after the review fixes
+
+**ID:** UAT-278-64
+**Title:** Real mail servers and brokers with a connection limit were not scanned after the review fixes
+**Maps to:** SCORE-29, plan 278-14
+
+**What to test:** Put a real Postfix, Dovecot, Kafka and RabbitMQ under a connection limit and scan them with sslyze 6.3.1 and with sslyze 7.1.0.
+
+**Steps:**
+```
+(not run: the refusal rule, the worker deadline and the not-assessed rows are proven against loopback peers and the lab only, on both sslyze versions, not against a real server with a connection limit after the review fixes)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the review-fix rules are shown against loopback peers only, not against real servers with a connection limit, on sslyze 6.3.1 and 7.1.0)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** Related to UAT-278-51. Not shown, so not passed.
+
+### UAT-278-65: A peer that answers connections at random can rarely read clean
+
+**ID:** UAT-278-65
+**Title:** A peer that answers connections at random can rarely read clean
+**Maps to:** SCORE-29, D-62, plan 278-14
+
+**What to test:** Scan a mail port whose peer answers part of its connections at random with something that is not a refusal, and check that it never reads clean.
+
+**Steps:**
+```
+(not shown: the double confirmation lowers this chance but does not remove it; a weak suite behind such a peer can read clean)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: a peer that answers connections at random can still read clean, which the double confirmation does not rule out)
+**Date:** 2026-12-28  **Tester:** Automated (Phase 278 plan 278-14)
+**Notes:** Stated as a limit in docs/operators-guide.md (Email scanner) and in ledger row 261228-mail-suite-check-random-refusals-can-read-clean. A peer with a fixed connection limit was not seen to read clean. The limit holds for message brokers too: the broker scanner uses the same suite check and the same double confirmation (docs/operators-guide.md, Email scanner).
+
+### UAT-278-66: The Data in Motion tab shows HIGH for a broker row with a weak verdict and for a mail row with a version and a weak verdict
+
+**ID:** UAT-278-66
+**Title:** The Data in Motion tab shows HIGH for a broker row with a weak verdict and for a mail row with a version and a weak verdict
+**Maps to:** SCORE-29, plan 278-14, DASH-19, plan 279-06
+
+**What to test:** Open the Data in Motion tab for a scan with a broker row whose verdict is weak, and for a mail row with a TLS version and verdict weak, and compare it with the Findings list. Both rows are HIGH on the tab, with the evaluator's own text, as in Findings.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 23 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low` and `tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port` and `tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** History: this case was SKIP GAP at the end of Phase 278, because the tab showed LOW "is using TLS" where the Findings list shows the HIGH. Phase 279 plan 279-06 fixed it (ledger row 261222-motion-tab-reads-evaluator-findings stays OPEN because the tab still derives its own rows). See UAT-279-20.
+
+## Series 279: Identity Cards, Findings Filters and QRAMM Areas (Phase 279 — v5.35)
+
+One case per observable behaviour of Phase 279. A PASS cites only tests that were run in plan 279-11 at the commit named in the case, nothing else counts. What was not shown is SKIP with GAP and the reason. Several cases rest on table driven or parenthesised test titles that a citation cannot hold: those say so in their Notes. Plans 279-09 and 279-10 also looked at the pages in Chrome and measured contrast and widths; that evidence is untracked and is named in a Notes line only where it is the only proof. The phase is on the branch v535-open and not on main.
+
+### UAT-279-01: A card with only MEDIUM, only LOW or only INFO findings reads Needs Review, Low Risk or Info only, never Clean
+
+**ID:** UAT-279-01
+**Title:** A card with only MEDIUM, only LOW or only INFO findings reads Needs Review, Low Risk or Info only, never Clean
+**Maps to:** DASH-17, D-01, D-02, plan 279-03
+
+**What to test:** Open the Identity page for a scan whose card holds only a MEDIUM finding, only a LOW finding or only INFO findings. The card reads Needs Review, Low Risk or Info only with the count of its findings, and the word Clean appears nowhere on the page. A severity the page does not know reads Needs Review.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/identity-card-labels-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"the word Clean is nowhere on the page, whatever the findings"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"a severity the page does not know reads Needs Review"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The whole label matrix of identity-card-labels-279.test.tsx is table driven (each title is a table row) and ran as a whole file in plan 279-11, exit 0; a table row title cannot be cited as a node.
+
+### UAT-279-02: A failed AD CS enumeration counts as a check that did not finish, and coverage-gap rows alone count nothing
+
+**ID:** UAT-279-02
+**Title:** A failed AD CS enumeration counts as a check that did not finish, and coverage-gap rows alone count nothing
+**Maps to:** DASH-17, D-03, D-17, plan 279-03
+
+**What to test:** An AD CS area that could not be enumerated is one check not completed, two failed areas of one directory are two, and a directory that only has the INFO coverage-gap rows counts none. A card with one INFO finding and no failed check reads Info only.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_adcs_each_failed_area_of_one_directory_is_its_own_check tests/test_identity_check_state_279.py::test_adcs_coverage_gap_rows_are_not_failed_checks tests/test_identity_check_state_279.py::test_twice_adcs_pair_and_area_rules
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_adcs_each_failed_area_of_one_directory_is_its_own_check` and `tests/test_identity_check_state_279.py::test_adcs_coverage_gap_rows_are_not_failed_checks` and `tests/test_identity_check_state_279.py::test_twice_adcs_pair_and_area_rules`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-03: A failed SAML target and a failed JWT target each count as one check of their own protocol
+
+**ID:** UAT-279-03
+**Title:** A failed SAML target and a failed JWT target each count as one check of their own protocol
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** A per-target failure of a running SAML or JWT phase counts one check per target for that protocol. A phase nobody answered leaves only an ADVISORY row and counts nothing, and healthy rows count nothing.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_saml_jwt_failed_target_of_a_running_phase_counts_for_its_protocol tests/test_identity_check_state_279.py::test_saml_jwt_three_failed_targets_are_three_checks tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_nobody_answered_leaves_only_an_advisory_and_counts_nothing tests/test_identity_check_state_279.py::test_saml_jwt_healthy_rows_count_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 7 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_saml_jwt_failed_target_of_a_running_phase_counts_for_its_protocol` and `tests/test_identity_check_state_279.py::test_saml_jwt_three_failed_targets_are_three_checks` and `tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_nobody_answered_leaves_only_an_advisory_and_counts_nothing` and `tests/test_identity_check_state_279.py::test_saml_jwt_healthy_rows_count_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The two phase labels are parameters of the cited functions, so each cited name runs for SAML and for JWT.
+
+### UAT-279-04: A Kerberos check that got no usable answer counts as one check that did not finish
+
+**ID:** UAT-279-04
+**Title:** A Kerberos check that got no usable answer counts as one check that did not finish
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** A Kerberos row that lists no encryption types, an unknown realm and a KDC that did not reply each count one check. A preauth-less principal and an etype row are results, not failures, and every service detail the scanner writes is decided.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_kerberos_no_scan_error_groups_are_counted_from_the_detail tests/test_identity_check_state_279.py::test_kerberos_realm_unknown_and_kdc_no_reply_rows_count tests/test_identity_check_state_279.py::test_kerberos_results_are_not_failures tests/test_identity_check_state_279.py::test_kerberos_every_service_detail_literal_is_decided
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_kerberos_no_scan_error_groups_are_counted_from_the_detail` and `tests/test_identity_check_state_279.py::test_kerberos_realm_unknown_and_kdc_no_reply_rows_count` and `tests/test_identity_check_state_279.py::test_kerberos_results_are_not_failures` and `tests/test_identity_check_state_279.py::test_kerberos_every_service_detail_literal_is_decided`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-05: A phase refused for its configuration stays Skipped with its reason although refused rows were stored
+
+**ID:** UAT-279-05
+**Title:** A phase refused for its configuration stays Skipped with its reason although refused rows were stored
+**Maps to:** DASH-17, D-31, plan 279-03
+
+**What to test:** A SAML or JWT phase whose every entry was refused as invalid configuration counts nothing, so its card reads Skipped with the reason and not Incomplete.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_refused_as_a_whole_counts_nothing
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 1 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_saml_jwt_a_phase_refused_as_a_whole_counts_nothing`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The page half of this rule is a table row of identity-card-labels-279.test.tsx (the invalid-config row), run as a whole file, exit 0.
+
+### UAT-279-06: A card with a failed check says so under its label, and the empty state names the Incomplete cards
+
+**ID:** UAT-279-06
+**Title:** A card with a failed check says so under its label, and the empty state names the Incomplete cards
+**Maps to:** DASH-17, D-03, D-31, plan 279-03
+
+**What to test:** A pushed scan with no phase record and one failed check reads Incomplete with the note 1 check was not completed. The count of another protocol does not touch the card. The empty state puts its sentence about unfinished checks before the existing text and names the Incomplete cards in card order.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/identity-card-labels-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"a pushed scan with no coverage and one failed check reads Incomplete, not Not Scanned"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"an incomplete count of another protocol does not touch this card"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"puts the sentence before the existing text, naming the Incomplete cards in card order"` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"no coverage at all reads Not Scanned"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-07: The scan response carries identity_checks, follows the segment filter and never echoes row text
+
+**ID:** UAT-279-07
+**Title:** The scan response carries identity_checks, follows the segment filter and never echoes row text
+**Maps to:** DASH-17, D-17, plan 279-03
+
+**What to test:** GET /api/scan/latest has an additive identity_checks list of protocol and count. It is empty for a healthy estate, narrows with ?segment=, counts a pushed scan per sensor and carries no host, error or detail text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_identity_check_state_279.py::test_api_field_is_present_and_empty_for_a_healthy_estate tests/test_identity_check_state_279.py::test_api_field_counts_failed_checks_and_leaves_findings_alone tests/test_identity_check_state_279.py::test_segment_filter_narrows_identity_checks_to_the_segment tests/test_identity_check_state_279.py::test_pushed_rows_count_and_never_echo_their_text tests/test_identity_check_state_279.py::test_hostile_row_text_is_never_echoed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_identity_check_state_279.py::test_api_field_is_present_and_empty_for_a_healthy_estate` and `tests/test_identity_check_state_279.py::test_api_field_counts_failed_checks_and_leaves_findings_alone` and `tests/test_identity_check_state_279.py::test_segment_filter_narrows_identity_checks_to_the_segment` and `tests/test_identity_check_state_279.py::test_pushed_rows_count_and_never_echo_their_text` and `tests/test_identity_check_state_279.py::test_hostile_row_text_is_never_echoed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The phase record stays scan wide when a segment is chosen; this is stated in docs/report-interpretation.md section 32.1 and no node shows the combined card.
+
+### UAT-279-08: The Findings protocol filter has one definition and a test goes red when a protocol has no option
+
+**ID:** UAT-279-08
+**Title:** The Findings protocol filter has one definition and a test goes red when a protocol has no option
+**Maps to:** DASH-18, D-05, D-20, plan 279-04
+
+**What to test:** Every protocol the scanners can store and the derivers can emit has exactly one option; only Other is the catch-all and it lists nothing; the layout equals the decided order; the harvest finds enough sites to not pass vacuously. The page lists All Protocols and the 27 options of the file whatever the findings are.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_protocol_options_279.py::test_a_protocol_is_in_exactly_one_option tests/test_finding_protocol_options_279.py::test_every_protocol_that_gives_a_finding_has_an_option tests/test_finding_protocol_options_279.py::test_option_layout_equals_the_ui_spec_order tests/test_finding_protocol_options_279.py::test_only_other_is_the_catch_all_and_it_lists_no_protocol tests/test_finding_protocol_options_279.py::test_the_stored_set_is_not_vacuous tests/test_finding_protocol_options_279.py::test_broker_and_email_options_equal_the_evaluator_sets
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 8 cited nodes, 8 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_protocol_options_279.py::test_a_protocol_is_in_exactly_one_option` and `tests/test_finding_protocol_options_279.py::test_every_protocol_that_gives_a_finding_has_an_option` and `tests/test_finding_protocol_options_279.py::test_option_layout_equals_the_ui_spec_order` and `tests/test_finding_protocol_options_279.py::test_only_other_is_the_catch_all_and_it_lists_no_protocol` and `tests/test_finding_protocol_options_279.py::test_the_stored_set_is_not_vacuous` and `tests/test_finding_protocol_options_279.py::test_broker_and_email_options_equal_the_evaluator_sets` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"lists the 28 options in the order of the definition file, whatever the findings are"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"takes the options from the file, never from a finding's protocol"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-09: An unlisted or lower-case protocol is reachable under Other and an option without rows gives the normal empty state
+
+**ID:** UAT-279-09
+**Title:** An unlisted or lower-case protocol is reachable under Other and an option without rows gives the normal empty state
+**Maps to:** DASH-18, D-06, D-07, plan 279-04
+
+**What to test:** The filter matches exactly: a lower-case tls is under Other and not under TLS. An option without rows gives one explanatory row that opens nothing; with a protocol selected the row adds that a protocol with no findings may not have been scanned (UAT-279-37 for the cases without a protocol).
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"matches exactly: lower case tls is under Other and not under TLS"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"an option without rows gives one explanatory row that opens nothing"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-10: The filter announces how many findings match, and the menu works from the keyboard
+
+**ID:** UAT-279-10
+**Title:** The filter announces how many findings match, and the menu works from the keyboard
+**Maps to:** DASH-18, D-14, plan 279-04
+
+**What to test:** A polite status region says no findings, 1 finding or n findings match, over every page. The menu opens from the keyboard, End and Enter choose Other, Escape changes nothing and returns focus, and the group headings are named groups that cannot be focused.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"says how many findings match, for 0, 1 and n, over all pages"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"counts the rows of every page, not only the page on screen"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"is always mounted, polite, screen-reader only and empty while nothing filters"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"picks Other from the keyboard: open, End, Enter; Escape changes nothing and returns focus"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"puts the group headings in the menu as named groups that cannot be focused"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-11: The JWKS verification finding and failed SAML or JWT targets sit under Scan notices
+
+**ID:** UAT-279-11
+**Title:** The JWKS verification finding and failed SAML or JWT targets sit under Scan notices
+**Maps to:** DASH-18, D-28, D-32, plan 279-02
+
+**What to test:** The finding JWKS fetched with TLS certificate verification disabled is an ADVISORY row with the JWT source, and ADVISORY and ERROR protocols are the Scan notices option. A hosts-not-probed notice takes the source of the scanner it names.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_source_279.py::test_jwks_verification_finding_stays_jwt_and_is_a_notice_row tests/test_finding_source_279.py::test_notice_hosts_not_probed_findings_take_their_scanner tests/test_finding_source_279.py::test_rule_3_error_text_prefix_names_the_scanner
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_source_279.py::test_jwks_verification_finding_stays_jwt_and_is_a_notice_row` and `tests/test_finding_source_279.py::test_notice_hosts_not_probed_findings_take_their_scanner` and `tests/test_finding_source_279.py::test_rule_3_error_text_prefix_names_the_scanner`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The KUBERNETES option and source word is shared by two connectors; that is a ledger row, not a case.
+
+### UAT-279-12: Every finding has a quantum risk class set beside its sentence, and some findings have none
+
+**ID:** UAT-279-12
+**Title:** Every finding has a quantum risk class set beside its sentence, and some findings have none
+**Maps to:** DASH-19, D-08, D-18, plan 279-02
+
+**What to test:** The class table has exactly the keys of the impact map and each crypto class has its decided class; the text and the class are set by one statement; NULL and anonymous suites, checks not completed and OpenAPI findings have no class; every dashboard finding carries a class that agrees with its text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_risk_class_279.py::test_class_table_has_exactly_the_keys_of_algo_impact_map tests/test_finding_risk_class_279.py::test_every_crypto_class_has_the_decided_class tests/test_finding_risk_class_279.py::test_build_finding_sets_text_and_class_together tests/test_finding_risk_class_279.py::test_openapi_and_not_completed_findings_have_no_class tests/test_finding_risk_class_279.py::test_null_and_anonymous_weak_suite_findings_have_no_class_on_every_surface tests/test_finding_risk_class_279.py::test_every_dashboard_finding_carries_a_class_that_agrees_with_text tests/test_finding_risk_class_279.py::test_scan_latest_findings_carry_the_class
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 22 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_risk_class_279.py::test_class_table_has_exactly_the_keys_of_algo_impact_map` and `tests/test_finding_risk_class_279.py::test_every_crypto_class_has_the_decided_class` and `tests/test_finding_risk_class_279.py::test_build_finding_sets_text_and_class_together` and `tests/test_finding_risk_class_279.py::test_openapi_and_not_completed_findings_have_no_class` and `tests/test_finding_risk_class_279.py::test_null_and_anonymous_weak_suite_findings_have_no_class_on_every_surface` and `tests/test_finding_risk_class_279.py::test_every_dashboard_finding_carries_a_class_that_agrees_with_text` and `tests/test_finding_risk_class_279.py::test_scan_latest_findings_carry_the_class`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-13: The findings JSON file carries no quantum risk class and no new source
+
+**ID:** UAT-279-13
+**Title:** The findings JSON file carries no quantum risk class and no new source
+**Maps to:** DASH-19, D-09, D-19, plan 279-02
+
+**What to test:** The findings JSON file is written without the class key and its evaluator dicts carry no new source, and the finding keys are equal with the source the old code gave.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_risk_class_279.py::test_findings_json_has_no_class_key_and_html_input_is_untouched tests/test_finding_source_279.py::test_evaluator_dicts_and_findings_json_carry_no_new_source tests/test_finding_source_279.py::test_keys_are_equal_with_the_source_the_old_code_gave
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_risk_class_279.py::test_findings_json_has_no_class_key_and_html_input_is_untouched` and `tests/test_finding_source_279.py::test_evaluator_dicts_and_findings_json_carry_no_new_source` and `tests/test_finding_source_279.py::test_keys_are_equal_with_the_source_the_old_code_gave`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Plan 279-10 also compared the written findings JSON bytes of three estates before and after; its output is an untracked evidence file.
+
+### UAT-279-14: The badge takes its colour from the class, a finding without a class has a dash, and the column sorts by class
+
+**ID:** UAT-279-14
+**Title:** The badge takes its colour from the class, a finding without a class has a dash, and the column sorts by class
+**Maps to:** DASH-19, D-08, plan 279-05
+
+**What to test:** The Quantum Risk column shows the class word as a badge in the pair of its class. A sentence that says Vulnerable without a class gets no badge. An unknown class word counts as no class. The column sorts Vulnerable, At Risk, Safe, none.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the class word as a badge for Vulnerable, At Risk and Safe, with the pair of its class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"takes the colour from the class and not from the sentence"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"gives no badge when a sentence says Vulnerable but there is no class, and never shows the sentence"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"treats a class word the list does not know as no class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"sorts Vulnerable, At Risk, Safe, none ascending and the reverse descending"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-15: The drawer shows the class badge and the sentence, and the line Algorithm classified as is gone
+
+**ID:** UAT-279-15
+**Title:** The drawer shows the class badge and the sentence, and the line Algorithm classified as is gone
+**Maps to:** DASH-19, D-08, plan 279-05
+
+**What to test:** Open a finding. The drawer shows the badge and then the sentence as text, the badge alone when the text is only the class word, the sentence alone when there is no class, and no block with neither.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the badge and then the sentence as text"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the badge alone when the text is only the class word or missing"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the sentence alone when there is text and no class"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows no block with neither"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** /print and the HTML report keep the sentence as text; an At Risk finding with an empty sentence shows a dash there (ledger row).
+
+### UAT-279-16: The Source column names the scanner of the row, a blank source reads Not recorded and an unknown code shows as sent
+
+**ID:** UAT-279-16
+**Title:** The Source column names the scanner of the row, a blank source reads Not recorded and an unknown code shows as sent
+**Maps to:** DASH-19, D-09, D-19, plan 279-05
+
+**What to test:** Every code the API can send has a label; an unknown code shows as sent; a blank, null, whitespace or missing source reads Not recorded; a code is never read off the object prototype; the search finds the class word and the source label.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-risk-badge-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows the label for every code the API can send"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows an unknown code as sent"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"shows Not recorded for a blank, null, whitespace or missing source"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"does not read a code off the object prototype"` and `src/dashboard/src/pages/__tests__/findings-risk-badge-279.test.tsx::"finds the class word and the source label, and not the sentence or the code"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-17: Findings of errored rows, email, broker and container rows name their own scanner as source
+
+**ID:** UAT-279-17
+**Title:** Findings of errored rows, email, broker and container rows name their own scanner as source
+**Maps to:** DASH-19, D-19, D-32, plan 279-02
+
+**What to test:** Every protocol maps to its source whether or not the row errored; the mail and broker values come from the evaluator sets; an unknown protocol gives scan and never a blank or tls; a builder source wins; every dashboard finding has a source and tls is only tls; ADVISORY and ERROR rows follow the rules of the named scanner and else scan.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_source_279.py::test_protocol_to_source_errored_or_not tests/test_finding_source_279.py::test_the_mail_and_broker_values_come_from_the_evaluator_sets tests/test_finding_source_279.py::test_unknown_protocol_is_scan_never_blank_never_tls tests/test_finding_source_279.py::test_builder_source_wins_in_the_evaluator_item tests/test_finding_source_279.py::test_every_dashboard_finding_has_a_source_and_tls_is_only_tls tests/test_finding_source_279.py::test_rule_4_anything_else_is_scan tests/test_finding_source_279.py::test_row_text_is_never_trusted_or_echoed
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 53 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_finding_source_279.py::test_protocol_to_source_errored_or_not` and `tests/test_finding_source_279.py::test_the_mail_and_broker_values_come_from_the_evaluator_sets` and `tests/test_finding_source_279.py::test_unknown_protocol_is_scan_never_blank_never_tls` and `tests/test_finding_source_279.py::test_builder_source_wins_in_the_evaluator_item` and `tests/test_finding_source_279.py::test_every_dashboard_finding_has_a_source_and_tls_is_only_tls` and `tests/test_finding_source_279.py::test_rule_4_anything_else_is_scan` and `tests/test_finding_source_279.py::test_row_text_is_never_trusted_or_echoed`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-18: The Executive sentence counts findings by class and no longer says there is no exposure when findings are at risk
+
+**ID:** UAT-279-18
+**Title:** The Executive sentence counts findings by class and no longer says there is no exposure when findings are at risk
+**Maps to:** DASH-19, D-18, plan 279-05
+
+**What to test:** The sentence reads the class, never the words of the text. A text that says Vulnerable without a class counts for nothing, an older payload without the field on any finding reads only the total and does not say that nothing is classed, harvest-now is semibold in the foreground colour, and the lead line follows harvest-now findings only.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/ExecutiveVerdict.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 6 cited nodes, 6 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"never says there is no exposure when at-risk findings exist, and drops the old reassurance"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"does not read the sentence: a text that says Vulnerable or risk without a class counts for nothing"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"treats an older server payload with no class field as h=0 and a=0"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"sets the word harvest-now in semibold foreground with no inline colour"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"leaves the lead line to h: at-risk findings alone do not make it a harvest-now lead"` and `src/dashboard/src/components/__tests__/ExecutiveVerdict.test.tsx::"one finding with the class key, even null, makes the 'No finding is classed' claim true again"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-19: The Executive counts change after the upgrade and no score, finding key or findings file moves
+
+**ID:** UAT-279-19
+**Title:** The Executive counts change after the upgrade and no score, finding key or findings file moves
+**Maps to:** DASH-19, D-18, plan 279-10
+
+**What to test:** On the project's 171 fixture families harvest-now findings go from 61 to 67 and at-risk findings from 5 to 18 with 191 findings before and after, while every score, subscore, finding key and findings JSON byte is identical.
+
+**Steps:**
+```
+(not shown: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Stated in CHANGELOG.md and docs/report-interpretation.md section 32.6. The numbers are in the phase evidence file verdict-table.md, which is untracked. The review fix added the Ed25519, Ed448 and bare EC certificate-key findings to the harvest-now count (64 to 67, three families); a before and after snapshot of the 171 families, the findings JSON texts, the estate files and 343 score rows showed no other difference.
+
+### UAT-279-20: A weak-suite broker or mail row is HIGH on the Data in Motion tab, never LOW or OK
+
+**ID:** UAT-279-20
+**Title:** A weak-suite broker or mail row is HIGH on the Data in Motion tab, never LOW or OK
+**Maps to:** DASH-19, D-13, D-23, D-33, plan 279-06
+
+**What to test:** A broker row with a weak verdict is HIGH at any version and any fallback marker, a mail row with a weak verdict is HIGH on every port, the text is the evaluator's text, a stored weak verdict is tested before the fallback exclusion, an unanswered mail row with a stored weak verdict is HIGH, and port 25 keeps its marker.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail tests/test_motion_findings_parity_279.py::test_a_stored_weak_verdict_is_tested_before_the_sslyze_fallback_exclusion_d33 tests/test_motion_findings_parity_279.py::test_an_unanswered_mail_row_with_a_stored_weak_verdict_is_high_as_in_findings tests/test_motion_findings_parity_279.py::test_weak_port_25_keeps_the_starttls_marker_and_is_high
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 6 cited nodes, 26 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_a_broker_row_with_a_weak_verdict_is_high_never_low` and `tests/test_motion_findings_parity_279.py::test_a_mail_row_with_a_weak_verdict_is_high_on_every_port` and `tests/test_motion_findings_parity_279.py::test_the_weak_text_is_the_evaluators_text_for_a_broker_and_for_mail` and `tests/test_motion_findings_parity_279.py::test_a_stored_weak_verdict_is_tested_before_the_sslyze_fallback_exclusion_d33` and `tests/test_motion_findings_parity_279.py::test_an_unanswered_mail_row_with_a_stored_weak_verdict_is_high_as_in_findings` and `tests/test_motion_findings_parity_279.py::test_weak_port_25_keeps_the_starttls_marker_and_is_high`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Replaces the gap of UAT-278-66.
+
+### UAT-279-21: Non-PFS mail is MEDIUM and a row without a TLS version reads TLS not confirmed on the Data in Motion tab
+
+**ID:** UAT-279-21
+**Title:** Non-PFS mail is MEDIUM and a row without a TLS version reads TLS not confirmed on the Data in Motion tab
+**Maps to:** DASH-19, D-23, D-26, D-29, plan 279-06
+
+**What to test:** Non-PFS mail is MEDIUM with its own title and port 25 keeps the stripping title. A broker or mail row with no TLS version and no weak suite reads INFO TLS not confirmed with or without a scan error, and the unconfirmed-type sentence comes last on a broker row.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_non_pfs_mail_is_medium_with_its_own_title_and_port_25_keeps_the_stripping_title tests/test_motion_findings_parity_279.py::test_a_tls_row_without_a_version_and_without_a_weak_suite_says_not_confirmed tests/test_motion_findings_parity_279.py::test_the_unconfirmed_type_sentence_comes_last_on_a_not_confirmed_broker_row tests/test_motion_findings_parity_279.py::test_the_non_pfs_predicate_is_the_one_condition_of_the_evaluator
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 27 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_non_pfs_mail_is_medium_with_its_own_title_and_port_25_keeps_the_stripping_title` and `tests/test_motion_findings_parity_279.py::test_a_tls_row_without_a_version_and_without_a_weak_suite_says_not_confirmed` and `tests/test_motion_findings_parity_279.py::test_the_unconfirmed_type_sentence_comes_last_on_a_not_confirmed_broker_row` and `tests/test_motion_findings_parity_279.py::test_the_non_pfs_predicate_is_the_one_condition_of_the_evaluator`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-22: The tab and the Findings list agree on severity except for the rows the tab lists on its own
+
+**ID:** UAT-279-22
+**Title:** The tab and the Findings list agree on severity except for the rows the tab lists on its own
+**Maps to:** DASH-19, D-13, D-24, plan 279-06
+
+**What to test:** Over 3696 mail rows and the broker matrix the tab severity equals the Findings severity except for the named exceptions: clean TLS endpoints, a scan error beside a clean row, a broker on TLS 1.0 or 1.1, and a row with no version and no scan error. The legacy TLS cases are ledger rows. Two rows of one host and port, both with the weak verdict and only one with a stored suite name, read the same text in either order.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_motion_findings_parity_279.py::test_mail_tab_severity_equals_findings_except_for_named_exceptions tests/test_motion_findings_parity_279.py::test_broker_tab_severity_equals_findings_except_for_named_exceptions tests/test_motion_findings_parity_279.py::test_ledger_rows_stay_what_they_were_d24 tests/test_motion_findings_parity_279.py::test_no_pill_reads_ok_for_a_family_row_the_findings_list_calls_a_problem tests/test_motion_weak_no_version_278.py::test_two_rows_of_one_endpoint_read_the_names_of_both_in_either_order
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 6 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `tests/test_motion_findings_parity_279.py::test_mail_tab_severity_equals_findings_except_for_named_exceptions` and `tests/test_motion_findings_parity_279.py::test_broker_tab_severity_equals_findings_except_for_named_exceptions` and `tests/test_motion_findings_parity_279.py::test_ledger_rows_stay_what_they_were_d24` and `tests/test_motion_findings_parity_279.py::test_no_pill_reads_ok_for_a_family_row_the_findings_list_calls_a_problem` and `tests/test_motion_weak_no_version_278.py::test_two_rows_of_one_endpoint_read_the_names_of_both_in_either_order`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-23: The Motion tables have a Finding column, a severity badge on every broker row and a Worst pill, and no OK or AT RISK
+
+**ID:** UAT-279-23
+**Title:** The Motion tables have a Finding column, a severity badge on every broker row and a Worst pill, and no OK or AT RISK
+**Maps to:** DASH-19, D-23, plan 279-06
+
+**What to test:** Both tables list Finding after Protocol and show the API title as text, every broker row has its severity badge, a family reads Worst: HIGH whatever the order of its rows, an unknown severity gives no pill, OK and AT RISK appear nowhere, and rows are ordered by severity then received order.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/motion-rows-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 7 cited nodes, 7 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"the broker table lists Finding after Protocol and shows the API title as plain text"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"the email table lists Finding after Protocol and shows the API title"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"every broker row has its severity badge before the protocol"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"a family of one HIGH weak row and one LOW row reads Worst: HIGH, in either order"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"an unknown severity gives no pill; the other rows still do"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"OK and AT RISK appear nowhere, with plaintext rows or without"` and `src/dashboard/src/pages/__tests__/motion-rows-279.test.tsx::"rows of a family are ordered by severity, then the order received"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-24: A cipher suite name on the Motion tab breaks only after an underscore, and the email table fits a 1280 px window
+
+**ID:** UAT-279-24
+**Title:** A cipher suite name on the Motion tab breaks only after an underscore, and the email table fits a 1280 px window
+**Maps to:** DASH-19, D-14, plan 279-10
+
+**What to test:** A cipher suite name in the email and broker tables is the whole name as text with a break opportunity after each underscore and nowhere else (no break-all, no cut in the middle of a word), and a protocol name such as SMTP-STARTTLS stays on one line from 1280 px. The review fix measured the email table at 974 px in a 974 px wrapper at 1280 px and 1134 of 1134 at 1440 px, in both themes.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/motion-email-width-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 5 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"email table: a <wbr> follows each underscore, the whole name stays one text, and no class breaks inside a word"` and `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"a longer suite breaks after every underscore too"` and `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"a name without an underscore has no break opportunity"` and `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"the broker tables show suite names the same way"` and `src/dashboard/src/pages/__tests__/motion-email-width-279.test.tsx::"keeps a protocol name such as SMTP-STARTTLS on one line"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** jsdom has no layout, so the nodes assert the markup (a wbr after each underscore, the whole name as text, no break class). The widths were measured in Chrome by plan 279-10 and again in the review fix; both evidence directories are untracked.
+
+### UAT-279-25: The Motion tables fit a 1024 px window without sideways scrolling
+
+**ID:** UAT-279-25
+**Title:** The Motion tables fit a 1024 px window without sideways scrolling
+**Maps to:** DASH-19, D-14, plan 279-10
+
+**What to test:** At 1024 px the email table and the Kafka, Redis and AMQP tables show Quantum Risk and Warning without a horizontal scroll bar.
+
+**Steps:**
+```
+(not shown: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Found by plan 279-10 by eye; not changed. After the review fix the email table is 873 px in a 718 px wrapper at 1024 px, still scrolling sideways (it was 768 px with the cut-in-the-middle wrapping).
+
+### UAT-279-26: An unanswered practice area reads Not assessed although its dimension has answers, and the server decides it before staleness
+
+**ID:** UAT-279-26
+**Title:** An unanswered practice area reads Not assessed although its dimension has answers, and the server decides it before staleness
+**Maps to:** QRAMM-23, D-10, D-11, plan 279-07
+
+**What to test:** A practice area with no answered question is pending with a null relevance, an answered area keeps the earlier rule, and a stale dimension with an unanswered area reads pending for that area. The Python and TypeScript twins agree on every area of the contract.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_qramm_assessment_state.py::test_row_coverage_status_unanswered_area_is_pending_whatever_the_dimension tests/test_qramm_assessment_state.py::test_row_coverage_status_pending_is_decided_before_stale tests/test_qramm_assessment_state.py::test_answered_by_area_counts_via_catalog tests/test_qramm_assessment_parity.py::test_contract_area_expectations_follow_the_d10_rule tests/test_qramm_assessment_parity.py::test_first_area_unanswered_only_that_area_is_pending tests/test_qramm_assessment_parity.py::test_stale_dimension_with_an_unanswered_area_reads_pending_for_that_area tests/test_qramm_assessment_parity.py::test_area_rule_changes_no_score_value tests/test_qramm_assessment_parity.py::test_compliance_map_route_passes_live_answers_to_the_row_builder
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 8 cited nodes, 8 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_qramm_assessment_state.py::test_row_coverage_status_unanswered_area_is_pending_whatever_the_dimension` and `tests/test_qramm_assessment_state.py::test_row_coverage_status_pending_is_decided_before_stale` and `tests/test_qramm_assessment_state.py::test_answered_by_area_counts_via_catalog` and `tests/test_qramm_assessment_parity.py::test_contract_area_expectations_follow_the_d10_rule` and `tests/test_qramm_assessment_parity.py::test_first_area_unanswered_only_that_area_is_pending` and `tests/test_qramm_assessment_parity.py::test_stale_dimension_with_an_unanswered_area_reads_pending_for_that_area` and `tests/test_qramm_assessment_parity.py::test_area_rule_changes_no_score_value` and `tests/test_qramm_assessment_parity.py::test_compliance_map_route_passes_live_answers_to_the_row_builder`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-27: Framework rows add up to the 12 practice areas and /print reads a dimension from all its rows
+
+**ID:** UAT-279-27
+**Title:** Framework rows add up to the 12 practice areas and /print reads a dimension from all its rows
+**Maps to:** QRAMM-23, D-11, D-12, plan 279-07
+
+**What to test:** Each framework row's counts of Scanner-measured, Self-assessed, Not assessed and Stale add up to 12 and an unanswered area is only in the Not assessed count. The dimension state comes from all of a dimension's rows, any stale row first, then the first assessed one.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/lib/__tests__/qramm-assessment.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"print composition counts match the contract rows"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"every QRAMM surface agrees with the contract's dimension states"` and `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"skips a pending first area and takes the first assessed state"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"the contract's question -> practice area map is the catalog's and covers all twelve areas"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** One more title of print-qramm-self-assessed.test.tsx checks the sum of 12 but carries parentheses, which a citation cannot hold; the file ran whole, exit 0.
+
+### UAT-279-28: The footnote and the Not assessed legend say practice area on the Compliance Map and /print
+
+**ID:** UAT-279-28
+**Title:** The footnote and the Not assessed legend say practice area on the Compliance Map and /print
+**Maps to:** QRAMM-23, D-10, D-12, plan 279-07
+
+**What to test:** The shared coverage sentence reads any practice area with no answered question reads Not assessed, the Compliance Map and /print render the same sentence, and unanswered rows read Not assessed with a dash.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/lib/__tests__/qramm-assessment.test.ts src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx src/pages/__tests__/print-qramm-self-assessed.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"exports the coverage sentence verbatim"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"the compliance map tab and the print page carry the same coverage sentence"` and `src/dashboard/src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx::"labels unanswered rows Not assessed and shows em dashes"` and `src/dashboard/src/pages/__tests__/print-qramm-self-assessed.test.tsx::"uses the shared coverage sentence as the print footnote"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-29: One sentence names the unanswered practice areas when a dimension score of 0 sits beside answered areas
+
+**ID:** UAT-279-29
+**Title:** One sentence names the unanswered practice areas when a dimension score of 0 sits beside answered areas
+**Maps to:** QRAMM-23, D-22, plan 279-08
+
+**What to test:** The Scorecard, the Compliance Map and /print show Unanswered practice areas count as 0 and set their dimension's score to 0 with the areas in numeric order, once each. It is hidden when every area is answered, for a wholly unanswered dimension and when the zero comes from the answers, and a stale dimension's areas are left out. Through the whole assessment page the Scorecard shows it once, and /print leaves 16 px under it.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_qramm_assessment_state.py::test_one_unanswered_area_sets_its_dimension_score_to_exactly_zero
+cd src/dashboard && npx vitest run src/components/qramm/__tests__/qramm-assessment-parity.test.tsx src/lib/__tests__/qramm-assessment.test.ts src/pages/__tests__/qramm-assessment-unanswered-areas.test.tsx src/pages/__tests__/print-qramm-self-assessed.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 9 cited nodes, 9 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `tests/test_qramm_assessment_state.py::test_one_unanswered_area_sets_its_dimension_score_to_exactly_zero` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"one unanswered area gives the same sentence for one area"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"several areas of one dimension are joined by a comma and a space"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"is hidden when every area is answered"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"is hidden when only a wholly unanswered dimension has unanswered areas"` and `src/dashboard/src/components/qramm/__tests__/qramm-assessment-parity.test.tsx::"does not blame an unanswered area when the zero comes from the answers"` and `src/dashboard/src/lib/__tests__/qramm-assessment.test.ts::"leaves out the pending areas of a stale dimension"` and `src/dashboard/src/pages/__tests__/qramm-assessment-unanswered-areas.test.tsx::"shows the unanswered-areas sentence once, with the areas of the catalog"` and `src/dashboard/src/pages/__tests__/print-qramm-self-assessed.test.tsx::"leaves space before the next heading"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-30: No report file shows QRAMM
+
+**ID:** UAT-279-30
+**Title:** No report file shows QRAMM
+**Maps to:** QRAMM-23, D-21, plan 279-07
+
+**What to test:** The HTML, PDF, DOCX and markdown reports and the JSON findings file contain no QRAMM assessment state; only the dashboard and its Export PDF do.
+
+**Steps:**
+```
+(not shown: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state)
+```
+
+**Pass Criteria:** The behaviour is shown on the real thing named in the title.
+
+**Result:** - [ ] PASS  - [ ] FAIL  - [x] SKIP (GAP — no substitute coverage: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state)
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Stated in docs/report-interpretation.md section 32.5.
+
+### UAT-279-31: Dashboard label badges are at least 4.5:1 at rest in both themes, and hover no longer changes their colour
+
+**ID:** UAT-279-31
+**Title:** Dashboard label badges are at least 4.5:1 at rest in both themes, and hover no longer changes their colour
+**Maps to:** DASH-17, DASH-19, D-14, plan 279-09
+
+**What to test:** Every label pair of the Identity, Findings and Motion pages is at least 4.5:1 dark and light, and no badge variant carries a hover background, so a hovered badge keeps its colour.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/label-contrast-279.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"harvests the labels of the three pages, so an empty match cannot pass"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"every label pair is at least 4.5:1 at rest, dark and light"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** Two more titles of label-contrast-279.test.ts state the hover rule but carry parentheses, which a citation cannot hold; the file ran whole, exit 0. Hover could not be forced in headless Chrome, so the hover claim rests on that file and the built CSS.
+
+### UAT-279-32: The /print HIGH label and Safe chip are dark text at least 4.5:1
+
+**ID:** UAT-279-32
+**Title:** The /print HIGH label and Safe chip are dark text at least 4.5:1
+**Maps to:** DASH-17, DASH-19, D-14, D-24, plan 279-09
+
+**What to test:** Every /print chip is at least 4.5:1 on its paper colour and the HIGH label and the Safe chip use dark text.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/__tests__/label-contrast-279.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"reads the chip rules of PRINT_CSS, so an empty match cannot pass"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"every chip is at least 4.5:1 on its paper colour"` and `src/dashboard/src/components/__tests__/label-contrast-279.test.ts::"the HIGH label is dark on orange and the Safe chip is dark on green"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-33: The five HTML and PDF report severity badges are at least 4.5:1 and only four colour values changed
+
+**ID:** UAT-279-33
+**Title:** The five HTML and PDF report severity badges are at least 4.5:1 and only four colour values changed
+**Maps to:** DASH-17, D-27, D-30, plan 279-09
+
+**What to test:** The report template's severity badges meet 4.5:1 with CRITICAL #d32f2f, HIGH and LOW text #111 and INFO text #fff, and the template differs from the base in those four values only.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_report_badge_contrast_279.py::test_five_report_badges_are_found tests/test_report_badge_contrast_279.py::test_every_report_severity_badge_is_at_least_4_5_to_1 tests/test_report_badge_contrast_279.py::test_critical_colour_variable_has_one_use tests/test_report_badge_contrast_279.py::test_template_differs_from_the_base_in_the_four_colour_values_only
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 4 cited nodes, 4 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `tests/test_report_badge_contrast_279.py::test_five_report_badges_are_found` and `tests/test_report_badge_contrast_279.py::test_every_report_severity_badge_is_at_least_4_5_to_1` and `tests/test_report_badge_contrast_279.py::test_critical_colour_variable_has_one_use` and `tests/test_report_badge_contrast_279.py::test_template_differs_from_the_base_in_the_four_colour_values_only`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+
+### UAT-279-34: The accessibility sweep fixture shows the new cards, classes and Motion rows
+
+**ID:** UAT-279-34
+**Title:** The accessibility sweep fixture shows the new cards, classes and Motion rows
+**Maps to:** DASH-17, DASH-19, D-14, plan 279-09
+
+**What to test:** The sweep fixture holds the six identity cards with five labels, the Findings list with each class, a row without a class, a blank source and a protocol only Other lists, and Motion rows of mail and broker families, so the sweep sees them.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run tests/a11y/fixture-coverage.test.ts
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in plan 279-11 at 0749bbe7, exit 0 -- covered by `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the six identity cards read At Risk, Low Risk, Incomplete, Needs Review, At Risk with a note and Info only"` and `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the Findings list carries each risk class, a row without one, a blank source and a protocol only Other lists"` and `src/dashboard/tests/a11y/fixture-coverage.test.ts::"the Motion tab carries HIGH, MEDIUM, LOW and INFO rows of mail and broker families"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 plan 279-11)
+**Notes:** The axe sweep itself ran in plan 279-09 and exited 0 in both themes; the sweep passes axe incomplete results (ledger row), so an identical text and background colour would not fail it.
+
+### UAT-279-35: A policy-refused identity phase that left another target without a result reads Incomplete, and a phase refused as a whole stays Skipped
+
+**ID:** UAT-279-35
+**Title:** A policy-refused identity phase that left another target without a result reads Incomplete, and a phase refused as a whole stays Skipped
+**Maps to:** DASH-17, D-35, review WR-01
+
+**What to test:** A SAML or JWT phase recorded as refused for a policy reason (for example the internal-target guard) whose detail says that other targets gave no result reads Incomplete with the note "internal targets refused by server policy; 1 other target gave no result" ("n other targets" for more). A phase refused as a whole and a phase with only invalid-config entries stay Skipped. The dashboard reads the detail run_scan writes, and a Python test pins the pattern to that text.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_scan_coverage_api.py::test_dashboard_other_targets_regex_matches_only_real_mixed_details
+cd src/dashboard && npx vitest run src/pages/__tests__/identity-card-labels-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `tests/test_scan_coverage_api.py::test_dashboard_other_targets_regex_matches_only_real_mixed_details` and `src/dashboard/src/pages/__tests__/identity-card-labels-279.test.tsx::"a policy-refused phase that left another target without a result reads Incomplete, a phase refused as a whole stays Skipped"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 review fix)
+**Notes:** The same file also holds table-driven cases (one other target, three, missing credentials, and three that stay Skipped); they run with the whole file, exit 0.
+
+### UAT-279-36: A quantum-vulnerable Ed25519, Ed448, DSA or bare EC certificate key finding carries the class Vulnerable and nothing else about it changes
+
+**ID:** UAT-279-36
+**Title:** A quantum-vulnerable Ed25519, Ed448, DSA or bare EC certificate key finding carries the class Vulnerable and nothing else about it changes
+**Maps to:** DASH-19, D-34, review WR-02, WR-03, IN-02
+
+**What to test:** cert_key_quantum_findings sets the class Vulnerable on the finding it builds for these keys. The sentence stays the fallback sentence for Ed25519, Ed448 and EC and the DSA or ECDSA sentence for those; the class reaches the report data and the dashboard item and is not in the findings JSON file. A static (EC)DH suite beside a broken cipher is Vulnerable, and the one known evaluator and dashboard class difference (the LOW self-signed SHA-1 finding) is named by a test.
+
+**Steps:**
+```
+.venv/bin/python -m pytest -q -m "" tests/test_finding_risk_class_279.py::test_cert_key_finding_is_vulnerable_where_it_is_built tests/test_finding_risk_class_279.py::test_cert_key_class_leaves_the_sentence_untouched tests/test_finding_risk_class_279.py::test_the_class_survives_every_surface_for_an_ed25519_row tests/test_finding_risk_class_279.py::test_the_one_known_difference_between_the_evaluator_and_the_dashboard_class tests/test_finding_risk_class_279.py::test_weak_suite_class_follows_the_facts_of_the_sentence
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 5 cited nodes, 20 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `tests/test_finding_risk_class_279.py::test_cert_key_finding_is_vulnerable_where_it_is_built` and `tests/test_finding_risk_class_279.py::test_cert_key_class_leaves_the_sentence_untouched` and `tests/test_finding_risk_class_279.py::test_the_class_survives_every_surface_for_an_ed25519_row` and `tests/test_finding_risk_class_279.py::test_the_one_known_difference_between_the_evaluator_and_the_dashboard_class` and `tests/test_finding_risk_class_279.py::test_weak_suite_class_follows_the_facts_of_the_sentence`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 review fix)
+**Notes:** A before and after snapshot of the 171 fixture families showed only the class of three families (the Ed25519, Ed448 and EC leaf rows) and the harvest-now count 64 to 67; texts, keys, findings JSON bytes, estate files and 343 score rows were identical. The snapshot ran from an untracked script, so it is not a standing test.
+
+### UAT-279-37: The no-match row names a protocol only when a protocol is selected
+
+**ID:** UAT-279-37
+**Title:** The no-match row names a protocol only when a protocol is selected
+**Maps to:** DASH-18, D-37, plan review fix
+
+**What to test:** With only a search text or a severity set and no row left the table says "No findings match the filters.". With a protocol selected, also beside a search text, it adds "A protocol with no findings may not have been scanned.".
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/pages/__tests__/findings-protocol-options-279.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 3 cited nodes, 3 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"says only the first sentence when the search box alone left no row"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"says only the first sentence when the severity filter alone left no row"` and `src/dashboard/src/pages/__tests__/findings-protocol-options-279.test.tsx::"adds the protocol sentence when a protocol is selected, also beside a search text"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 review fix)
+
+### UAT-279-38: The Compliance Map assessment chips stay on one line, Stale included, and /print leaves space under the unanswered-areas sentence
+
+**ID:** UAT-279-38
+**Title:** The Compliance Map assessment chips stay on one line, Stale included, and /print leaves space under the unanswered-areas sentence
+**Maps to:** QRAMM-23, DASH-19, review fix UI 5 and UI 6
+
+**What to test:** Every assessment chip in the Compliance Map table and in the Coverage Tiers legend carries a no-wrap class, so "Not assessed", "Self-assessed" and "Stale — recalculate" never take two lines; the /print sentence under the Dimension Scorecard has 16 px below it.
+
+**Steps:**
+```
+cd src/dashboard && npx vitest run src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx src/pages/__tests__/print-qramm-self-assessed.test.tsx
+```
+
+**Pass Criteria:** Every cited node passes and none is skipped.
+
+**Result:** - [x] PASS (2026-12-29 2 cited nodes, 2 test items passed in the Phase 279 review fix at 4eed3933, exit 0 -- covered by `src/dashboard/src/components/qramm/__tests__/compliance-map-self-assessed.test.tsx::"every state chip in the table, including Stale, cannot wrap"` and `src/dashboard/src/pages/__tests__/print-qramm-self-assessed.test.tsx::"leaves space before the next heading"`)  - [ ] FAIL  - [ ] SKIP
+**Date:** 2026-12-29  **Tester:** Automated (Phase 279 review fix)
+**Notes:** jsdom has no layout; the review fix measured every chip at 22 px height (one line) at 1024 and 1280 px in both themes, and the 16 px gap on /print, in Chrome. The evidence directory is untracked.

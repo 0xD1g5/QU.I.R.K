@@ -6,6 +6,136 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say plainly what they could not
+check. The first scan after upgrading can show new scan errors, and lower confidence, on targets where checks were
+silently lost before.
+
+The broker scanner now probes broker-only hosts, names the type of a TLS broker from its own greeting, and
+closes a weak-cipher finding only on proof. RSA-PSS certificate keys and API fuzzing under the spec's base path
+are handled as what they are. **A scan now contacts the broker default ports (Kafka 9092 to 9094, RabbitMQ 5672 and
+5671, Redis 6379 and 6380) on more hosts than before.**
+
+**Scoring 4.3: scores change on upgrade, in both directions, and are not comparable with 4.2 or earlier.** The
+curve and the ceilings are unchanged. What changed is which stored rows reach a ceiling or a counter. Measured on the
+project's fixture families (171) and on a clean companion estate that scores 75: 4 families rose, 14 fell, 1 is no
+longer computed, 18 moved without a change of the headline number and 134 did not move; against 172 estates (the clean estate alone, and the
+clean estate with each family added) 6 rose, 12 fell, 12 moved without a change of the headline number and 142 did not move. Each change was traced to a single rule by reverting the rules one at a time. The largest fall
+is 16 points for a family (84 to 68) and 14 for the estate (75 to 61): a broker or mail port that accepts a weak suite
+beside a better one is now a HIGH finding, and a HIGH finding limits the score to 61. The largest rise is 2 points: an
+estate that also holds an OpenAPI or REST fuzz scan error goes from 71 to 73 because the same row was charged twice
+(the scan error itself still costs two points), and an estate with a directory that has no AD CS container goes from
+73 to 75 because that is no longer counted as an error. The dashboard rescored every stored scan with the running
+code, so after the upgrade a delta between two stored scans stays honest; a saved 4.2 report keeps its 4.2 number,
+and only the Executive page shows the scoring version.
+
+### Changed
+
+- OpenAPI specs: a plaintext `http://` server in the spec is the HIGH finding "API spec declares a plaintext HTTP server" and operations with no security requirement are the MEDIUM finding "API operations without authentication", on the report, the dashboard and /print. They are read from the spec and say so. A server on `localhost`, `*.localhost`, 127.0.0.0/8 or `::1` is an INFO row. The two findings never close by themselves, because no stored evidence says which spec a scan read: close the ticket by hand after you fix the spec. Server URLs are stored as host plus port with no user information, Swagger 2 `host` and `schemes` are read, and all operations without a requirement are one row per API.
+- Scoring: the two agility weights `agility_openapi_plaintext_ratio` and `agility_fuzz_crypto_posture_ratio` are removed, because the severity ceiling of the finding already charges the fact. A config that still sets either one loads without a warning and the value is ignored.
+- Weak suites: a Kafka, RabbitMQ, Redis or mail port whose complete suite check found a weak suite raises "Weak cipher suite on broker TLS endpoint" or "Weak cipher suite on email TLS endpoint" (HIGH) also when the suite the server negotiates first is better, and the text says what is true of the suites (no encryption, no server authentication, export-grade or broken cipher, no forward secrecy). ECDHE and DHE with AES-CBC are not flagged. Mail ports get the same two-step check as brokers: the number of connections per port depends on the installed sslyze: on sslyze 6.3.1 about 170 when a weak suite is found at once and about 413 otherwise (up to 421 for a server that resets), on sslyze 7.1.0, which a fresh install gets, about 15 and about 33 (up to 69 for a server that resets), under a 240-second deadline per port, and a mail server may throttle or log them. The first rescan after the upgrade can show new HIGH findings.
+- Score not computed: when the server cannot build or score the evidence, the dashboard and `/api/scan/latest` say "Not computed" with a fixed reason, never a score of 0 or POOR. Confidence is null in that case, not 0.
+- Identity counters read what their finding reads: an S/MIME certificate counts once and is identified by its SHA-256 fingerprint (a second certificate that shared a serial number appears after a rescan), AD CS facts are read from delimited tokens instead of substrings, DNSSEC NSEC and DS mismatch cost identity points, and a directory that reports no AD CS container costs nothing.
+- Broker scanner: every target host on which the port scan found any open port is now probed on the broker default
+  ports, not only hosts with a TLS listener, a recorded plaintext Redis or a `broker_targets` entry. No new port is
+  added. RabbitMQ credentials and the management probe still go only to those three kinds of host, also with
+  `allow_cleartext_broker_probe` on, and a host probed only because some port was open gets a TLS row only when the
+  broker answered its own greeting. A broker that demands a client certificate on such a host leaves no row: name it
+  in `connectors.broker_targets`. Hosts left out are named in one INFO finding, "Broker scanner did not probe some
+  target hosts" (also when no host has an open port, where the scan ends early, prints the notice and shows it as the
+  broker scanner's coverage detail on the job page; and with nmap discovery for hosts that answered with nothing
+  open). The notice says what is true on its path: the phase ran, the scan ended early, or the scan was resumed.
+- Redis: a plaintext Redis that answers `-NOAUTH` or `-DENIED` is titled "Plaintext Redis listener" and described by what
+  it answered; `+PONG` keeps "Plaintext Redis listener (no auth)". Severity, remediation and closure identity are the
+  same, so a change of title is never shown as a change, in closure, tickets, Trends or Compare.
+- RSA-PSS certificate keys are stored and shown as `RSA-PSS` with their size, and raise every finding an RSA key of
+  that size raises. A CBOM made after a rescan names the key component `RSA-PSS-2048` where it said `RSA-2048`; a
+  filter or diff on the old name sees a new one. Old scans keep `RSA` until rescanned.
+- REST fuzzing sends its probes under the base path of the OpenAPI spec (for example `/v1`); the scheme, host and port
+  still come only from the configured target. The consent prompt now shows a `Base URL:` line, and a
+  `Base path note:` line when the spec's path was refused. An API under a prefix that used to answer 404 can now show an
+  `hsts_missing` finding.
+- Dashboard labels: an Identity card never reads "Clean". It reads Critical, At Risk, Needs Review, Low Risk or Info only by its worst finding, and with no finding above INFO it reads Incomplete when a check did not finish (a failed SAML or JWT target, a failed AD CS enumeration, a Kerberos check with no usable answer, a phase that tried and got no result), Failed, Skipped, Ran or Not Scanned. A note says "1 check was not completed" or "{n} checks were not completed" beside any label. The API has an additive `identity_checks` field. A phase refused for a policy reason (for example an internal target refused) that also left another target without a result reads Incomplete with the note "...; 1 other target gave no result", not Skipped; a phase refused as a whole stays Skipped.
+- Findings page: the protocol filter lists All Protocols and 27 options in six groups, from one file the page and a test both read, so JWT/JWKS, Email, Containers, Code signing, Cloud and data protocols, Scan notices and an Other catch-all are filterable. Failed SAML and JWT targets and the JWKS verification finding are under Scan notices. Every finding has `quantum_risk_class` (Vulnerable, At Risk or none), set by the server beside the sentence, and the badge colours by it; the drawer shows the class and the sentence. The Source column names the scanner of the row, also for email, broker, code-signing, bearer-token and container findings, which used to read TLS or nothing. The findings JSON file is unchanged. The empty-result row adds "A protocol with no findings may not have been scanned." only when a protocol is selected.
+- Executive page: the exposure sentence counts findings by `quantum_risk_class`. **The counts change and no score moved:** on the 171 fixture families harvest-now findings go from 61 to 67 and at-risk findings from 5 to 18, with 191 findings before and after. DSA, and the certificate-key findings for Ed25519, Ed448 and bare EC keys, are now harvest-now, weak hashes, broken ciphers and Kerberos weak encryption types are at risk, and NULL or anonymous suites and code-signing expiry are no longer counted as at risk. Executive counts, badges and Data in Motion severities can change after the upgrade with no change in the estate. Scores, subscores, finding keys, ticket fingerprints, closure keys and the findings JSON file are identical. A response with no class field on any finding (an older server) reads only "{n} findings across the inventory."
+- Data in Motion tab: a broker or mail row with a weak-suite verdict is HIGH as in Findings (it read LOW "is using TLS" or OK), non-PFS mail is MEDIUM (it read LOW), and a broker or mail row with no TLS version reads INFO "TLS not confirmed". Tables have a Finding column, broker rows a severity badge and each broker family a "Worst" pill instead of OK and AT RISK. The tab still lists rows Findings does not have: clean TLS endpoints, and a broker on TLS 1.0 or 1.1 as HIGH. Cipher suite names wrap only after an underscore. The Compliance Map assessment chips, including "Stale — recalculate", stay on one line, and /print leaves space under the unanswered-areas sentence.
+- QRAMM: a practice area with no answered question reads Not assessed on the Compliance Map and `/print` although other areas of its dimension have answers, and is left out of the framework counts. An unanswered area still counts as 0 in its dimension's score, and a sentence on the Scorecard, the Compliance Map and `/print` says which areas. No QRAMM score, overall or maturity changed. No report file shows QRAMM.
+
+### Fixed
+
+- Mail and broker suite check: the check now also runs on sslyze 7, through one adapter chosen by feature detection, and it no longer reads a plain-text answer (such as a shared connection limit's 421) or a transient alert as a refusal: a refusal counts only when it is a TLS alert or protocol error of a closed list, and anything else needs two confirmations each followed by an accepted control handshake, else the verdict stays empty. The deadline of a mail port starts when its sslyze worker is granted, the wait for one is bounded and its warning no longer blames a stalling host, and a broker's sslyze run is bounded too; a listening broker port that got no run is listed as a not-assessed error row (`sslyze_fallback` `no_sslyze_slot` or `sslyze_timeout`) that scores nothing. The Data in Motion tab shows a weak mail verdict with no version as a weak suite.
+- A `--fuzz` scan's REST fuzz findings, including a CRITICAL algorithm confusion, are in the command-line report, its score, the CBOM input and its exports. Before, the dashboard showed them and the CLI did not, so a scan could read 84 GOOD on the command line and 34 POOR on the dashboard. A real `--fuzz` run no longer fails with a datetime error while writing its report, and a resumed scan keeps its fuzz rows.
+- A mail server that limits connections (an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, a close before the greeting, or an sslyze run that ended no TLS command) is no longer charged as missing STARTTLS or as plaintext, raises no finding and closes none. Its row says `NOT_ANSWERED` or `sslyze_fallback = not_conclusive`. A port no worker was free for says `no_sslyze_slot` or `NOT_ASSESSED`.
+- A mail finding closes on its own port's row, only when a complete check of that port read `clean`. The TLS scanner's "unknown, not TLS" row on a STARTTLS port no longer keeps it open. A reset, a close or a timeout is no longer read as a refused suite.
+- Closing "Weak cipher suite on email TLS endpoint" is no longer possible after TLS 1.3 is switched on while weak TLS 1.2 suites remain.
+- Reports no longer print `user:pw@` stored in older OpenAPI rows (the Technical report, the HTML endpoint inventory, the scan list target and Compare).
+- Broker TLS rows on a port you list in `broker_targets` are named after the broker that answers (Redis PING, Kafka
+  ApiVersions, AMQP header), so a TLS Redis reads REDIS-TLS and RabbitMQ AMQPS instead of KAFKA-TLS. A port nobody
+  answers keeps a best-guess label, and the finding says the type could not be confirmed. A Redis TLS row on a
+  listed port is now recorded at all.
+- "Weak cipher suite on broker TLS endpoint" closes only after a complete rescan of that port (TLS 1.0 to 1.3, every
+  command finished, at least one suite accepted, none weak) or when the port now answers in plaintext only. Before, any
+  broker row with a TLS version closed it, also when TLS 1.3 had been added beside the same weak suites. The first
+  rescan after upgrading is needed before an old finding can close. Each enumerated TLS broker port costs about 400
+  extra connections, and brokers may log many failed handshakes while it runs. A weak suite that is not the stored
+  suite now raises the finding too (scoring 4.3).
+- Two broker rows with no TLS version never stand beside a successful row of the same host and port.
+
+- AD CS: a CA certificate returned as `cACertificate;binary`, or under any other attribute option, is now read, so a
+  CA with a weak signature hash or a small RSA key is reported instead of being skipped.
+- AD CS: the scanner asks only for attributes the directory's schema publishes, so a directory without an attribute
+  that no check reads (such as `msPKI-Minimal-Key-Size`) no longer loses every template check.
+- AD CS: a check that gave no result, such as an unreadable CA certificate, a missing schema attribute, a search that
+  ended in an LDAP error, or a certificate container the directory reports as missing, is now one INFO finding,
+  "AD CS checks not completed", that says what was lost. Before, such a row read as "Informational protocol
+  observation", or nothing was recorded. No finding for the lost part is not a clean result.
+- DNSSEC: DS records are now read from the parent zone's nameservers. Before, the scanner looked for them at the
+  zone itself, where a real zone does not publish them, so a broken or SHA-1 DS record at the parent was usually not
+  found. The scanner now sends one DS query to the parent zone's nameservers for each signed zone.
+- DNSSEC: every nameserver of a zone is asked, and the chain is judged for each one, so a zone is no longer called
+  unsigned or valid because the first nameserver that answered said so. When only some nameservers fail, the "DNSSEC:
+  DS MISMATCH" finding names them.
+- DNSSEC: a DS or NSEC check that gets no answer is now one INFO finding, "DNSSEC checks not completed", counted as a
+  scan error, instead of being read as "no record". It also stops a scan from marking earlier findings for the
+  same zone as resolved.
+- DNSSEC: a zone that a validating resolver refuses because its chain of trust is broken is now assessed through the
+  zone's own nameservers, instead of reading as unreachable.
+- Kerberos: a domain controller in a child domain (for example `dc.ad.corp.com` serving `AD.CORP.COM`) is now
+  found and reported under its real realm. When the first guess, the last two labels of the name, is wrong, the
+  scanner asks the same host for the realm its reply, its directory or its parent domain names. This adds failed
+  ticket requests to the domain controller's log.
+- Kerberos: a KDC addressed by IP address that sends nothing is now reported as a KDC that did not answer, not as
+  an unknown realm, and a KDC that listens only on UDP is now assessed. One deadline of four times
+  `scan.timeouts.kerberos_seconds` now covers every connect, request and reply for a target.
+- DNSSEC: a nameserver that does not answer is no longer invisible. When one nameserver of a zone gave no usable
+  authoritative answer (silent, SERVFAIL, non-authoritative, unusable keys, or never asked), or the address of a
+  nameserver name could not be looked up, the zone gets the INFO finding "DNSSEC checks not completed", which names
+  them, on signed and unsigned zones. Before, a scan where one nameserver stopped answering could mark an earlier
+  RSASHA1 or DS MISMATCH finding as resolved, and the first scan after upgrading can show this new row on zones
+  with a dead nameserver.
+- DNSSEC: when the DS records match some of a zone's nameservers and not others, the "DNSSEC: DS MISMATCH" finding no
+  longer says the DS matches no DNSKEY. It says some nameservers break the chain, names them, and advises bringing
+  them in line with the zone's current signed copy and leaving the DS records unchanged unless a key rollover is in
+  progress or the zone is signed by more than one DNS provider.
+- DNSSEC: a dead system resolver no longer makes every zone unreachable at the default `dnssec_seconds`, and no longer
+  hides a zone whose chain is broken from the validating resolver beside it: the configured resolvers are asked one at
+  a time, each with its own share of the lookup's time.
+- DNSSEC: a DNSKEY record that cannot be read beside readable ones is now reported in "DNSSEC checks not completed"
+  instead of being dropped silently. The recommendation of that finding follows the cause: the nameservers, the
+  scanner's DNS resolver, the DNSKEY records, or `scan.timeouts.dnssec_seconds`.
+- Kerberos: a scan that could not reach a realm the host itself named, and found no encryption types, no longer marks
+  an earlier weak-encryption finding (RC4, DES) as resolved. A Kerberos row with no encryption types never counts as
+  proof that a weak type is gone, and when a realm the host named was not reached the row is a scan error that names
+  it. This applies to old stored rows too. A weak type is marked resolved only when the realm it was found in was read
+  again; clean encryption types of another realm on the same host leave it open, also when the old realm was retired. When another realm on the same host did give encryption types, one extra
+  row names the realm that was not reached.
+- AD CS: a search that fails after returning entries now says its checks "may be incomplete" instead of "were not
+  run", whether it stopped with an LDAP result or with an error. A search that returned no entry says its checks were
+  not run, and a check lost to a missing schema attribute is named even when the search then failed.
+- Kerberos and DNSSEC: a realm ending in a newline is refused, the realms-tried list says "no_preauth" for a parent-domain
+  guess that answered without pre-authentication, and a stored AD CS row with a damaged `cause` no longer raises.
+- Contrast: dashboard label badges keep their colour on hover, the `/print` HIGH label and Safe chip use dark text (2.8:1 and 2.3:1 before, 7.5:1 and 9.2:1 now), and the HTML and PDF report's CRITICAL, HIGH, LOW and INFO badges use four new colour values (4.98, 6.98, 6.88 and 5.50:1). Report text, structure and data are unchanged.
+- Data in Motion tab: the email table fits a 1280 px window again; the new Finding column had pushed the Warning column behind a sideways scroll bar.
+
 ## [5.34.1] - 2026-12-27
 
 This patch corrects two dashboard pages that could state something untrue, and one recommendation. No score

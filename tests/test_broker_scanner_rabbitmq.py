@@ -555,9 +555,11 @@ def test_scan_rabbitmq_targets_port_overrides_no_duplicate_on_default_port():
             port_overrides={"h": [5672]},
         )
 
+    # Phase 277 D-23: one plaintext probe on the legacy None mode, now plus one
+    # TLS probe for the port the operator listed.
     port_5672_hits = [p for p in probed if p[1] == 5672]
-    assert len(port_5672_hits) == 1, f"Expected exactly one probe of duplicated default port, got {port_5672_hits}"
-    assert port_5672_hits[0][2] is None
+    assert sorted(m or "" for _h, _p, m in port_5672_hits) == ["", "tls"], port_5672_hits
+    assert [m for _h, _p, m in port_5672_hits].count(None) == 1
 
 
 def test_scan_rabbitmq_targets_foreign_family_port_no_crash():

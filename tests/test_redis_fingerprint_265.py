@@ -300,12 +300,12 @@ def _self_signed_context(tmp_path) -> ssl.SSLContext:
 
 def test_detect_redis_plaintext_real_pong(serve):
     port = serve(_redis_line_server(b"+PONG\r\n"))
-    assert _detect_redis_plaintext("127.0.0.1", port, timeout=1) is True
+    assert _detect_redis_plaintext("127.0.0.1", port, timeout=1) == "PONG"  # Phase 277: the kind
 
 
 def test_detect_redis_plaintext_real_pop3_is_not_redis(serve):
     port = serve(_pop3_server)
-    assert _detect_redis_plaintext("127.0.0.1", port, timeout=1) is False
+    assert _detect_redis_plaintext("127.0.0.1", port, timeout=1) is None  # Phase 277: None, not False
 
 
 # ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 **Lab:** Postfix + Dovecot (Docker Compose profile `email`)
 **Phase:** 32 — Email TLS Scanner
 **Requirements covered:** EMAIL-01 through EMAIL-12
-**Last updated:** 2026-12-22 (Phase 265 STARTTLS/unreachable rules; live capture 2026-04-27)
+**Last updated:** 2026-12-28 (Phase 278-09 live check of the complete suite check; Phase 265 STARTTLS/unreachable rules; first live capture 2026-04-27)
 **Captured against:** sslyze 6.3.1 (primary path), Python 3.14, OpenSSL 3.x
 
 ## Lab Setup
@@ -69,21 +69,24 @@ All certs verified `Verify return code: 18 (self-signed certificate)` via
 
 ## Expected Findings
 
-`evaluate_email_endpoints(endpoints)` returns 4 findings against the captured
-endpoint list, **after** rewriting host ports back to standard ports
-(30025→25, 30465→465, 30587→587 — the EMAIL-08 STARTTLS-downgrade gate keys
-on `port == 25`):
+Since Phase 278 every email TLS row carries the complete suite check (`tls_suite_check` = `clean`,
+`weak` or empty, and the weak suite names in `tls_weak_suites`), and the HIGH "Weak cipher suite on
+email TLS endpoint" is raised whenever a weak suite is accepted, also when the stored suite is better
+(TLS 1.3). Measured 2026-12-28 on this lab's Postfix and Dovecot images through the whole pipeline
+(`run_scan.main`, `tls_enum_mode: deep`, `connectors.enable_email: true`, standard ports 25, 465, 587,
+143, 993, 110 and 995 on 127.0.0.1): the scan raises 8 email findings, with the STARTTLS-downgrade gate
+keyed on `port == 25`:
 
-| Severity | Title                                     | Host      | Port | Source         |
-| -------- | ----------------------------------------- | --------- | ---- | -------------- |
-| MEDIUM   | STARTTLS downgrade risk on SMTP           | localhost | 25   | EMAIL-08       |
-| HIGH     | Weak cipher suite on email TLS endpoint   | localhost | 25   | EMAIL-09       |
-| HIGH     | Weak cipher suite on email TLS endpoint   | localhost | 465  | EMAIL-09       |
-| HIGH     | Weak cipher suite on email TLS endpoint   | localhost | 587  | EMAIL-09       |
+| Severity | Title                                     | Host      | Port                   | Source         |
+| -------- | ----------------------------------------- | --------- | ---------------------- | -------------- |
+| MEDIUM   | STARTTLS downgrade risk on SMTP           | 127.0.0.1 | 25                     | EMAIL-08       |
+| HIGH     | Weak cipher suite on email TLS endpoint   | 127.0.0.1 | 25, 465, 587           | EMAIL-09; stored suite `TLS_RSA_WITH_ARIA_256_GCM_SHA384`, TLS 1.2, 12 weak RSA key-exchange names |
+| HIGH     | Weak cipher suite on email TLS endpoint   | 127.0.0.1 | 143, 993, 110, 995     | EMAIL-09; stored suite `TLS_CHACHA20_POLY1305_SHA256` (TLS 1.3), weak names `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`; text says a stronger suite is also offered |
 
-**Severity counts:** HIGH = 3, MEDIUM = 1.
-**D-11 layering verified:** port 25 emits BOTH the STARTTLS-downgrade MEDIUM AND
-the weak-cipher HIGH because the (host, port, title) dedup keys differ.
+**Severity counts:** HIGH = 7, MEDIUM = 1. Before Phase 278 the Dovecot ports raised no weak-cipher
+finding because only the stored (TLS 1.3) suite was judged; the base tree (3c97495b) measured 3 HIGH
+here. **D-11 layering verified:** port 25 emits BOTH the STARTTLS-downgrade MEDIUM AND the
+weak-cipher HIGH because the (host, port, title) dedup keys differ.
 
 Email rows get only the `evaluate_email_endpoints` findings above, on the report and on the
 dashboard alike. Since Phase 228 the generic TLS certificate checks (self-signed, legacy TLS
@@ -137,6 +140,47 @@ score or confidence change).
 - `tests/test_email_host_derivation_265.py::test_three_host_fixture_probes_a_and_b_and_names_c`
 - `tests/test_email_hosts_not_probed_finding_265.py::test_report_carries_the_notice_once`
 
+## Live check of the suite check, closure and cost (Phase 278-09, 2026-12-28)
+
+Run on this lab's own images in own containers on 127.0.0.1 standard ports, settings changed through
+read-only scratch copies of `main.cf` and `10-ssl.conf`; the committed lab files are unchanged.
+
+| State | Settings | Postfix 25, 465, 587 | Dovecot 143, 993, 110, 995 |
+| ----- | -------- | -------------------- | -------------------------- |
+| A | committed | TLS 1.2 only; RSA key exchange accepted; TLS 1.3 refused with a TLS alert; verdict `weak`, HIGH | TLS 1.3 offered (OPENSSL_CONF cap not effective) and TLS 1.2 RSA key exchange accepted; verdict `weak`, HIGH |
+| B | Postfix: TLS 1.3 enabled, weak suites kept. Dovecot: weak suites kept plus ECDHE-RSA-NULL-SHA | stored suite becomes TLS 1.3; verdict `weak`; HIGH still raised, nothing closed | verdict `weak`; the HIGH text adds "no encryption" (NULL suite) beside "RSA key exchange" |
+| C | TLS 1.2 with ECDHE-AES-GCM only, plus TLS 1.3 | refuses RSA key exchange and TLS 1.0/1.1 with TLS alerts; verdict `clean`; HIGH closed (`two_sided_verified`) | refuses by closing the connection; the scanner confirms with one handshake per version and one control; verdict `clean`; HIGH closed |
+
+Connections seen by the server per port (Postfix `connect from` and Dovecot `-login:` log lines, one port
+at a time through `scan_one_email`): states A and B, one weak step (TLS 1.2 and 1.3 enumeration): 170
+(Dovecot 169); state C, both steps: 413 on Postfix (alerts are conclusive, no confirmation) and 420 on
+Dovecot (413 plus the confirmation and control handshakes). Seconds per port 0.2 to 1.1; the whole email
+phase of a scan took 1.1 s (A, B) and 2.5 s (C) against the 240 s port deadline; the base tree took 0.9 s.
+Both servers stayed healthy and answered a greeting on all seven ports after about 3600 connections on Postfix.
+
+**Closure with the STARTTLS ports also in `scan.ports_tls`.** When the operator lists a STARTTLS port (25, 587,
+143, 110) in `scan.ports_tls` as well (nmap discovery does), the TLS scanner stores an `UNKNOWN` (`OPEN_NOT_TLS`) row
+on that port. Measured in 278-09, closure refused the email finding on those four ports and the finding vanished
+without a closure event (465, 993, 995 closed). Fixed in 278-09b (D-60): for an email finding, that exact row, current
+or prior, is ignored when the email row at the port is a conclusive STARTTLS recheck (a completed handshake, and for
+the suite titles the `clean` verdict); every other `UNKNOWN`, `CLOSED`, `scan_error` or NULL-protocol row still
+refuses. All seven ports close with either port list.
+
+**Rate limits.** With Postfix `smtpd_client_connection_rate_limit = 20` (and
+`smtpd_client_event_limit_exceptions` emptied; the lab's `mynetworks = 0.0.0.0/0` otherwise exempts every
+client) Postfix logged "Connection rate limit exceeded" 149 times each for ports 25 and 587 and 8 times for 465. In 278-09 the
+rows of 25 and 587 had no TLS version, no verdict, no blocker and no error, and the score charged them as "STARTTLS missing"
+with no finding. Since 278-09b (D-61) sslyze's inconclusive run returns to the built-in check, the greeting of which the limiting
+Postfix refuses with a 421: the rows of 25 and 587 read `sslyze_fallback = not_conclusive` and `tls_blocker_reason =
+NOT_ANSWERED` (an unanswered probe, like a timeout). They charge nothing (measured on the same two scans: STARTTLS missing 2 to
+0), raise no finding, and close nothing (the weak finding stays `not_observed`, no closure event). On 465 the verdict stayed
+`clean` (the limit acts after the handshake). Dovecot `process_limit = 1`,
+`client_limit = 1` dropped connections ("client connections are being dropped") without changing the
+verdict.
+
+Not run: the high ports 30025 to 30995 through the pipeline (the scanner only knows the standard ports),
+`mail_max_userip_connections` (applies after login), the REST profile.
+
 ## Caveats
 
 ### Dovecot 2.3.16 default TLS 1.3
@@ -148,10 +192,11 @@ client offers it. The lab's cipher excludes (no ECDHE/DHE) only apply to the
 TLS 1.2 path; under TLS 1.3 OpenSSL's default cipher suites
 (TLS_CHACHA20_POLY1305_SHA256 etc.) are negotiated regardless.
 
-**Impact on findings:** Dovecot ports (30143/30993/30110/30995) emit NO
-weak-cipher findings under default scan invocation because the default
-negotiation picks TLS 1.3. The Postfix ports (which hard-cap
-`smtpd_tls_protocols = TLSv1.2`) do emit the weak-cipher HIGH findings.
+**Impact on findings (corrected 2026-12-28, Phase 278-09):** the stored suite of the Dovecot ports
+(30143/30993/30110/30995) is the TLS 1.3 one, but the scanner now also enumerates TLS 1.2 and flags the
+RSA key-exchange suites Dovecot still accepts, so those ports DO raise the weak-cipher HIGH, with the
+suites named. Before Phase 278 they raised none. The Postfix ports (which hard-cap
+`smtpd_tls_protocols = TLSv1.2`) raise it as before.
 
 **To exercise the TLS 1.2 weak-cipher path on Dovecot:** pin client to TLS 1.2
 explicitly (`openssl s_client -tls1_2 -cipher AES256-SHA …`). The lab serves

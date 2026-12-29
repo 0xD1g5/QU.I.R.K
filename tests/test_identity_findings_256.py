@@ -190,6 +190,11 @@ SMIME_FAMILIES = [
 ADCS_FAMILIES = [
     "adcs_ca_weak_sig", "adcs_ca_weak_rsa", "adcs_esc1", "adcs_esc2",
     "adcs_esc3", "adcs_esc6_subca_eku", "adcs_coverage_gap", "adcs_scan_error",
+    # Phase 276 D-04/D-24: the lost-check families join the multiset and
+    # recommendation parametrizations.
+    "adcs_ca_not_assessed", "adcs_two_cas_not_assessed", "adcs_schema_gap",
+    "adcs_ca_named_esc1_not_assessed", "adcs_container_not_found",
+    "adcs_template_container_not_found",
 ]
 _SA_PREFIXES = ("S/MIME certificate", "AD CS ")
 
@@ -281,6 +286,16 @@ def test_adcs_coverage_gap_keeps_category_on_dashboard_identity_findings():
 
 @pytest.mark.parametrize("family", ["smime_scan_error", "adcs_scan_error"])
 def test_smime_adcs_error_rows_yield_nothing(family):
+    # Name kept (cited in docs/UAT-SERIES.md). S/MIME error rows still yield
+    # no identity finding. Phase 276 D-04: an AD CS error row now yields
+    # exactly the INFO "AD CS checks not completed" (the generic observation
+    # is gone), identical on both surfaces.
+    if family == "adcs_scan_error":
+        got = _sa(_report(family))
+        assert [(g[2], g[3]) for g in got] == [
+            ("INFO", "AD CS checks not completed")]
+        assert got == _sa(_dash(family))
+        return
     assert _sa(_report(family)) == []
     assert _sa(_dash(family)) == []
 

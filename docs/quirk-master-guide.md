@@ -11,7 +11,7 @@
 > Editing this file directly loses the change on the next regeneration and puts
 > two contradictory descriptions of the same behaviour in the repository.
 
-Five guides, 9,082 lines, in reading order.
+Five guides, 9,675 lines, in reading order.
 
 | Part | Source | Covers |
 |------|--------|--------|
@@ -271,7 +271,7 @@ quirk analyze-token @/tmp/token.txt --json
 
 ### 6. Analyze an OpenAPI Spec
 
-Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations:
+Pass `--openapi-spec` to include an OpenAPI/Swagger spec in a scan. QUIRK inventories the spec's declared security schemes, plaintext `http://` server URLs, and unauthenticated path operations. A plaintext server (other than `localhost`) is the HIGH finding "API spec declares a plaintext HTTP server" and unauthenticated operations are the MEDIUM finding "API operations without authentication". Both are read from the spec and not tested against the server, and neither closes by itself: fix the spec, scan again and close the ticket by hand:
 
 ```bash
 # Local file (default; no network required)
@@ -987,11 +987,17 @@ sub-table.
 How each slot bounds a probe:
 
 - **DNSSEC** and **SAML**: `dnssec_seconds` and `saml_seconds` are per-target deadlines. DNSSEC shares one
-  deadline across the DNSKEY, NSEC and DS lookups and the nameserver fan-out; SAML shares one deadline
+  deadline across every query for one zone, and splits it into stages: finding the nameservers and asking
+  each of them for the DNSKEY records end by 60% of the deadline (the nameservers share that time equally,
+  so many nameservers with a low timeout each get a short slice, and a single slow nameserver gets at most
+  60% of the timeout, less the time its name lookup took); the NSEC probe gets half of what is then left,
+  in up to two equal tries; the DS check, which asks the parent zone's nameservers, gets the rest. SAML shares one deadline
   across every redirect hop of the metadata fetch.
-- **Kerberos**: a Kerberos target can take up to 4 x kerberos_seconds in total
-  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`: one slice each for the TCP, UDP and LDAP legs, and for a
-  target written as an IP address a fourth for the realm probe). The LDAP leg has one hard deadline of
+- **Kerberos**: a Kerberos target has one deadline of 4 x kerberos_seconds
+  (`KERBEROS_TARGET_TIMEOUT_MULTIPLIER = 4`) that covers every connect to every address the name resolves
+  to, every request and every reply, on every leg. Each leg gets `kerberos_seconds` or the time left on that
+  deadline, whichever is smaller. For a target written as an IP address, the placeholder-realm probe is one slice: TCP gets half
+  of it and UDP the rest. A realm that no longer fits the deadline is not probed. The LDAP leg has one hard deadline of
   `kerberos_seconds` covering connect, bind and its directory reads (Phase 266). Name resolution is not
   bounded on any leg.
 - **Not bounded by the SAML deadline:** a peer that drip-feeds bytes (the HTTP read timeout restarts on
@@ -1009,7 +1015,7 @@ How each slot bounds a probe:
 | `jwt_seconds` | int | `10` | JWT/REST endpoint probes |
 | `container_seconds` | int | `120` | Container image binary scans (per image) |
 | `source_seconds` | int | `300` | Source-tree crypto scan (per repo) |
-| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (per-target deadline) |
+| `dnssec_seconds` | int | `10` | DNSSEC record + DS chain probe (one deadline per zone, split into stages) |
 | `saml_seconds` | int | `10` | SAML metadata fetch (per-target deadline across redirect hops) |
 | `kerberos_seconds` | int | `10` | Kerberos KDC probe (per leg; up to 4 x this value per target) |
 | `vault_seconds` | int | `10` | HashiCorp Vault / KMS API call |
@@ -1151,7 +1157,7 @@ connector disposition table" below for all 25 keys.
 | `enable_azure` | bool | `false` | Enable Azure cloud connector (Key Vault, App Gateway) |
 | `enable_adcs` | bool | `false` | AD CS LDAP connector — inventories certificates issued by an Active Directory Certificate Services CA. The `enable_adcs` key is honored from release 5.19.0; earlier releases silently dropped it. Requires `quirk-scanner[adcs]` (ldap3). |
 | `adcs_targets` | list[string] | `[]` | LDAP URLs for AD CS discovery (e.g. `ldap://dc.corp.com:389`). Like every connector list field, a single value is read as one target and `null` or `""` as no targets. |
-| `adcs_search_base` | string | `null` | LDAP search base DN (e.g. `dc=corp,dc=com`) |
+| `adcs_search_base` | string | `null` | Domain base DN (e.g. `dc=corp,dc=com`), used only when the directory does not publish its configuration naming context |
 | `adcs_user` | string | `null` | LDAP bind username (no example value shipped — do not template credential-shaped strings into a client config) |
 | `adcs_password` | string | `null` | LDAP bind password — in real use leave it unset and export `QUIRK_ADCS_PASSWORD` instead (see "Credential environment variables"); never write it inline |
 | `adcs_timeout` | int | `10` | Per-connection timeout (seconds) for AD CS LDAP queries |
@@ -1229,16 +1235,16 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `jwt_targets` | list[str] | `[]` | `enable_jwt` | REST endpoint URLs for the JWT/API scanner |
 | `container_targets` | list[str] | `[]` | `enable_container` | Docker image refs for the container/binary scanner |
 | `source_targets` | list[str] | `[]` | `enable_source` | Local repository directory paths for the source scanner (URLs are rejected — clone first) |
-| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the realm is taken from the last two labels, uppercased. An IP address is never used as the realm: the scanner asks the KDC, then the directory's rootDSE, and if neither names a realm the target gets a "realm unknown" coverage row. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
+| `kerberos_targets` | list[str] | `[]` | `enable_kerberos` | KDC hosts for the Kerberos identity scanner. List each KDC by FQDN (for example `dc.corp.example.com`): the first realm tried is the last two labels, uppercased. If the KDC answers that realm with a wrong-realm or unknown-principal error, or names another realm, the scanner asks the same host again, once per realm, for the realm named by its reply, by its placeholder reply, by its directory rootDSE and finally its own parent domain name, and reports the realm that answers. An IP address is never used as the realm: the scanner asks the KDC (TCP, then UDP), then the directory's rootDSE. If neither names a realm, the target gets a coverage row that reads "the KDC did not answer" when nothing replied, or "realm unknown" when the KDC replied without a realm. Short-form numeric IPv4 (`127.1`) and names with a backslash are refused |
 | `kerberos_probe_principal` | str | `Administrator` | `enable_kerberos` | Client principal the etype probe names in its AS-REQ. It exists by default on Active Directory and Samba AD DC. It is a principal name, not a secret. An AS-REQ with no pre-authentication data is not a failed logon, so the probe cannot lock the account out. Set it to an account that exists if the KDC answers that the principal is unknown. YAML only; must be a non-empty string with no backslash (write `Administrator` or `Administrator@REALM`) |
 | `saml_targets` | list[str] | `[]` | `enable_saml` | SAML IdP/SP metadata URLs |
-| `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture |
-| `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver host used for DNSSEC lookups |
+| `dnssec_targets` | list[str] | `[]` | `enable_dnssec` | Zones to query for DNSSEC posture. The zone's own nameservers are asked for its keys, and its parent zone's nameservers for its DS records |
+| `dnssec_resolver` | str | `null` | `enable_dnssec` | Resolver (`host` or `host:port`) used to find nameservers for DNSSEC lookups. It also finds the nameservers of each zone's parent zone, and those nameservers receive one DS query per signed zone, on the resolver's port. Without it, the system resolver finds them and the queries go to port 53 |
 | `smime_targets` | list[str] | `[]` | `enable_smime` | LDAP URLs for S/MIME certificate discovery |
 | `smime_search_base` | str | `null` | `enable_smime` | LDAP search base DN for S/MIME discovery |
 | `smime_timeout` | int (1-300s) | `10` | `enable_smime` | Per-connection LDAP timeout for S/MIME queries |
 | `adcs_targets` | list[str] | `[]` | `enable_adcs` | LDAP URLs for AD CS discovery |
-| `adcs_search_base` | str | `null` | `enable_adcs` | LDAP search base DN for AD CS discovery |
+| `adcs_search_base` | str | `null` | `enable_adcs` | Domain base DN (for example `dc=corp,dc=com`) used to build the configuration naming context (`CN=Configuration,` plus this value) when the directory does not publish one in its rootDSE. A directory that does publish one ignores this setting |
 | `adcs_user` | str | `null` | `enable_adcs` | LDAP bind username (identifier, not a secret — D-04) |
 | `adcs_timeout` | int (1-300s) | `10` | `enable_adcs` | Per-connection LDAP timeout for AD CS queries |
 | `aws_region` | str | `"us-east-1"` | `enable_aws` / `enable_s3` / `enable_k8s` | AWS region for the cloud connector |
@@ -1356,7 +1362,7 @@ The table lists the 25 `enable_*` flags plus `broker_targets`.
 | `enable_dnssec` | `true` | `requires-targets` | target-guarded, no extras install needed at all |
 | `enable_saml` | `true` | `requires-targets` | target-guarded, inert until `saml_targets` set |
 | `enable_email` | `true` | `requires-targets` | has no target list of its own: it probes the email ports on every host where the port scan found a TLS listener or any other open port (a mail-only host needs one of its mail ports in `scan.ports_tls`, otherwise it is named in the INFO "Email scanner did not probe some target hosts"); already on via the `standard` profile, written explicitly so the value is authoritative |
-| `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener, plus any `broker_targets` hosts; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
+| `enable_broker` | `true` | `requires-targets` | like email, probes every host where the port scan found a TLS listener or any other open port, plus any `broker_targets` hosts, and names the target hosts it did not probe in an INFO notice; `broker_azure_namespaces`/`broker_sqs_regions` add cloud-broker probes rather than narrowing the host sweep |
 | `broker_targets` | `[]` | `requires-targets` | (Phase 190, TRIAGE-06) an explicit list of `host` / `host:port` / `[ipv6]:port` entries probed **in addition to** each broker family's hardcoded default ports — see "`connectors.broker_targets` — explicit broker ports" below |
 | `enable_kerberos` | `false` | `requires-extra-install` | `quirk-scanner[identity]` (impacket) is not in `[all]`: impacket pulls in pyOpenSSL, which can leave an incrementally-installed environment with an inconsistent `cryptography` version (re-resolve and run `pip check`) |
 | `enable_smime` | `false` | `requires-extra-install` | target-guarded like the identity connectors, but shipped off because `quirk-scanner[adcs]` (ldap3) is not installed by default |
@@ -1392,7 +1398,8 @@ inventory.
 #### `connectors.broker_targets` — explicit broker ports (Phase 190, TRIAGE-06)
 
 `enable_broker`'s three drivers (Kafka, RabbitMQ, Redis) each carry a fixed table of default
-ports they probe on every host where the port scan found a TLS listener. Before Phase 190
+ports they probe on every host where the port scan found a TLS listener or any other open port
+(see "Which hosts the broker scanner probes" below). Before Phase 190
 there was no way to tell the
 scanner "also check this non-default port" short of editing source — an operator running a
 broker on a non-standard port (as this project's own chaos lab does, mapping Kafka/RabbitMQ/
@@ -1422,6 +1429,12 @@ connectors:
 - **A host listed only in `broker_targets` is scanned even if the general TLS sweep
   (`targets:`/`scan.ports_tls`) never saw it.** The broker phase's host list is the union of
   hosts derived from the TLS-target sweep and the hosts named in `broker_targets`.
+- **A broker that demands a client certificate on a host nobody named leaves no row.** A host that
+  is probed only because the port scan found some open port on it gets a broker TLS row only when
+  the broker answers its own greeting over TLS. A broker that requires a client certificate answers
+  nothing, so on such a host it leaves no row. Name the host in `broker_targets` (bare host for the
+  default ports, `host:port` otherwise) and the row is kept, with a "type could not be confirmed"
+  marker when no greeting is answered.
 - **A malformed port fails the config load with `QRK-CONFIG-002`**, not a silent skip — see
   [`docs/error-codes.md`](error-codes.md). This mirrors the CONFIG-001 fail-fast precedent for
   the general `scan.ports_tls` list (TRIAGE-04, Phase 189).
@@ -1436,6 +1449,53 @@ connectors:
   (that is the `protocol` field value) naming the unreached target
   — distinct from the deliberate silence for default-port probes that find nothing. See
   [`docs/report-interpretation.md`](report-interpretation.md) for how this reads in a report.
+
+#### Which hosts the broker scanner probes (Phase 277, DETECT-15)
+
+Before this release the broker scanner probed a host only when the port scan had found a TLS
+listener on it, a plaintext Redis on it, or you named it in `broker_targets`. A broker-only host,
+for example a Kafka or RabbitMQ server whose ports are not in `scan.ports_tls`, was skipped without a
+word. Now the scanner also probes every target host on which the port scan found any open port.
+**This means a scan contacts the broker default ports (Kafka 9092, 9093, 9094; RabbitMQ 5672, 5671;
+Redis 6379, 6380) on more hosts than before.** No new port is added and the ports the port scan
+checks do not change. A refused port costs nothing; a port that stays silent holds the probe for a
+few seconds (2 to 3 s for the plaintext greeting probes).
+
+Who receives what:
+
+- **Credentials and the RabbitMQ management probe go to three kinds of host only:** a host with a TLS
+  listener, a host where the scan recorded a plaintext Redis, and a host named in `broker_targets`.
+  A host probed only because some port was open never receives a default or configured broker
+  credential and no management request, also when `allow_cleartext_broker_probe` is on.
+- **On such a host a TLS row is kept only when the broker answered its own greeting.** A TLS service
+  that is not a broker, or a broker that stays silent, leaves no row. A default port that did not
+  answer leaves no error row either.
+
+Hosts that are still not probed are named in one INFO finding, "Broker scanner did not probe some
+target hosts" (up to ten names, then a count). The hosts were not checked; the notice does not mean
+they are clean. The wording follows the path the scan took:
+
+- **The broker phase ran** (some hosts had an open port, these had none among the scanned ports):
+  "N target host(s) were not probed for message brokers: a, b. No open port was found on them among
+  the ports this scan checked, so the broker scanner did not contact them. To probe a broker-only
+  host, name it in connectors.broker_targets (host, or host:port for a non-default port)."
+- **The scan ended early** because no host had an open port among the ports it checked: "N target
+  host(s) were not probed for message brokers: a, b. The scan ended before the broker check because
+  no host had an open port among the ports it checked, so connectors.broker_targets was not probed
+  either. Add the broker's port to the scanned ports (scan.ports_tls), then re-scan." The scan
+  prints this line, writes no report, and stores it as the detail of the broker phase's coverage
+  entry (skipped, `no-eligible-targets`), which the job page shows as the broker scanner's coverage
+  detail. With nmap discovery the notice also names hosts that answered the liveness check but had
+  nothing open.
+- **A resumed scan** (`--resume`): "N target host(s) were not probed for message brokers: a, b. No
+  open port is on record for them in this resumed scan, so the broker scanner did not contact them.
+  To probe a broker-only host, name it in connectors.broker_targets (host, or host:port for a
+  non-default port), or re-run the scan from the start." The interrupted run's open-port list is not
+  kept, so "none on record" is the true statement, not "none found".
+
+The early-end advice to add the port to `scan.ports_tls` only changes what nmap checks in the
+default and `custom` port scopes. With `nmap_port_scope: top1000` nmap checks the 1000 most common
+ports whatever `scan.ports_tls` holds, and with `all` it checks every port.
 
 #### Default TLS port list (D-04, widened v5.19 / Phase 184.2)
 
@@ -1705,18 +1765,30 @@ the server, and accepting a path string from a browser is the path-traversal cla
 |-------|----------|
 | **$ref SSRF** | Any `$ref` that does not start with `#` (e.g. `http://169.254.169.254/...`) raises `SpecParsingError` *before* the OAS validator runs. Zero outbound requests on SSRF-shaped input. |
 | **10 MB size cap** | Specs larger than 10 MB are rejected before `yaml.safe_load`. Prevents billion-laughs and oversized-YAML DoS. |
+| **Expanded size cap** | The YAML document is composed first and measured with every alias counted as often as it is used (at most 10 million nodes and 50 million scalar characters), without building the expansion; a larger document, or one that refers to itself, is refused before any object is built, the external `$ref` check or the validator. A document without aliases that passes the 10 MB cap is never refused by it. |
 | **Scope gate** | A spec URL's host must equal a configured `targets.fqdns` entry. Rejected before any network request. After the scope check, the URL also passes the SSRF guard (`validate_external_url`): a spec URL on the cloud-metadata address `169.254.169.254` is refused, and loopback and private addresses are blocked unless `--allow-internal-targets` is set. The fetch follows at most 5 redirects, and each hop must pass the same host-scope gate and URL check. |
 | **Graceful degradation** | When `[api]` is not installed (`OPENAPI_AVAILABLE = False`), the scanner returns a single `missing_extra` advisory endpoint and continues; no exception is raised. |
 
 #### Findings produced
 
-OpenAPI scan results appear in the standard findings table as `CryptoEndpoint(protocol="OPENAPI")` rows:
+OpenAPI scan results are stored as `CryptoEndpoint(protocol="OPENAPI")` rows, and two of them are also **findings** (scoring v4.3, Phase 278), on the report, the dashboard, the /print page, Compare, Trends, notifications, merge and the `findings-*.json` file:
 
-| Finding type | Severity | Description |
-|-------------|----------|-------------|
-| Security scheme declaration | INFO | JWT/OAuth2/API-key security scheme found in spec |
-| Plaintext server | HIGH | `http://` (non-TLS) server URL declared in spec — feeds `agility_openapi_plaintext_ratio` scoring penalty |
-| Unauthenticated endpoint | MEDIUM | Path operation with no security requirement declared |
+| Row (`service_detail`) | Finding title | Severity |
+|------------------------|---------------|----------|
+| `security_scheme:<name>` | none (inventory; INFO) | INFO |
+| `plaintext_server` | API spec declares a plaintext HTTP server | HIGH |
+| `unauthenticated_operations` | API operations without authentication | MEDIUM |
+
+What the rows and findings say, and what they do not:
+
+- **Read from the spec, not tested.** Both findings end "This was read from the spec; it was not tested against the server." The spec states what a client is told to do. QUIRK does not connect to the spec's servers to check them, except through the optional `--fuzz` run against the configured target.
+- **One row per server, one row per API.** A server URL is stored as its host plus the port it declares, or 80 for `http://` and 443 for `https://` when none is declared, so `http://api.example.com:8080/v1` is `api.example.com`, port 8080. User information in the URL (`user:pw@`) is dropped and never stored. IPv6 literals (`http://[2001:db8::1]:8080`) and server variables (their default values) are read. All operations without a security requirement are one row, with the total count and the first 20 `METHOD path` entries, and the number left out. Swagger 2.0 specs are read through `host`, `basePath` and `schemes`: `schemes` containing `http` is a plaintext server, and a spec without `schemes` or `host` raises nothing.
+- **At most 200 servers and 200 schemes per spec.** Plaintext server rows are capped at 200 distinct host and port pairs per spec (loopback ones are dropped first); when more are declared, one finding says how many were left out. Security scheme rows are capped at 200, with a log warning that names the count. A server URL is read only up to its authority: a URL cut inside its authority is kept under host `unknown`, never under a name read from the cut text. A scheme given by a server variable (`{scheme}://host`) is read from the variable's default.
+- **Loopback is a development entry.** A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is an INFO row and raises no finding and costs no points. Any other host, private addresses included, raises the HIGH finding. An `http` server entry that names no usable host (for example `http://`, a host given by a variable with no usable default, or an authority with a backslash before an at sign) still raises one HIGH, filed under host `unknown` and port 80, and the text says the spec names no usable host. A relative URL such as `/v1` has no scheme, so it gives no row and no finding.
+- **Default ports.** With no declared port the finding is filed at port 80 for a plaintext server and 443 for operations on an `https://` server.
+- **One finding with the fuzzer.** When the same scan also runs `--fuzz` against a spec that declares authentication and a plaintext server, you get the one HIGH finding above, with a sentence that credentials sent to the server would travel unencrypted. The fuzzer's own MEDIUM `http_creds` finding is not shown beside it. A spec that has only loopback plaintext servers raises neither.
+- **Findings never close by themselves.** A later clean scan, a scan without a spec and a scan of a different spec all leave both findings open, because no stored evidence says which spec a scan read. After you fix the spec, scan again with the corrected spec, check the report, and close the ticket by hand.
+- **A removed score term.** Scoring 4.0 to 4.2 also charged a plaintext server through `agility_openapi_plaintext_ratio`. It is gone in 4.3: the HIGH finding's severity ceiling is the one charge. The removed weight, like `agility_fuzz_crypto_posture_ratio`, is still accepted in a config and ignored (see "Scoring weights").
 
 ---
 
@@ -1883,8 +1955,13 @@ the user to type the **literal word `CONFIRM`** before any request is dispatched
 
 ```
 [QUIRK FUZZ] About to send up to 50 active requests to 3 endpoint(s).
-Type CONFIRM to proceed (any other input aborts):
+Base URL: https://app.example.com/v1
+Type CONFIRM to proceed (any other input aborts): 
 ```
+
+The `Base URL` line is the address every probe is sent under, so the path you are asked to
+confirm is the path that is used. When the spec's base path could not be used, the line shows the
+bare origin and a `Base path note:` line gives the reason (see "Base path of the API" below).
 
 Any input other than exactly `CONFIRM` (including a bare Enter, or `CONFIRM` with leading or
 trailing whitespace) aborts cleanly with **zero requests sent**.
@@ -1911,7 +1988,7 @@ would complete and exit `0` with fuzzing quietly skipped); it no longer can be. 
 | 2 | Hard budget ceiling | `--fuzz-budget` default 50, hard max **500** — values above 500 are rejected before any request |
 | 3 | Rate cap 5 req/s | Probe requests are rate-limited to 5 per second using the nmap TokenBucket pattern |
 | 4 | CONFIRM prompt | TTY: user must type the literal word `CONFIRM`; any other input aborts with zero requests sent |
-| 5 | Per-request scope enforcement | Every probe URL is validated via `validate_external_url` before dispatch: a probe URL on the cloud-metadata address `169.254.169.254` is rejected, and loopback or private addresses are rejected unless `--allow-internal-targets` is set. The base URL is built from the first `targets.fqdns` entry (`https://localhost` when there is none) |
+| 5 | Per-request scope enforcement | Every probe URL is validated via `validate_external_url` before dispatch: a probe URL on the cloud-metadata address `169.254.169.254` is rejected, and loopback or private addresses are rejected unless `--allow-internal-targets` is set. The scheme, host and port of the base URL come from the first `targets.fqdns` entry (`https://localhost` when there is none); only a checked path is taken from the spec (see "Base path of the API" below) |
 | 6 | 5xx cascade stop | After 3 consecutive failures (HTTP 5xx responses or request errors), the fuzzer stops sending probes and logs a warning |
 
 **As of 5.18.0 (Phase 172, SAFE-02):** the budget ceiling in guardrail #2 is enforced at
@@ -1921,8 +1998,33 @@ boundary is inclusive: `500` is accepted, `501` is rejected. A request that exce
 ceiling prints coded error `QRK-FUZZ-002` and exits `2`. The default of `50` is unchanged.
 Since Phase 266 the floor is checked the same way: `0` or a negative value prints `QRK-FUZZ-003`
 and exits `2`, because a budget that sends no requests would read as a clean API.
+
 See [docs/error-codes.md](error-codes.md) for the `FUZZ` error domain's full cause/fix
 text.
+
+#### Base path of the API (FUZZ-12)
+
+An API often lives under a prefix such as `/v1`. The fuzzer now reads that prefix from the OpenAPI
+spec and sends every probe under it: the first server whose host is the scan target, otherwise the
+first server (OpenAPI 3), or `basePath` (Swagger 2). Before this release probes went to the root,
+so an API under a prefix answered 404 and the HSTS check was skipped. The prefix is only a path.
+The scheme, host and port always come from the configured target, whatever the spec says, and the
+scope and consent checks are unchanged.
+
+- The path is decoded once, dot segments are resolved, and what is shown on the consent line is what
+  is sent. Query, fragment and credentials in the server URL are dropped.
+- When the path cannot be used, probes go to the root and the consent prompt says why on a
+  `Base path note:` line: it holds a character that is not allowed (anything outside letters, digits
+  and `-._~!$&'()*+,;=:@` after decoding, so spaces, non-ASCII letters, backslashes and a leftover
+  `%` count), it is longer than 512 characters, a server variable has no usable default, the server
+  URL could not be read, or its scheme is not http or https.
+- Server variables use their default values (letters, digits and `-._~/`, up to 128 characters).
+- Limits: one base path per run (path-level and operation-level `servers` are not read); the spec's
+  host and port are ignored, so an API on a different port than the configured target is tested on
+  the target's port; only the target's host name is compared when choosing the server, not its port.
+- JWKS lookup for `--fuzz-jwt-alg-confusion` stays at the origin's `/.well-known/` path.
+- Because probes now reach an API that used to answer 404, a scan can show a new
+  `hsts_missing` finding on an API under a prefix.
 
 #### Findings produced
 
@@ -1946,8 +2048,8 @@ after a forged request got a 2xx and before the row is written, and it counts ag
 `--fuzz-budget`. `http_creds` is
 one row per run when a top-level `servers` URL is `http://` and the spec declares authentication
 (`components.securitySchemes`, `securityDefinitions` or a top-level `security` list), whether or not
-a credential was given. Swagger 2.0 `schemes`/`host` are not counted. QUIRK never sends a credential
-to an `http://` URL.
+a credential was given. Swagger 2.0 `schemes`/`host` are not read for this row (the OpenAPI scanner reads them for its own HIGH finding above). QUIRK never sends a credential
+to an `http://` URL. When the same scan read an OpenAPI plaintext server, only the HIGH "API spec declares a plaintext HTTP server" finding is shown and this one is not.
 
 - **Where they appear.** The findings are in the findings list of the Executive and Technical
   reports, the dashboard, the /print page, Compare, Trends, notifications, merge, and the
@@ -1976,6 +2078,7 @@ to an `http://` URL.
   differ (a hostname on one side, an IP address on the other) both findings stand.
 - **No automatic closure.** A later scan does not close a fuzz finding, because closure has no probe
   for REST fuzz rows. Check the endpoint again with `--fuzz` and close the ticket by hand.
+- **The command-line report lists them (4.3).** Before 4.3 a `--fuzz` run stored its rows but left them out of the CLI report, its score, the CBOM input and its exports, so the CLI could show a good score while the dashboard showed the same scan as POOR. The CLI now lists the same fuzz findings and scores the same.
 
 > **CBOM note:** REST_FUZZ endpoints are excluded from the CBOM TLS and certificate
 > component builders (Pass-2 and Pass-3 skip lists) to prevent phantom
@@ -1984,17 +2087,9 @@ to an `http://` URL.
 
 #### Scoring impact
 
-`alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows count in `fuzz_finding_count`, which drives
-the `agility_fuzz_crypto_posture_ratio` signal in `SCORE_WEIGHTS` (weight: `4.0`; the agility driver
-"Active REST fuzz crypto-posture findings"). Before scoring v4.2 `tls_downgrade_accepted` and
-`hsts_missing` rows were HIGH and counted there too; since v4.2 they are LOW and MEDIUM and no longer
-do. The count reads each row's stored severity, not the observation marker, so a row stored by an
-earlier release as CRITICAL or HIGH (including an unmarked `alg_confusion`, `cipher_weak`,
-`tls_downgrade_accepted` or `hsts_missing` row that raises no finding) still counts. INFO
-`probe_skipped` rows are excluded from the count to prevent score drift when endpoints are
-unreachable.
+A fuzz row costs points only through the finding it raises. Until scoring 4.2 `alg_confusion` (CRITICAL) and `cipher_weak` (HIGH) rows were also counted by the agility driver "Active REST fuzz crypto-posture findings" (`agility_fuzz_crypto_posture_ratio`, weight 4.0); that driver is removed in scoring v4.3 because it charged the same fact a second time. A stored row that raises no finding (an unmarked row written before Phase 271, whatever its stored severity) moves the score by nothing. `fuzz_finding_count` stays in the evidence as information only. INFO `probe_skipped` rows are never counted.
 
-Every fuzz finding also counts through the severity ceilings: one open CRITICAL limits the score to
+Every fuzz finding counts through the severity ceilings: one open CRITICAL limits the score to
 34, one open HIGH to 69, and an open MEDIUM to 95. These are ceilings the computed score is
 compressed onto, not the score itself. See [Report Interpretation, section 3.6](report-interpretation.md)
 for the ceiling rules and the measured movement under scoring v4.2.
@@ -2103,6 +2198,54 @@ intelligence:
   profile: "balanced"   # lenient|balanced|strict
   calibration_overrides: {}
 ```
+
+#### Scoring weights (scoring v4.3)
+
+These are the 38 weights of `SCORE_WEIGHTS` in `quirk/intelligence/scoring.py`, with their base values (profile `balanced`, no overrides). A `calibration_overrides` key must be one of these names. Together the weights add up to 285.0. The list below was compared with the code by a command, not by eye.
+
+| Weight | Base value |
+|--------|-----------|
+| `hygiene_plaintext_http_ratio` | 18.0 |
+| `hygiene_http_on_tls_ratio` | 16.0 |
+| `hygiene_scan_error_rate` | 6.0 |
+| `modern_tls_legacy_versions_ratio` | 14.0 |
+| `modern_tls_unknown_ratio` | 6.0 |
+| `modern_tls_scan_error_rate` | 5.0 |
+| `identity_expired_ratio` | 14.0 |
+| `identity_expiring_ratio` | 7.0 |
+| `identity_self_signed_ratio` | 9.0 |
+| `identity_mtls_ratio_bonus` | 6.0 |
+| `identity_kerberos_weak_etype_ratio` | 10.0 |
+| `identity_saml_weak_signing_ratio` | 8.0 |
+| `identity_dnssec_weak_algo_ratio` | 8.0 |
+| `identity_smime_weak_signing_count` | 2.0 |
+| `identity_smime_expired_count` | 2.0 |
+| `identity_smime_weak_key_count` | 2.0 |
+| `identity_adcs_weak_template_count` | 2.0 |
+| `identity_adcs_misconfig_count` | 2.0 |
+| `identity_adcs_weak_signing_count` | 2.0 |
+| `identity_adcs_coverage_gap_count` | 2.0 |
+| `dar_db_plaintext_ratio` | 12.0 |
+| `dar_db_weak_ssl_ratio` | 6.0 |
+| `dar_storage_unencrypted_ratio` | 12.0 |
+| `dar_storage_aws_managed_ratio` | 4.0 |
+| `dar_vault_weak_ratio` | 8.0 |
+| `dar_k8s_unencrypted_ratio` | 10.0 |
+| `dar_k8s_inaccessible_ratio` | 4.0 |
+| `motion_email_plaintext_ratio` | 12.0 |
+| `motion_email_weak_cipher_ratio` | 6.0 |
+| `motion_broker_plaintext_ratio` | 14.0 |
+| `motion_broker_weak_tls_ratio` | 8.0 |
+| `motion_broker_weak_cipher_ratio` | 6.0 |
+| `agility_unknown_ratio` | 6.0 |
+| `agility_rsa_only_penalty` | 8.0 |
+| `agility_unverified_key_type_penalty` | 8.0 |
+| `agility_pqc_hybrid_bonus` | 8.0 |
+| `agility_weak_jwt_alg_ratio` | 6.0 |
+| `agility_codesign_weak_algo_ratio` | 6.0 |
+| Total (38 weights) | 285.0 |
+
+**Two weights were removed in scoring v4.3:** `agility_openapi_plaintext_ratio` (4.0) and `agility_fuzz_crypto_posture_ratio` (4.0). Each charged a fact that the severity ceiling of its finding already charges, so the same weakness cost points twice. A `config.yaml` or `calibration_overrides` that still names either one loads without an error or a warning, and the value has no effect. The earlier removal of `agility_has_ecdsa_bonus` (Phase 234) behaves the same way.
 
 ---
 
@@ -2314,7 +2457,7 @@ scan-behavior surface in Phase 198), each following the delta-only precedence ru
 | JWT timeout | `scan.timeouts.jwt_seconds` | integer seconds, 1-600 | `10` |
 | Container timeout | `scan.timeouts.container_seconds` | integer seconds, 1-600 | `120` |
 | Source timeout | `scan.timeouts.source_seconds` | integer seconds, 1-600 | `300` |
-| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (per-target deadline) | `10` |
+| DNSSEC timeout | `scan.timeouts.dnssec_seconds` | integer seconds, 1-600 (one deadline per zone, split into stages) | `10` |
 | SAML timeout | `scan.timeouts.saml_seconds` | integer seconds, 1-600 (per-target deadline across redirect hops) | `10` |
 | Kerberos timeout | `scan.timeouts.kerberos_seconds` | integer seconds, 1-600 (per leg; up to 4 x this value per target) | `10` |
 | Vault timeout | `scan.timeouts.vault_seconds` | integer seconds, 1-600 | `10` |
@@ -3808,7 +3951,7 @@ everything else ships **off with a stated reason**:
   empty target list — they do nothing until you populate `jwt_targets`, `container_targets`,
   `source_targets`, `dnssec_targets`, or `saml_targets` respectively.
 - **Email and broker connectors (`enable_email`, `enable_broker`) are on, and unlike the five
-  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
+  above they are NOT inert.** Broker probes every host on which port fingerprinting found a TLS candidate port or any other open port (Phase 277), so a scan contacts the broker default ports on more hosts than before, and names the target hosts it did not probe in an INFO notice. Email probes those hosts plus every target host with any open scanned port (Phase 265), and names the target hosts it did not probe in an INFO notice. Each is skipped as `no-eligible-targets` when there is no such host. Email has no
   dedicated target list; broker now does — **`connectors.broker_targets`** (Phase 190, TRIAGE-06)
   lets you name explicit `host`/`host:port` entries that are probed *in addition to* each broker
   family's hardcoded default ports (`broker_azure_namespaces`/`broker_sqs_regions` similarly
@@ -4641,13 +4784,13 @@ alert names both calibrations and the like-for-like delta, and the server log re
 
 **Identity page.** The Identity page now shows six protocol cards in this order: Kerberos,
 SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS (one column on a narrow window, a grid at medium widths,
-a wider grid on a wide window). The Findings page protocol filter now also offers SMIME, ADCS and BROKER.
+a wider grid on a wide window). Since Phase 279 the Findings page protocol filter lists 27 options in six groups plus All Protocols (§3.1.9a).
 S/MIME and AD CS findings, and the Kerberos and DNSSEC findings, now appear on both the report and the
 dashboard: "Kerberos weak etype: *name*", "DNSSEC: *condition*", "S/MIME certificate uses a weak
 signature hash", "S/MIME certificate uses undersized RSA key", "S/MIME certificate expired", the AD CS
 CA, template and escalation titles, and the INFO "AD CS escalation checks not observable over LDAP"
 (see report-interpretation.md for each title and severity). The JWT/JWKS card counts the JWT findings of the scan and reads the
-`jwt_scanning` coverage record, so it shows Ran, Skipped or Failed even when no key was weak. A
+`jwt_scanning` coverage record, so it shows a label (Ran, Skipped, Failed, Incomplete or Not Scanned, see §3.1.9a) even when no key was weak. A
 scan recorded before the card existed reads Not Scanned. When the page has no identity findings,
 the empty state lists the Kerberos, SAML, JWT and DNSSEC phases; with no coverage data it reads "No
 identity protocol findings in this scan — enable Kerberos, SAML, JWT, or DNSSEC scanners in
@@ -4673,6 +4816,48 @@ chip shows it in orange, the detail names each target and what it returned, the 
 reads "a target answered with something other than the expected document", and the skip counts toward
 the confidence rating's probe-error ceiling, not the readiness score. Fix the configured URL. Dashboard sentences show the reason in words, never the internal
 outcome code; the raw reason slug appears only in the Scan Coverage detail table.
+
+#### 3.1.9a Identity cards, Findings filter, risk class, Data in Motion tab and Executive counts (Phase 279, DASH-17..19)
+
+**Upgrade note.** After the upgrade the Executive counts, the badges and the Data in Motion severities can
+change with no change in the estate. No score moved: scores, subscores, finding keys, ticket fingerprints,
+closure keys and the findings JSON file are identical. The Executive sentence now counts findings by their
+`quantum_risk_class`; on the 171 fixture families harvest-now findings went from 61 to 67 and at-risk findings
+from 5 to 18, with 191 findings before and after (the table and the reasons are in `docs/report-interpretation.md`
+§32.6).
+
+**Identity cards.** The word "Clean" is gone. A card reads Critical, At Risk (HIGH), Needs Review (MEDIUM),
+Low Risk (LOW) or, with only INFO findings, Info only. With no finding above INFO it reads Incomplete when a check
+did not finish (a failed SAML or JWT target, a failed AD CS enumeration, a Kerberos check with no usable answer)
+or when the phase tried and got no result (also when a phase refused for a policy reason, such as an internal-target
+refusal, left another target without a result: the note then reads, for example, "internal targets refused by server
+policy; 1 other target gave no result"), Failed when the scanner stopped with an error, Skipped when the
+phase was not run for a configuration reason, Ran, or Not Scanned. Under the label a note says "1 check was not
+completed" or "{n} checks were not completed" whenever a check did not finish, also beside a severity label.
+A directory with AD CS and no other finding still reads Info only with one finding, the INFO "AD CS escalation
+checks not observable over LDAP". With `?segment=` the findings and the unfinished-check counts follow the segment,
+but the phase record (Ran, Skipped, Failed) is scan-wide.
+
+**Findings page.** The protocol filter lists All Protocols and 27 options in six groups, TLS, SSH, HTTP, Unknown service; Kerberos, SAML/OIDC,
+JWT/JWKS, Bearer tokens, DNSSEC, S/MIME, AD CS; Email, Brokers; API specification, REST fuzzing, Containers,
+Source code, Code signing; AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage; and Scan notices and
+Other. When a filter leaves no row the table says "No findings match the filters."; a selected protocol adds "A protocol
+with no findings may not have been scanned.", a search or severity alone does not. Failed SAML and JWT targets, and the finding "JWKS fetched with TLS certificate verification disabled", are
+listed under **Scan notices**, not under their protocol. Other catches any finding whose protocol the list does
+not know. The Quantum Risk column shows the class the server sets (Vulnerable, At Risk, or a dash for no class; a quantum-vulnerable
+Ed25519, Ed448, DSA or bare EC certificate key is Vulnerable); the
+Source column names the scanner that wrote the row, or "Not recorded" for a blank source. `/print` and the HTML
+report still show the sentence, so an At Risk finding with an empty sentence shows a dash there.
+
+**Data in Motion tab.** A broker or mail row with a weak-suite verdict is HIGH on the tab as in Findings, non-PFS mail
+is MEDIUM, and a row with no TLS version reads INFO "TLS not confirmed". Broker tables carry a Finding column and a
+severity badge (in the Protocol column) instead of OK, and a "Worst: {severity}" pill sits beside each family. A cipher
+suite name wraps only after an underscore. The tab still lists clean TLS
+endpoints (LOW) and a broker on TLS 1.0 or 1.1 (HIGH) that Findings does not list, and a mail server on TLS 1.0
+or 1.1 with sound suites is LOW on the tab and has no finding.
+
+**Colours.** Label badges keep their colour on hover. The `/print` HIGH label and Safe chip, and the HTML and PDF
+report's CRITICAL, HIGH, LOW and INFO badges, were changed to meet 4.5:1 contrast; only those colour values moved.
 
 #### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
@@ -4816,14 +5001,15 @@ to know before wiring `--fuzz` into automation:
   run, emitted when the spec's top-level `servers` list has an `http://` URL and the spec declares
   authentication (`components.securitySchemes`, Swagger 2.0 `securityDefinitions`, or a top-level
   `security` list). It does not depend on whether you passed a credential, and no credential is
-  ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not counted:
-  only top-level `servers` are read, the same rule the OpenAPI scanner uses for its
-  `plaintext_server` row. Being MEDIUM, it does not count toward the fuzz posture score input.
+  ever sent to an `http://` URL to check it. Swagger 2.0 `schemes`/`host` fields are not read for
+  this row; the OpenAPI scanner reads them for its own finding. Since 4.3, when the same scan also read
+  a spec with a plaintext server, you see one HIGH "API spec declares a plaintext HTTP server" finding
+  (with a sentence about the credentials) and not this MEDIUM beside it.
 - **Fuzz results are findings that move the score (Phase 271, scoring v4.2).** The five result
   kinds (`alg_confusion`, `cipher_weak`, `tls_downgrade_accepted`, `hsts_missing`, `http_creds`)
   appear as findings in the findings list of the report, the dashboard and the /print page, with the
   titles and severities listed in [`docs/configuration.md`](#rest-fuzzing-active-crypto-posture-probes).
-  They move the readiness score through the existing consequence ceilings: one open CRITICAL
+  Since 4.3 the command-line report lists them too, and its score equals the dashboard's. They move the readiness score through the existing consequence ceilings, and only through them (the agility driver that also charged them in 4.2 is removed): one open CRITICAL
   finding (such as `alg_confusion`) caps the score at the top of the POOR band, and one open HIGH
   finding (such as `cipher_weak`) caps it at the top of the MODERATE band. A MEDIUM or LOW fuzz row
   carries no ceiling. `probe_skipped` and the missing-extra row stay inventory-only and raise no
@@ -5496,23 +5682,115 @@ signing algorithms (RSASHA1, RSASHA256, ECDSAP256SHA256, ED25519, etc.) against 
 (`nsec-exposure`), a DS record that matches no DNSKEY (`ds-chain-broken`), and SHA-1 DS
 digests (`sha1-ds-digest`). Requires no extra — `dnspython` is a core dependency.
 
-A zone is unsigned only when its authoritative nameserver answers the DNSKEY query with
+A zone is unsigned only when its authoritative nameservers answer the DNSKEY query with
 NOERROR and no DNSKEY record, and that answer must carry the authoritative-answer (AA) flag.
 This holds with or without `connectors.dnssec_resolver`: a configured resolver only locates the
 zone's nameservers, and the DNSKEY query still goes to them. The one exception is a zone that has
 NS records but none of whose nameserver names resolves to an address: the scanner then asks the
 configured resolver itself and trusts its answer without AA, since a recursive resolver never
 sets it. A name with no NS records (for example `www.example.com`) is not a zone and gives no
-row. The scanner asks each of
-the zone's nameservers in turn, within the DNSSEC timeout, and the first authoritative NOERROR
-answer decides whether the zone is signed or unsigned. A SERVFAIL, REFUSED or NXDOMAIN reply, a
-NOERROR reply without AA (a referral or a lame server), or no answer moves on to the next
-nameserver, so the result does not depend on nameserver order. Only when no nameserver answers
-authoritatively is the zone a target that did not answer: it produces no `unsigned-zone` row and
-no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
+row.
+
+The scanner asks every distinct address of the zone's nameservers, not only the first one that
+answers. Nameserver names are resolved to IPv4 addresses (A records). A server that is silent,
+answers SERVFAIL, REFUSED or NXDOMAIN, or answers NOERROR without AA (a referral or a lame
+server) has given no authoritative answer. If any authoritative answer carries a DNSKEY, the zone
+is signed, and the keys of all such answers are listed together. The zone is unsigned only when
+every authoritative answer lacks a DNSKEY. The result does not depend on nameserver order. If
+nameservers disagree (one signed, one not, or different keys), the scanner logs it and stores it
+with the row; the disagreement is not a finding by itself. A DNSKEY answer that holds no usable
+key is neither signed nor unsigned: it never outvotes a valid answer, and a zone whose only
+answers are of that kind is a target that did not answer, not a clean one. Only when no nameserver
+answers authoritatively is the zone a target that did not answer: it produces no `unsigned-zone`
+row and no "DNSSEC: NONE" finding. When another zone in `dnssec_targets` answered, the failing zone gets one error row
 (it counts as one scan error and can lower confidence); when no zone answered, the DNSSEC
 phase is skipped with reason `unexpected-response`. Rows stored by earlier scans keep their
 finding until the zone is scanned again.
+
+Finding the nameservers can fail on a validating resolver, which answers SERVFAIL for exactly the
+zones whose chain of trust is broken. So the lookups of nameserver names and addresses set the DNS
+checking-disabled flag: always toward `dnssec_resolver`, and on the system resolver as one retry
+after it refused. That lookup only finds addresses. The zone's own nameservers are what is judged,
+so a zone a validating resolver refuses is still assessed.
+
+DS records are read from the parent zone, never from the zone itself. The scanner walks up the
+name until an ancestor has nameservers (for `example.com`, the `com` servers), finds that zone's
+nameservers the same way as the zone's own, and asks them in turn for the DS records until one
+answers authoritatively. An authoritative empty answer, or NXDOMAIN, means there is no DS at the
+parent; no row is made for that. A server that answers as the zone itself, not as its parent, is
+skipped. A DS record served by the zone itself is ignored. There is no fallback to a recursive
+resolver, so if no parent nameserver answers authoritatively, the DS check is not completed (see
+below). The one exception: when `dnssec_resolver` is set and none of the parent's nameserver names
+resolves to an address, the scanner asks the configured resolver itself, as it does for the zone,
+so that DS answer can come from the resolver and is accepted without AA.
+
+This means the scanner contacts more than the zone's own nameservers. For each signed zone it
+sends one DS query to the parent zone's nameservers, one at a time and stopping at the first
+authoritative answer, so the parent's servers (the TLD's, for a public zone) see one query from
+the scanning host. When `dnssec_resolver` is set, the resolver finds the parent's nameservers and
+those nameservers are queried on the resolver's port (for the lab, 15353). An unsigned zone gets
+no DS query at all and stays HIGH "DNSSEC: NONE", even when its parent publishes a DS record.
+
+The chain is judged for each nameserver on its own, never on the combined keys, because a
+validating resolver sees one server's keys. When DS records were read, the zone gets the HIGH
+"DNSSEC: DS MISMATCH" finding if any signed nameserver's own keys match none of the DS key tags,
+or if one nameserver answered unsigned while another is signed. When only some nameservers fail,
+the finding has its own text, "Some of this zone's nameservers break the DNSSEC chain of trust",
+and names them, and its advice is to bring those nameservers in line with the zone's current
+signed copy and to leave the DS records unchanged unless a key rollover is in progress or the zone
+is signed by more than one DNS provider (normally the DS is right and the named servers are stale,
+so changing the DS would break the servers that work; with several signing providers each one's key
+needs its own DS record).
+When every nameserver fails, the text stays "DS record key tag does not match any DNSKEY" and the
+advice is to verify the DS records. A SHA-1 DS digest is reported even when a SHA-256 DS sits
+beside it. The scanner compares key tags only. It does not check the signatures, does not
+recompute the DS digest and does not validate the chain up to the root, so a clean result here
+is not a statement that a validating resolver would accept the zone.
+
+A DS check or NSEC check that gets no answer is not the same as a record that is absent. If a DS
+or NSEC query times out, errors, returns an error code or a non-authoritative answer, the scanner
+stores the check as not completed and adds one row for the zone, which reads as the INFO finding
+"DNSSEC checks not completed" and names the check or checks that were lost. That row counts as one
+scan error and can lower confidence, and it stops a scan from marking earlier findings for the
+same zone as resolved. The absence of a DS or NSEC finding on such a zone is not a clean result:
+re-scan once the parent zone's or the zone's nameservers answer.
+
+The DNSKEY check can be incomplete in a different way. It asks every nameserver of the zone, and
+the zone is judged from the ones that answered. If another nameserver answered but one did not
+give a usable authoritative answer (it was silent, answered SERVFAIL or REFUSED, answered without
+the authoritative flag, returned a DNSKEY set with no usable key, or was never asked because the
+time ran out), or the address of a nameserver name could not be looked up (a timeout or an error),
+the zone gets the same "DNSSEC checks not completed" row, on signed and unsigned zones alike. Its
+description says some of the zone's nameservers were not heard and names them (cleaned and cut to
+a fixed length), because a weak key, a broken DS chain or DNSSEC signing served only by them was
+not examined. This stops a scan in which one nameserver stopped answering from marking an earlier
+RSASHA1 or DS MISMATCH finding as resolved. A nameserver name that answers NXDOMAIN or has no
+IPv4 address is a stable state, not an error: it is stored in `dnssec_scan_json`
+(`ns_no_address`) and raises nothing. Servers that did answer and disagree with each other are
+still only recorded, never a finding.
+
+The DNSSEC timeout (`scan.timeouts.dnssec_seconds`, default 10 s) is one deadline for the whole
+zone, and each stage has its own share of it. Finding the nameservers and asking for the DNSKEY
+records end by 60% of the deadline (name lookup may use up to half of that), and the nameservers
+share that time equally, so with many nameservers and a low timeout each gets a short slice. The
+trade-off: a single slow nameserver gets at most 60% of the timeout (6 s of 10 s) for its DNSKEY
+answer, less the time its name lookup took. The NSEC probe gets half of the time left after that,
+with up to two tries (the first signed server, then the next) of equal length. The DS check gets
+everything that is left; finding the parent's nameservers may use up to half of it, and each
+parent nameserver is asked with the time left divided by the number still to ask, but by no more
+than three, so a TLD's 13 servers still leave each one a usable slice.
+
+A system-resolver lookup asks the resolvers in `/etc/resolv.conf` one at a time, each with its own
+share of the lookup's time, so a dead first resolver does not use up the time of the working second
+one. The resolver that answered is asked first for the rest of the zone. A resolver that refuses
+the lookup, as a validating one does for a zone with a broken chain, is asked again at once with
+checking disabled, also when another resolver is dead.
+
+The same row also covers a DNSKEY record that cannot be used beside usable ones: the readable keys
+are assessed and the row says that not every key could be read. The recommendation follows the
+cause: the nameservers when one did not answer, the scanner's DNS resolver when a nameserver name
+could not be looked up, the DNSKEY records when one could not be read, and
+`scan.timeouts.dnssec_seconds` when the check ran out of time.
 
 ##### Kerberos scanner
 
@@ -5545,7 +5823,8 @@ does not exist, and for an IP-literal realm, plus 5 at the default 10 s timeout)
 `kerberos-etypes-unavailable-principal-unknown`, or as `kerberos-unreachable` when the UDP reply
 did not arrive through Docker Desktop's UDP proxy.
 
-If the KDC answers that the probe principal is unknown, the scanner emits the row
+If the KDC answers that the probe principal is unknown (for a host-name target, after the other
+realms described below have been tried), the scanner emits the row
 `kerberos-etypes-unavailable-principal-unknown`. This is an assessment gap: it derives no
 finding and no direct score penalty, and it is not a statement that the KDC is safe. Since
 scoring 4.0 (Phase 234), a Kerberos row with no scan error and no encryption types is counted
@@ -5622,25 +5901,29 @@ The UDP socket is connected to the probed address, so a reply from any other add
 and times out as unreachable. UDP uses the address family the name resolves to, so an IPv6 KDC
 is probed over IPv6 (an IPv4 address is preferred when a name has both).
 
-Every leg is bounded, so a silent or misbehaving listener cannot stall the scan. With the
-Kerberos timeout (`scan.timeouts.kerberos_seconds`, default 10 s), the TCP connect may take up to
-10 s for each address the target resolves to, and the request and reply then share one 10 s
-deadline that starts after the connect. The zero-byte retry connects only to the address the first
-attempt reached and gets only the time left before that deadline for its connect, request and
-reply, so it never makes the TCP leg longer than one attempt. A UDP fallback
-adds up to another 10 s. The LDAP probe that follows has one hard 10 s deadline covering its
-connect, bind and directory reads; a directory that answers slowly, a byte at a time, is cut off at
-that deadline and the row records the LDAP leg as skipped ("LDAP probe exceeded its 10 s
-deadline"). For an IP-address target the placeholder-realm probe is one more TCP attempt with the
-same bound. The per-target budget is 4 x `kerberos_seconds`: one slice each for TCP, UDP and LDAP,
-and for an IP-address target a fourth for the realm probe. Name resolution is not covered by these bounds
+Every leg is bounded, so a silent or misbehaving listener cannot stall the scan. A target has one
+deadline of 4 x the Kerberos timeout (`scan.timeouts.kerberos_seconds`, default 10 s, so 40 s). It
+covers every connect to every address the target resolves to, every request and every reply, and
+the legs that follow. Each leg gets the Kerberos timeout or the time left on the target's
+deadline, whichever is smaller, and the TCP leg stops early enough to leave the UDP leg its share.
+Within the TCP leg, the request and reply share one 10 s deadline that starts after the connect.
+The zero-byte retry connects only to the address the first attempt reached and gets only the time
+left before that deadline for its connect, request and reply, so it never makes the TCP leg longer
+than one attempt. A UDP fallback adds up to another 10 s. The LDAP probe that follows has one hard
+10 s deadline covering its connect, bind and directory reads; a directory that answers slowly, a
+byte at a time, is cut off at that deadline and the row records the LDAP leg as skipped ("LDAP
+probe exceeded its 10 s deadline"). For an IP-address target the placeholder-realm probe is one
+slice of one timeout: TCP gets half of it (connect, request and reply together, no retry) and UDP
+gets what is left. A realm that no longer fits in the target's deadline is not probed, and the
+stored `realms_tried` names it as not tried. Name resolution is not covered by these bounds
 on any leg: each leg that connects to a host name resolves it first (the TCP retry does not; it
 reuses the address), and only the system resolver limits how long that takes. The LDAP probe follows no referral, so a directory cannot redirect it to a
 host the trusted-targets check did not see.
 
-For a host-name target, the realm is the FQDN's last two labels (for example
+For a host-name target, the first realm tried is the FQDN's last two labels (for example
 `dc01.corp.local` gives realm `CORP.LOCAL`; a deeper name keeps only the last two, so
-`dc.corp.example.com` gives `EXAMPLE.COM`). An internationalised name's realm is its IDNA
+`dc.corp.example.com` gives `EXAMPLE.COM`). That is only the first try: see the realm rules
+below for a domain controller in a child domain. An internationalised name's realm is its IDNA
 A-label (`kdc.пример` gives `KDC.XN--E1AFMKFD`), because RFC 4120 says a Kerberos realm string
 should hold ASCII characters only. A target is probed, and reported, under exactly the name
 the system resolver is asked for when the trusted-targets check resolves it: surrounding
@@ -5667,27 +5950,106 @@ twice gives one row. `connectors.kerberos_probe_principal` may not contain a bac
 in the dashboard's Settings (impacket reads it as an escape); write `Administrator` or
 `Administrator@REALM`.
 
+When the first guess is wrong, the scanner asks the same host again. A domain controller in a
+child domain, such as `dc.ad.corp.com` serving the realm `AD.CORP.COM`, answers a request for
+`CORP.COM` with an error. If the KDC answers the first try with "wrong realm" (68), "client
+unknown" (6) or "server unknown" (7), or with any Kerberos error that names a different valid
+realm, the scanner tries other realms on that host, each at most once, in this order:
+
+1. the realm named in the KDC's own reply;
+2. the realm named in the reply to the placeholder-realm request (the same request an IP-address
+   target gets, below);
+3. the realm in the directory's rootDSE (the LDAP read is made once per target);
+4. the host's own parent domain (`dc.ad.corp.com` gives `AD.CORP.COM`). This is a guess, and it is
+   used only if its probe returns encryption types. A name with fewer than two labels after the
+   first (`dc.corp.local`) has no such guess.
+
+The scanner stops at the first realm that answers with encryption types (a KDC that answers
+without requiring pre-authentication also counts, except for the parent-domain guess). Every
+request goes to the host you listed; the scanner never follows a referral to another host. A
+realm only selects the next request to the same host. The extra requests are real ticket requests
+that fail, so a wrong first guess adds failed ticket requests to the domain controller's log: one
+for the placeholder realm and, normally, one for each other realm tried (up to four more). They
+all stay within the target's deadline.
+
+A target gives one set of rows. When a later realm answers, only that realm is reported. When none
+does, the first try's row stays, and its stored `kerberos_scan_json` gains `realms_tried` (each
+realm, where it came from and what it answered) and `realm_discovery` (the steps that named no
+realm). Those keys are stored with the row; the report and the dashboard do not show them. One
+exception: if a realm the host itself named (in a reply, in the placeholder reply or in the
+rootDSE, never the parent-domain guess) answers "principal unknown" or "pre-authentication required"
+without encryption types, that row is reported under that realm instead of the first wrong-realm
+row, because the wrong-realm row would hide the real cause. That is usually a probe principal that
+does not exist: set `kerberos_probe_principal` to an account that does.
+
+If a realm the host itself named was not reached (no reply on either transport, or no time left
+before the target's deadline) and no realm gave encryption types, the reported row is a scan
+error naming that realm. It counts as one scan error, and the report and the dashboard show it
+as an INFO "Informational protocol observation" with that text as its detail. When another realm on
+the same host did give encryption types, those rows are reported as usual and one extra row carries
+the scan error, so a weak encryption type of the lost realm is not marked resolved. A silent LDAP port,
+a realm that was never named, and a plain "principal unknown" answer stay without an error.
+A Kerberos row that lists no encryption types (principal unknown, KRB-ERROR, unreachable) is never
+proof that a weak encryption type is gone: a later scan that finds only such a row at that host
+and port leaves the earlier Kerberos finding open instead of marking it resolved. Findings of
+other protocols at the same host are judged as before.
+
+A weak encryption type is marked resolved only when the realm it was found in was read again. One
+domain controller can answer for more than one realm, so clean encryption types of another realm
+leave the finding open. When a finding was seen in several realms over time, each of them must be read
+again without the weak type, in one scan or in turn. If a realm was retired or renamed, or the scanner
+now stops at another realm first, the finding therefore stays open; the scan log names the realm that
+was not read again.
+
+Measured on 2026-12-27 against the chaos-lab Samba AD DC, with the host name `dc.quirk.corp.com`
+standing in for the child-domain case (first guess `CORP.COM`, real realm `QUIRK.LAB`): before the
+change the target was reported as principal unknown under `CORP.COM` in 3 of 3 runs. After it,
+one run found `QUIRK.LAB` through the rootDSE and gave the `aes256-cts-hmac-sha1-96` row, one met
+dropped requests and was reported as `kerberos-unreachable`, and one reported principal unknown
+under `CORP.COM` with `QUIRK.LAB` unreachable in `realms_tried`. Samba answers an unknown realm
+with error 6 and echoes the realm it was asked, so steps 1 and 2 named nothing here. With an
+account that does not exist, 2 of 3 runs were reported under `QUIRK.LAB` as principal unknown,
+with `realms_tried`, and one met dropped requests. The lab KDC drops about half of all TCP connections and UDP requests
+for the old and the new scanner at the same rate (TCP zero-byte closes 26 of 48 against 27 of 48,
+UDP timeouts 22 of 48 against 21 of 48), so a single run can still miss the realm, and more
+realms tried means more chances to meet a dropped request. The reply shapes of a real Microsoft
+Active Directory domain controller were not measured: only Samba was. The Microsoft shape (error
+68 naming the real realm) and the MIT shape (error 6 or 7 echoing the asked realm) are covered by
+tests that replay those replies, not by a live capture.
+
 An IP address is never used as the realm (Phase 266). Before that, an IP-literal target's address
 was itself the realm, and a real KDC answered that the principal was unknown in that realm, so a
 bare IP address gave the principal-unknown row, never the etypes (measured against Samba on
 2026-10-23). For an IP-address target the scanner now finds the realm in this order:
 
-1. It sends one AS-REQ under the reserved placeholder realm. If the KDC answers with a
+1. It sends one AS-REQ under the reserved placeholder realm, over TCP and, if TCP gets no reply,
+   over UDP, so a KDC that listens only on UDP is assessed too. If the KDC answers with a
    wrong-realm error, or an error that names a different valid realm, that realm is adopted and
    the normal probe runs once under it. The placeholder is never reported or used as a row's realm.
 2. Otherwise it reads `defaultNamingContext` from the directory's rootDSE (a base-scope read of
    the empty DN) over the same anonymous LDAP connection the LDAP leg already makes
-   (`DC=corp,DC=local` gives `CORP.LOCAL`).
+   (`DC=corp,DC=local` gives `CORP.LOCAL`). If the directory names a realm although the KDC was
+   silent, that realm is probed as usual.
 3. If neither names a realm, the target gets one `kerberos-unreachable` coverage row with
-   `realm` empty, `scan_error_category` `exception`, and the reason "realm unknown: the target
-   is an IP address, the KDC reply did not name a realm, and the directory did not expose one; use
-   the KDC's host name", followed by the steps it tried. That row counts as a scan error for a
-   target that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
-   Trends like a KDC error reply. It is not reported as a refused configuration entry.
+   `realm` empty and `scan_error_category` `exception`. Its reason depends on what the KDC did:
+   - Nothing answered on TCP or UDP: "the KDC did not answer: the target is an IP address, nothing
+     replied on TCP or UDP port 88, and the directory did not expose a realm; check that the host
+     runs a KDC and is reachable, or use the KDC's host name".
+   - The KDC replied without naming a realm (a TCP reply that is not a Kerberos error counts as a
+     reply): "realm unknown: the target is an IP address, the KDC reply did not name a realm, and
+     the directory did not expose one; use the KDC's host name".
+
+   Either reason is followed by the steps it tried. Both rows count as a scan error for a target
+   that was probed: the Kerberos phase reads `ran`, and the row counts in confidence and in
+   Trends like a KDC error reply. A target that did not answer is counted the same way as a
+   host-name KDC that did not answer. Neither is reported as a refused configuration entry.
 
 There is still no separate realm setting. Measured on 2026-12-22 against the chaos-lab Samba AD DC
 by IP address: the KDC answers the placeholder AS-REQ without naming a realm, and step 2 reads
-`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`.
+`DC=quirk,DC=lab` from the rootDSE, so the target is probed as `QUIRK.LAB`. Measured again on
+2026-12-27 against the same lab: an IP target with the right realm still gave the same row in 3 of
+3 runs, with no extra probe, and an IP address with nothing listening was reported as "the KDC did
+not answer" in 3 of 3 runs, where the earlier scanner called it realm unknown.
 
 ##### SAML scanner
 
@@ -5712,6 +6074,51 @@ Probes 7 email-TLS ports per target — SMTP `25`/`465`/`587`, IMAP `143`/`993`,
 only, when TLS was actually negotiated), "Weak cipher suite on email TLS endpoint", and
 "Non-PFS cipher suite on email TLS endpoint". Requires no extra — `sslyze` is a core
 dependency.
+
+**Weak suites and what a scan costs a mail server (Phase 278, scoring 4.3).** Mail ports get the same
+complete suite check as brokers, in two steps, so that a mail server that throttles noisy clients is not
+asked more than it needs to be:
+
+| Case | Connections per port, sslyze 6.3.1 | Connections per port, sslyze 7.1.0 |
+|------|---------------------|---------------------|
+| The first step finds a weak suite (certificate, TLS 1.2 and 1.3 enumeration) | about 170 | about 15 |
+| Clean server, both steps (TLS 1.0 and 1.1 enumeration is the second step) | about 413 | about 33 |
+| A server that accepts nearly every suite | about 169 | about 76 |
+| A server that resets instead of sending an alert | 413 to 421 (8 more than the clean figure) | 33 to 69 (36 more than the clean figure) |
+| STARTTLS not offered | 2 | 2 |
+| TLS 1.0 or 1.1 only | about 421 | about 33 |
+
+The numbers depend on the installed sslyze, because sslyze 7 sends up to 40 cipher suites in one handshake and
+sslyze 6 sends one suite per handshake. Measured on loopback, they are the same for a mail server on a STARTTLS or
+an implicit-TLS port. The time on loopback is 0.2 to 0.5 s per port on sslyze 6 and under a second on sslyze 7.
+
+The second step runs only when the first step finished and found no weak suite, and after the other
+work on that port. A step that stalls or is refused gives an empty verdict and no second step. Each
+port has a deadline of **240 seconds** (`EMAIL_PORT_DEADLINE_SECONDS` in `quirk/scanner/email_scanner.py`)
+for the whole check; the first step is stopped at 220 so that **20 seconds** (`EMAIL_FALLBACK_RESERVE_SECONDS`)
+remain for one plain handshake, which means a slow server never loses its negotiated version, suite or
+certificate fields: it gets an empty verdict only. On a link with 100 ms round trips both steps take
+about 100 seconds per port on sslyze 6 (a few seconds on sslyze 7); at 250 ms sslyze 6 needs about 258
+seconds, so the second step is cut and the verdict stays empty. **A mail server may throttle or log the connections** (Postfix logs "Connection rate
+limit exceeded"; Dovecot logs dropped logins); if you see that, scan fewer hosts at once or allow-list
+the scanner. Per host, at most 3 sslyze workers, 7 built-in-check workers and 2 confirmation workers are
+used at a time, and at most 64, 64 and 32 across the scan, so a few stalling mail servers cannot take all of
+them. A port that finds no worker free for sslyze reads `sslyze_fallback = no_sslyze_slot`; one that finds
+none for the built-in check either reads `tls_blocker_reason = NOT_ASSESSED`, and the scan prints one
+warning naming the count and the ports. The 240 seconds start when the port's sslyze worker is granted, not when
+its task starts, and the wait for a worker is itself bounded at twice the deadline (480 seconds); a port that waited
+that long without a worker says so in the warning (the host's other ports kept its workers busy) instead of blaming
+a stalling host. One mail host whose ports all stall costs about 260 seconds. A broker port runs its sslyze check on
+the same kind of bounded worker (600 seconds, 32 workers, 3 per host); if no worker is free or the run does not
+finish, and the port listens, the row reads `sslyze_fallback = no_sslyze_slot` or `sslyze_timeout` with a
+`scan_error` saying the cipher suites were not enumerated, is scored like the sslyze API error row (nothing), and
+one warning names the host:port values. A mail server that accepts the connection and then limits it
+(an SMTP 4xx greeting, an IMAP BYE, a POP3 -ERR, or a close before the greeting) gives
+`tls_blocker_reason = NOT_ANSWERED`; if sslyze connected but ended no TLS command it reads
+`sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
+Report Interpretation §5.3). An SMTP 4xx after EHLO, or a refusal in the middle of the dialogue, is still a
+scan error and still costs points (ledger row 261228-mail-mid-dialogue-refusals-charge-scan-error).
+Known limit: a `clean` mail verdict is an observation, not a proof. A server that refuses connections at random can, rarely, answer both confirmations like a refusal and read `clean` while it accepts a weak suite (ledger row 261228-mail-suite-check-random-refusals-can-read-clean). The same limit holds for message brokers: the broker scanner uses the same suite check and the same double confirmation, so a broker that refuses connections at random can, rarely, read `clean` while it accepts a weak suite.
 
 From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
 STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
@@ -5758,6 +6165,107 @@ scanner's default and `broker_targets` ports. Such a port reads HIGH
 "Plaintext Redis listener (no auth)" instead of MEDIUM "TLS handshake blocked assessment". The row is recorded even when
 the broker scanner is off, and there is one row per host and port. A fingerprint cache entry
 written before the upgrade keeps its old classification until the cache is refreshed.
+
+**Redis titles (Phase 277).** The title follows what the server answered to the PING. A `+PONG`
+keeps "Plaintext Redis listener (no auth)". A `-NOAUTH` or `-DENIED` reply, and an old stored row
+that did not record the reply, read "Plaintext Redis listener", and the text says what is known: a
+password is asked for but it and the data cross the network in clear text (`-NOAUTH`); protected mode
+refused this remote client but the listener is reachable in plaintext (`-DENIED`); the reply was not
+recorded, rescan to record it. Severity stays HIGH. Both titles are the same item for closure,
+tickets, Trends and Compare, so a listener that gains a password, or an old finding rescanned under
+the new title, is never shown as closed and reopened. `-NOPERM` is still not read as Redis.
+
+**Which hosts it probes (Phase 277).** The broker scanner probes every host where the port scan
+found a TLS listener or any other open port, the host of a recorded plaintext Redis, and every host
+named in `connectors.broker_targets`. This contacts the broker default ports (Kafka 9092, 9093,
+9094; RabbitMQ 5672, 5671; Redis 6379, 6380) on more hosts than before; it adds no new port. A
+refused port costs nothing, a silent one a few seconds.
+RabbitMQ credentials, default or configured, and the management probe go to three kinds of host
+only: one with a TLS listener, one where the scan recorded a plaintext Redis, and one named in
+`broker_targets`. A host probed only because some port was open never gets them, also with
+`allow_cleartext_broker_probe` on. Such a host gets a broker TLS row only when the broker answered
+its own greeting, so a broker that demands a client certificate there leaves no row: name it in
+`broker_targets` to keep it. Hosts left out are named in the INFO notice "Broker scanner did not probe
+some target hosts" (up to ten names, then a count). Three texts exist, one per path, and each says
+only what is true on its path:
+
+- the phase ran, and these hosts had no open port among the ports the scan checked: "No open port was
+  found on them among the ports this scan checked, so the broker scanner did not contact them. To
+  probe a broker-only host, name it in connectors.broker_targets (host, or host:port for a
+  non-default port)."
+- the scan ended early because no host had an open port (with nmap discovery the notice also names
+  hosts that answered but had nothing open): "The scan ended before the broker check because no host
+  had an open port among the ports it checked, so connectors.broker_targets was not probed either.
+  Add the broker's port to the scanned ports (scan.ports_tls), then re-scan." The scan prints this,
+  writes no results and no report, and the job page shows it as the broker scanner's coverage
+  detail. Adding the port to `scan.ports_tls` helps in the default and `custom` nmap port scopes
+  only: with `top1000` nmap ignores `scan.ports_tls`, and with `all` it already checks every port.
+- a resumed scan: "No open port is on record for them in this resumed scan, so the broker scanner
+  did not contact them. To probe a broker-only host, name it in connectors.broker_targets (host, or
+  host:port for a non-default port), or re-run the scan from the start."
+
+These hosts were not checked; the notice does not mean they are clean.
+
+**How a listed TLS port gets its label (Phase 277).** On a port you list in `broker_targets` the
+scanner finishes the TLS handshake and then sends each family's own harmless greeting (Redis PING,
+Kafka ApiVersions request, AMQP header; no credential). The family that answers names the row: a
+TLS Redis on 26380 reads REDIS-TLS, not KAFKA-TLS as before. If none answers, for example because a
+client certificate is required, the port's default family names it, else the first family, and the
+row says "type could not be confirmed". That marker appears in the "Weak cipher suite on broker TLS
+endpoint" description as one sentence ("The type of broker on this port could not be confirmed: it
+answered none of the Kafka, AMQP or Redis greetings, so the protocol label is a best guess."). The
+Motion page does not show the marker yet.
+
+**When "Weak cipher suite on broker TLS endpoint" closes (Phase 277).** The finding is raised from
+the one suite the broker row stores, but it closes only on proof about all suites. A rescan closes
+it when the scan finished a complete suite enumeration of that host and port (TLS 1.0, 1.1, 1.2 and
+1.3, all four finished) that accepted at least one suite and found no weak one, or when the port now
+answers in plaintext only (the plaintext finding then applies). The verdict is stored per row as
+`tls_suite_check` (`clean`, `weak`, or empty), with the weak suite names beside it in `tls_weak_suites`. It stays open although the server was fixed when:
+
+- the finding comes from a scan made before this release: the verdict is empty, and one complete
+  rescan after the fix is needed;
+- the check was partial or failed: sslyze failed or a cipher command did not finish;
+- a weak suite is still accepted in any protocol version, for example when TLS 1.3 was enabled and
+  the weak TLS 1.2 suites were left in place;
+- the port is a default Redis port (6379 or 6380) that you did not list and that did not answer the
+  greeting: the enumeration only runs after the PING was answered;
+- the same port is also seen by the TLS scanner: that scanner's findings close only in a deep TLS
+  scan (`scan.tls_enum_mode: deep`), and a port that both scanners report closes only when both
+  rechecked it. In fast mode the broker finding at such a port reads `not_observed`, measured live
+  on the chaos lab.
+
+**Cost of the check.** For every TLS broker port the enumeration makes about 400 connections
+(measured 413 on a default Redis port with sslyze 6.3.1, of which about 405 are failed handshakes; sslyze 7 needs far fewer, about 33), because sslyze tries
+every cipher suite of four protocol versions one by one. On loopback this took 0.01 to 0.25 s per
+port; over a network allow a few seconds per port. A broker phase over eight listed ports on one lab
+host took 222 s on the previous release and 230 s on this one (the same 230 s with and without the
+complete-check rule), almost all of it in default ports that refuse or stay silent. **Brokers may
+log many failed handshakes** while the check runs: the lab's Redis servers logged hundreds of "no
+shared cipher" lines, Kafka logged "Unexpected error ... closing connection" warnings and RabbitMQ
+logged "client unexpectedly closed TCP connection" warnings. The lab brokers stayed healthy and
+answered afterwards, also after 400 extra connections on each of their four TLS ports.
+
+**A weak suite beside a better one raises the finding (Phase 278, scoring 4.3).** A broker that accepts a
+weak suite but negotiates a better one first, for example a server that offers TLS 1.3 and still accepts
+weak TLS 1.2 suites, used to store only the better suite and raise no finding. The finding is now raised
+from the complete check's verdict (`weak`), also when the stored suite is better and also when the row
+stores no TLS version, and the description names the weak suites and what is true of them: no encryption
+(NULL), no server authentication (anonymous), export-grade or broken cipher or hash (export, DES, 3DES,
+RC4, RC2, IDEA, MD5), or RSA or static key exchange with no forward secrecy. ECDHE and DHE suites with
+AES-CBC are not flagged, and an ECDHE suite is never called non-forward-secret. The suites that already
+cost points without a finding behind them (NULL, anonymous, export, DES, 3DES, RC4, RC2, IDEA, MD5) are
+now named by it, so an estate that holds one scores lower: the finding is HIGH and a HIGH finding limits
+the score to 61 on the clean companion estate (75 before; 84 to 68 for a family of one row). It closes
+only on a `clean` verdict of a later complete check of the same host and port; an empty verdict and a
+`weak` verdict both leave it open.
+
+A broker that resets or closes the connection, instead of sending a TLS alert, when QUIRK offers a
+switched-off TLS version is not read as refusing. A reset or close counts as a refusal only when it
+happens twice, each time followed by a control handshake that the server accepts, and a timeout never
+counts. The same rule applies to mail ports. The check therefore costs extra connections on such a server:
+measured on a mail port that resets, 413 to 421 on sslyze 6.3.1 and 33 to 69 on sslyze 7.1.0 (see the
+table under "Email scanner"). A server that cannot be confirmed keeps an empty verdict, never `clean`.
 
 **Non-default ports (Phase 190, TRIAGE-06):** each family's default port table is fixed; to
 also probe a broker running on a non-standard port, list it in `connectors.broker_targets`
@@ -5808,10 +6316,63 @@ carries the Subordinate CA EKU is a MEDIUM partial signal for ESC6 (ESC6 itself 
 LDAP cannot read). ESC4, ESC5,
 ESC7 and ESC8 cannot be observed over LDAP, so each target gets one
 `coverage-gap|ESC<n>|reason=not-ldap-observable` row per class, reported as one INFO "AD CS escalation
-checks not observable over LDAP" finding per host and port that counts in the Identity score, and a target that
-cannot be bound or searched gets one LOW `adcs-unreachable` row. Gated by
+checks not observable over LDAP" finding per host and port that counts in the Identity score. Gated by
 `connectors.enable_adcs`; credentials come from `adcs_user` and `adcs_password` (or the
 `QUIRK_ADCS_PASSWORD` environment variable); needs `ldap3` from `quirk-scanner[adcs]`.
+
+The scanner reads each directory attribute whatever option the server attaches to it, so a CA
+certificate returned as `cACertificate;binary` is read like `cACertificate`. Names are compared
+without regard to case, and values returned under several options of one attribute are read as one
+list. A CA that is published with a weak signature hash or a small RSA key is reported whichever
+form the directory uses.
+
+Every check the scanner could not make is recorded and reported, not dropped. Each one is one LOW
+row on the target (protocol `ADCS`, category `exception` unless noted) and reads as one INFO finding,
+"AD CS checks not completed", whose description names what was lost. That finding counts as a scan
+error and can lower confidence. The absence of an AD CS finding for the lost part is not a clean
+result. The cases are:
+
+- The LDAP bind failed, or no configuration naming context was found: all AD CS checks on the
+  target gave no result (`adcs-unreachable`). When no configuration naming context was found, the
+  category is `config` instead.
+- The search for CAs or for certificate templates raised an error: the other one still ran. If the
+  search had already returned entries, those were assessed and the row says the checks may be
+  incomplete; if it returned none, the row says the checks were not run. The same goes for a search
+  that ended with an LDAP result other than success. When the directory schema also lacks an
+  attribute a check reads, a second row names the lost check. Rows stored by earlier
+  scans carry no entry count and keep the old text.
+- A search ended in an LDAP result other than success without raising an error (for example size
+  limit exceeded, result 4): the row names the result code. Entries the directory returned before it
+  stopped are still assessed, and the row says the checks may be incomplete. The scanner follows no
+  referral (result 10), so a referral is reported the same way.
+- A CA has no readable certificate (`ca|cn=<name>|not-assessed`): one row for that CA, named in the
+  finding, whether the directory holds no certificate for it, one that cannot be parsed, or only
+  some that can. Certificates that can be read on the same CA are still assessed.
+- The directory's published schema lacks an attribute a check reads (`adcs-schema-gap`): the
+  scanner asks only for attributes the schema has, runs every check it still can, and reports one
+  row for the CAs or one for the templates. The finding names the missing attributes and the checks
+  lost or only partly run. For templates, a missing name flag, enrollment flag, RA signature or
+  extended key usage loses ESC1, and the application policy and extended key usage between them
+  lose or partly lose ESC2, ESC3 and the ESC6 signal. A missing `cACertificate` loses the CA
+  signature-hash and RSA-key checks. A scan never reports a weakness from an attribute it could not
+  read. Attributes no check reads (`msPKI-Minimal-Key-Size`, `pKIKeyUsage`) are not requested and
+  never cause a row.
+
+When LDAP answers "no such object" (result 32) for the CA container, the template container, or
+both, the directory itself reported that the container does not exist. The finding says so. AD CS
+may not be installed on that directory, the scan account may not be allowed to see the container
+(Active Directory reports a hidden object as missing), or the search base may be wrong. QUIRK cannot
+tell which. It is neither a scan failure nor a clean result: the directory answered, but the checks
+asked for produced no result, so no AD CS finding exists for the part that was not searched. If
+AD CS is not used there, remove the target from `adcs_targets`; the finding is then not raised
+again. If AD CS is used there, check that the target is a domain controller of the
+forest where it is installed and that the scan account can read `CN=Public Key Services`. The scanner takes the forest's
+configuration naming context from the directory's own rootDSE. `adcs_search_base` (a domain DN such
+as `dc=corp,dc=com`; the scanner adds `CN=Configuration,` in front of it) is used only when the
+directory does not publish a configuration naming context, so with a directory that publishes one
+changing `adcs_search_base` changes nothing. Both containers missing for one cause give one finding,
+not two. It still counts once in the scan-error total, because the checks asked for gave no result.
+Two lost areas on one host, for example the CA search and the template search, are two findings.
 
 ##### Code-signing inventory
 
@@ -5828,21 +6389,46 @@ The LDAP source needs `ldap3` from `quirk-scanner[adcs]`.
 ##### OpenAPI spec scanner
 
 `--openapi-spec FILE_OR_URL` parses a local spec file, or an HTTP(S) URL that is inside the
-scan targets, and emits `OPENAPI` rows for each security scheme
-(`security_scheme:<name>`), each plaintext `http://` server (`plaintext_server`), and each
-operation with no security requirement (`unauthenticated_endpoint:<METHOD> <path>`). A
-spec containing an external `$ref` is refused, and specs over 10 MB are rejected before
-parsing. Without the `[api]` extra the scanner returns a single `missing_extra` row
+scan targets, and emits `OPENAPI` rows: one per security scheme (`security_scheme:<name>`), one
+per plaintext `http://` server (`plaintext_server`, stored with the host and the port the server
+entry declares, or 80), and one per API for all operations with no security requirement
+(`unauthenticated_operations`, with the count and up to 20 `METHOD path` entries). OpenAPI 3
+`servers` and Swagger 2 `host`, `basePath` and `schemes` are read, and user information in a server
+URL is dropped. A spec containing an external `$ref` is refused, and specs over 10 MB are rejected
+before parsing. Without the `[api]` extra the scanner returns a single `missing_extra` row
 instead of scanning. See §3.2 for the interactive active fuzzer that builds on the same
 spec.
+
+Limits on a spec: A spec whose YAML aliases stand for more than 10 million nodes or 50 million characters when expanded, or that refers to itself, is refused before it is read. At most 200 plaintext server rows and 200 security scheme rows are written per spec; the HIGH finding says how many further servers were left out, and a log warning gives the count of schemes left out.
+
+Two of the rows are findings (scoring 4.3): HIGH "API spec declares a plaintext HTTP server" and
+MEDIUM "API operations without authentication". They are read from the spec and say so ("it was
+not tested against the server"): QUIRK does not call the servers the spec names. What to do with one:
+
+1. Open the spec and change the server entry to `https://` (HIGH), or add a security requirement to
+   the operations listed in the finding (MEDIUM), or confirm that they are meant to be public.
+2. Fix the server as well, because the spec is only the statement of what it should be: redirect or
+   close the plaintext HTTP port.
+3. Scan again with the corrected spec and check that the finding is gone from the new report.
+4. Close the ticket by hand. **OpenAPI findings never close by themselves**: no stored evidence says
+   which spec a scan read, so a scan with no spec, a spec that failed to load or another spec cannot
+   prove the fix, and QUIRK refuses to close on any of them.
+
+A plaintext server on `localhost`, a `*.localhost` name, 127.0.0.0/8 or `::1` is shown as an INFO
+row and raises no finding (a development entry). Any other host, a private address included,
+raises the HIGH. A server entry with no usable host raises one HIGH under host `unknown` that says
+so. The MEDIUM is still raised for a spec whose only server is loopback. Two scans or two pushed
+payloads that name the same server give one finding in a merged view, and its text says how many
+scans declare it.
 
 ##### REST crypto-posture fuzzer
 
 `--fuzz` (with `--openapi-spec`) sends a bounded number of live requests to the API:
 it checks for accepted TLS downgrades (`tls_downgrade_accepted`), weak ciphers
 (`cipher_weak`), a missing HSTS header on an HTTPS response (`hsts_missing`), a spec that declares authentication
-and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
-(`alg_confusion`). It refuses to run unless an operator types `CONFIRM` at a terminal,
+and a plaintext `http://` server (`http_creds`, MEDIUM, read from the spec and not tested, and replaced by the HIGH OpenAPI finding when the same scan also found a plaintext server in the spec), and, with `--fuzz-jwt-alg-confusion`, JWT algorithm-confusion
+(`alg_confusion`). It sends its probes under the base path the spec declares (for example `/v1`),
+while the host and port stay the configured target's. It refuses to run unless an operator types `CONFIRM` at a terminal,
 and `--fuzz-budget` is capped at 500 requests. The full behaviour, including why it is
 interactive-only, is in §3.2. Needs `quirk-scanner[api]`.
 
@@ -6785,8 +7371,9 @@ Set in `config.yaml` under the `scan.timeouts` block. All values are in seconds.
 
 These are the values used when a key is absent. The `fingerprint_seconds` default of 4
 is the `standard` scan profile's value (`quick` 3, `deep` 6); the others do not change
-with the profile. `dnssec_seconds`, `saml_seconds` and `kerberos_seconds` are accepted
-but not currently read: the DNSSEC, SAML and Kerberos scanners always use 10 seconds.
+with the profile. `dnssec_seconds`, `saml_seconds` and `kerberos_seconds` are all read: the DNSSEC
+and SAML timeouts are per-target deadlines, and a Kerberos target can take up to 4 x
+`kerberos_seconds` in total (see the DNSSEC and Kerberos scanner sections).
 
 See [`docs/timeout-retry-audit.md`](timeout-retry-audit.md) for retry policies and jitter.
 
@@ -8325,8 +8912,13 @@ that specific host:port and found the finding gone, not merely to have not seen 
 
 #### Known limitations
 
-These cases can leave a fixed finding reading `not_observed` when it could have closed. None of
-them can mark a finding closed that is not fixed.
+These cases can leave a fixed finding reading `not_observed` when it could have closed. Almost none
+of them can mark a finding closed that is not fixed. The earlier exception, the email scanner's "Weak cipher suite on email TLS endpoint" reading closed
+when TLS 1.3 was enabled and weak TLS 1.2 suites were still accepted
+(ledger row 261228-email-weak-cipher-closes-when-tls13-enabled), is fixed in scoring 4.3: broker and
+mail findings close only on a `clean` complete suite check of the same port, see "When 'Weak cipher suite
+on broker TLS endpoint' closes" in §6.2. The OpenAPI findings never close by themselves. The generic TLS scanner is not affected, as its weak-cipher findings
+read every accepted suite.
 
 - **Cached fingerprint results.** A scan that reused cached fingerprint results did not recheck
   the port, so a plaintext HTTP finding whose port moved to TLS in that scan stays `not_observed`.
@@ -8820,7 +9412,7 @@ The dashboard's QRAMM Assessment page (`/qramm/assessment`; **QRAMM Assessment**
 |-------|---------|
 | **Scanner-measured** | CVI with at least one answered question. Scored with QUIRK scanner evidence, capped by the scanner coverage ceiling. |
 | **Self-assessed** | SGRM, DPE or ITR with at least one answered question. Scored from the answers entered by hand, at full weight (static weight x dimension score / 4) with no scanner ceiling. No scanner evidence backs these scores. |
-| **Not assessed** | Any dimension, CVI included, with no answered question. The tabs show no score and no maturity level for it, instead of a 0.0 that reads as level 1. |
+| **Not assessed** | Any dimension, CVI included, with no answered question, and (Phase 279) any practice area with no answered question, also when other areas of its dimension have answers. The tabs show no score and no maturity level for it, instead of a 0.0 that reads as level 1. |
 | **Stale — recalculate** | An answered dimension whose answered-question count, or any of whose answer values, has changed since the score was saved (Phase 234; answer values are compared for scores saved by this version, counts only for older ones). Its saved score no longer describes its answers, so it shows no score, is never shown as Self-assessed and never counts toward a maturity level. It clears when you run **Calculate Score** again. |
 
 A dimension counts as assessed as soon as one of its questions is answered. A score of 0.0 does not make it Not assessed, and a partly answered dimension is assessed. Since Phase 234 the overall QRAMM score averages the assessed dimensions only: a Not assessed dimension is left out instead of counting as 0, and the overall states how many dimensions it rests on, "N of 4 dimensions assessed". With no dimension assessed the overall is pending ("Indeterminate"), never 0.
@@ -8832,11 +9424,12 @@ A dimension counts as assessed as soon as one of its questions is answered. A sc
 - **Coverage Tiers legend** lists the three badges with a one-line description of each.
 - **Footnote.** The table ends with the same sentence the print/PDF page uses:
 
-> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".
+> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".
 
 #### Scorecard tab
 
 - A dimension with no answered question shows a **Not assessed** badge in the Maturity Level column of the Dimension Summary table, and "—" for its Raw and Weighted Score. The stored 0.0 is a placeholder, not a measurement.
+- Phase 279: state is also decided per practice area. An area with no answered question reads **Not assessed** on the Compliance Map and `/print` although other areas of its dimension are answered, and it is left out of the framework counts. An unanswered area counts as 0 in its dimension's score (a dimension scores as its weakest area), so a dimension score of 0.0 can sit beside answered areas. When that happens a line names the areas: "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3." It appears on the Scorecard, the Compliance Map and `/print`, and not when the zero comes from the answers or every area is answered. No QRAMM score, overall or maturity changed. No report file (HTML, PDF, DOCX, markdown, JSON findings) shows QRAMM; only the dashboard and its Export PDF do.
 - Not assessed dimensions are left out of the Maturity Distribution buckets, and a line under the buckets reads "1 dimension not assessed" or "N dimensions not assessed".
 - An assessed dimension that scores below 1.0 reads **Below Basic** in the Dimension Summary and is counted in the Maturity Distribution's Below Basic row, the same floor the Overall Maturity card uses.
 - The Dimension Radar still plots an unanswered dimension at 0. That is unchanged in Phase 231.

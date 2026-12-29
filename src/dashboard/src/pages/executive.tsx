@@ -640,7 +640,11 @@ export function ExecutivePage() {
                     className="flex items-center justify-center text-muted-foreground"
                     style={{ width: 160, height: 160 / 2 + 20 }}
                   >
-                    <span style={{ fontSize: 28, fontWeight: 600 }}>—</span>
+                    {/* Phase 278 D-17: a server failure reads "Not computed",
+                        not a dash a reader could take for an unassessed score. */}
+                    <span style={{ fontSize: score.not_computed_reason ? 20 : 28, fontWeight: 600 }}>
+                      {score.not_computed_reason ? "Not computed" : "—"}
+                    </span>
                   </div>
                   <span
                     className="text-muted-foreground"
@@ -658,10 +662,13 @@ export function ExecutivePage() {
                 />
               )}
               <Badge
-                variant={CONFIDENCE_BADGE_VARIANT[confidence.confidence_rating] ?? "outline"}
+                variant={confidence.confidence_score === null
+                  ? "outline"
+                  : (CONFIDENCE_BADGE_VARIANT[confidence.confidence_rating] ?? "outline")}
                 className="mt-1 text-xs font-semibold"
               >
-                {confidence.confidence_rating === "HIGH" ? "High Confidence"
+                {confidence.confidence_score === null ? "Confidence not computed"
+                  : confidence.confidence_rating === "HIGH" ? "High Confidence"
                   : confidence.confidence_rating === "MEDIUM" ? "Medium Confidence"
                   : confidence.confidence_rating === "LOW" ? "Low Confidence"
                   : confidence.confidence_rating === "VERY_LOW" ? "Very Low Confidence"
@@ -681,7 +688,9 @@ export function ExecutivePage() {
                   score-strings.json artifact, never a hardcoded second copy. */}
               {score.score === null && (
                 <span className="mt-1 text-xs text-muted-foreground text-center max-w-[180px] font-semibold">
-                  {scoreStrings.not_computed_statement}
+                  {/* Phase 278 D-16/D-17: the API's own reason, verbatim, when the
+                      server failed; the zero-domains statement otherwise. */}
+                  {score.not_computed_reason ?? scoreStrings.not_computed_statement}
                 </span>
               )}
               {/* Phase 188 SCORE-06 (T-188-15): mandatory coverage disclosure

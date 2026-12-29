@@ -26,8 +26,11 @@ if sys.platform == "win32":
 from quirk.config import load_config, _parse_host_port
 from quirk.config_redaction import credential_is_set  # Phase 192 / OBS-01 / D-05
 from quirk.util.safe_exc import safe_str
+from quirk.util.broker_detail import (  # Phase 277 DETECT-17
+    BROKER_TLS_LABEL_BY_FAMILY, DEFAULT_PORT_FAMILY, broker_tls_detail,
+)
 from quirk.util.scanner_binaries import SCANNER_BINARIES  # Phase 235.1 D-05
-from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
+from quirk.scanner.sslyze_compat import FALLBACK_API_ERROR, FALLBACK_ERROR, FALLBACK_UNAVAILABLE  # Phase 246 review WR-01; 247 D-19
 from quirk.scanner.target_outcome import (  # Phase 235.3 D-05
     OUTCOME_ANSWERED,
     OUTCOME_AUTH_FAILED,
@@ -93,6 +96,7 @@ from quirk.scanner.broker_scanner import (
     build_unreached_target_advisories,
     build_redis_plain_endpoint,
     redis_probe_pairs,
+    _norm_host as _norm_broker_host,
     KAFKA_PROTOCOL_LABELS, RABBIT_PROTOCOL_LABELS, REDIS_PROTOCOL_LABELS,
 )
 
@@ -108,17 +112,16 @@ from quirk.assessment.operator_context import attach_context
 from quirk.engine.findings_evaluator import (
     BROKER_TLS_PROTOCOLS,
     derive_report_findings,
-    is_weak_broker_cipher,
 )
-from quirk.intelligence.evidence import is_counted_weak_broker_cipher  # 256 review R2 CR-01
+from quirk.scanner.tls_suite_check import union_weak_names  # Phase 278 D-38
 from quirk.util.weak_crypto import (  # 256 review R2 CR-01 / R3 WR-01
-    is_undersized_ecdsa, is_undersized_rsa, is_weak_signature_hash,
+    is_undersized_ecdsa, is_undersized_rsa, is_weak_signature_hash, is_weak_tls_suite,
 )
 from quirk.reports.writer import write_reports
 from quirk.reports.content_model import ReportCongruenceError  # D-06: fail-closed report halt
 
 from quirk.engine.profiles import apply_profile
-from quirk.engine.cache import scope_hash, load_cache, save_cache, targets_to_serial, serial_to_targets, open_ports_to_serial, serial_to_open_ports, liveness_to_serial, serial_to_liveness
+from quirk.engine.cache import scope_hash, load_cache, save_cache, targets_to_serial, serial_to_targets, open_ports_to_serial, serial_to_open_ports, liveness_to_serial, serial_to_liveness, hosts_to_serial, serial_to_hosts
 from quirk.engine.rate_limiter import TokenBucket
 
 from quirk import __version__
@@ -580,20 +583,28 @@ def _broker_evidence_row(broker_eps):
 
     Review iteration 2 WR-03: only rows whose protocol is in the broker
     family's probe-health set (_FAMILY_SPEC["broker"].protocols) qualify.
-    Cleartext/credential ADVISORY rows, AMQPS, Azure Service Bus and AWS SQS
-    rows carry no scan_error but are never inspected by the health check, so
+    Cleartext/credential ADVISORY rows, Azure Service Bus and AWS SQS rows
+    carry no scan_error but are never inspected by the health check, so
     evidence placed on one of them made a healthy broker read unhealthy.
+    (Phase 277 D-30: AMQPS rows are inspected now, but still come last.)
     """
     from quirk.intelligence.scope_signature import _FAMILY_SPEC
 
     health_protocols = _FAMILY_SPEC["broker"].protocols
+    clean = [
+        e for e in broker_eps
+        if not getattr(e, "scan_error", None)
+        and getattr(e, "protocol", None) in health_protocols
+    ]
+    # Phase 277 D-30: AMQPS joined the family set so its rows classify (a row
+    # whose protocol no family names makes its whole host:port refuse to close).
+    # The evidence still goes to any other clean row first, so a scan with an
+    # AMQPS row beside a healthy Kafka/Redis row places it exactly as before; an
+    # AMQPS row carries it only when no other broker row is clean, so a scan
+    # whose only broker is a RabbitMQ TLS port still reads healthy.
     return next(
-        (
-            e for e in broker_eps
-            if not getattr(e, "scan_error", None)
-            and getattr(e, "protocol", None) in health_protocols
-        ),
-        None,
+        (e for e in clean if getattr(e, "protocol", None) != "AMQPS"),
+        clean[0] if clean else None,
     )
 
 
@@ -608,7 +619,9 @@ def _restore_broker_email_rows(resumed):
     the live broker stage carries them. The email stage's ADVISORY row of
     category ``email_hosts_not_probed`` (Phase 265 D-09) goes into the email
     list, which is where the live email stage carries it, so a resumed report
-    keeps the "Email scanner did not probe some target hosts" notice.
+    keeps the "Email scanner did not probe some target hosts" notice. The
+    broker stage's own notice (Phase 277 D-02, category ``broker_hosts_not_probed``)
+    goes into the rabbit list, where the live broker stage carries it.
 
     Before Phase 265 the resume branch compared against labels the scanners
     never emit ("SMTP", "EMAIL", "KAFKA", "REDIS", bare "AMQP"): it kept 1 of 6
@@ -634,6 +647,12 @@ def _restore_broker_email_rows(resumed):
             getattr(e, "scan_error_category", None) == EMAIL_HOSTS_NOT_PROBED_CATEGORY
         ):
             email.append(e)
+        elif proto == "ADVISORY" and (
+            getattr(e, "scan_error_category", None) == BROKER_HOSTS_NOT_PROBED_CATEGORY
+        ):
+            # Phase 277 D-02: the broker notice rides in the rabbit list live
+            # (see _run_broker_phase), so a resumed report keeps it, once.
+            rabbit.append(e)
     return email, kafka, rabbit, redis
 
 
@@ -689,13 +708,20 @@ def _derive_email_hosts(tls_targets, confirmed_open_ports, targets):
     return email_hosts, not_probed
 
 
-def _email_not_probed_text(not_probed_hosts) -> str:
-    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
-    hosts = list(not_probed_hosts)
+def _listed_hosts(hosts) -> str:
+    """Names for a notice: at most ``_EMAIL_NOT_PROBED_MAX_LISTED``, then "and N more"."""
+    hosts = list(hosts)
     shown = ", ".join(hosts[:_EMAIL_NOT_PROBED_MAX_LISTED])
     extra = len(hosts) - _EMAIL_NOT_PROBED_MAX_LISTED
     if extra > 0:
         shown = f"{shown} and {extra} more"
+    return shown
+
+
+def _email_not_probed_text(not_probed_hosts) -> str:
+    """Phase 265 D-09 / UI-SPEC: the operator-facing notice sentence."""
+    hosts = list(not_probed_hosts)
+    shown = _listed_hosts(hosts)
     return (
         f"{len(hosts)} target host(s) were not probed for mail: {shown}. "
         "None of their scanned ports answered, so the email scanner had no "
@@ -722,6 +748,123 @@ def _build_email_not_probed_advisory(not_probed_hosts) -> Optional[CryptoEndpoin
         protocol="ADVISORY",
         scan_error=_email_not_probed_text(hosts),
         scan_error_category=EMAIL_HOSTS_NOT_PROBED_CATEGORY,
+    )
+
+
+# Phase 277 D-02 (DETECT-15): the broker stage's own "not probed" notice. Same
+# shape and the same ten-name limit as the email notice; added to
+# target_outcome.ADVISORY_ONLY_ERROR_CATEGORIES so it is a notice, not an error.
+BROKER_HOSTS_NOT_PROBED_CATEGORY = "broker_hosts_not_probed"
+
+
+def _derive_broker_hosts(broker_hosts, confirmed_open_ports, targets, responded_no_open=()):
+    """Phase 277 D-01 (DETECT-15): the broker host list, plus the hosts it adds.
+
+    ``broker_hosts`` is what ``_build_broker_scan_inputs`` returned: the
+    TLS-candidate hosts, the fingerprint-born Redis hosts and every
+    ``connectors.broker_targets`` host. It is kept as it is, first and
+    unchanged. Every other host of ``targets`` (the post-liveness, post-exclude
+    list the fingerprint stage consumed, so the operator's own targets only)
+    that the fingerprint stage found open on any port is appended, in target
+    order, without duplicates.
+
+    Returns ``(hosts, speculative_hosts, not_probed_hosts)``. ``speculative_hosts``
+    is exactly the added hosts: nobody named them as brokers, so the drivers
+    send them no credential and keep only a TLS row whose own family answered
+    (D-22, D-31). ``not_probed_hosts`` is every other target host (first-seen
+    order): no open port was found on it, and a host in ``broker_hosts`` is
+    never in it, ``broker_targets`` hosts included. Hosts are compared lower
+    case with IPv6 brackets off.
+
+    D-32: ``responded_no_open`` are the hosts the nmap liveness check saw
+    answer that have no open port among the scanned ports (they are not in
+    ``targets``, which holds open ports only); they join ``not_probed_hosts``
+    after the target hosts, unless the broker host list already has them.
+    """
+    hosts = list(broker_hosts or ())
+    known = {_norm_broker_host(h) for h in hosts}
+    open_ports = confirmed_open_ports or {}
+    speculative: List[str] = []
+    not_probed: List[str] = []
+    seen = set()
+    for host in dict.fromkeys(h for h, _ in (targets or ())):
+        key = _norm_broker_host(host)
+        if key in known or key in seen:
+            continue
+        seen.add(key)
+        if open_ports.get(host):
+            hosts.append(host)
+            speculative.append(host)
+        else:
+            not_probed.append(host)
+    for host in responded_no_open or ():
+        key = _norm_broker_host(host)
+        if key in known or key in seen:
+            continue
+        seen.add(key)
+        not_probed.append(host)
+    return hosts, speculative, not_probed
+
+
+def _broker_not_probed_text(not_probed_hosts, path: str = "ran") -> str:
+    """Phase 277 D-02 / review D-40: the operator-facing broker notice text.
+
+    The ONE text behind the printed line, the stored phase detail, the report
+    finding and the dashboard finding. It says only what holds on its ``path``:
+
+    * ``"ran"``: the broker phase ran; no open port was found on the hosts among
+      the ports this scan checked, so none was contacted. Naming a host in
+      ``connectors.broker_targets`` probes it.
+    * ``"early"``: the scan ended before the broker phase because no host had an
+      open port, so ``connectors.broker_targets`` was not probed either, a named
+      host included; naming a host would change nothing.
+    * ``"resumed"``: the open-port list of the interrupted run was not kept, so
+      the true statement is that none is on record, not that none was found.
+    """
+    hosts = list(not_probed_hosts)
+    head = f"{len(hosts)} target host(s) were not probed for message brokers: {_listed_hosts(hosts)}. "
+    if path == "early":
+        return (
+            head
+            + "The scan ended before the broker check because no host had an open "
+            "port among the ports it checked, so connectors.broker_targets was not "
+            "probed either. Add the broker's port to the scanned ports "
+            "(scan.ports_tls), then re-scan."
+        )
+    if path == "resumed":
+        return (
+            head
+            + "No open port is on record for them in this resumed scan, so the "
+            "broker scanner did not contact them. To probe a broker-only host, name "
+            "it in connectors.broker_targets (host, or host:port for a non-default "
+            "port), or re-run the scan from the start."
+        )
+    return (
+        head
+        + "No open port was found on them among the ports this scan checked, so "
+        "the broker scanner did not contact them. "
+        "To probe a broker-only host, name it in connectors.broker_targets "
+        "(host, or host:port for a non-default port)."
+    )
+
+
+def _build_broker_not_probed_advisory(not_probed_hosts, path: str = "ran") -> Optional[CryptoEndpoint]:
+    """Phase 277 D-02: one ADVISORY row naming the target hosts the broker stage left out.
+
+    Pseudo-host ``broker-scanner``, port 0, like the email notice. Advisory-only
+    category: no probe_error, no confidence, no score. Returns None when
+    nothing was left out. These hosts are "not probed", never safe or clean.
+    ``path`` selects the wording (see ``_broker_not_probed_text``).
+    """
+    hosts = list(not_probed_hosts or ())
+    if not hosts:
+        return None
+    return CryptoEndpoint(
+        host="broker-scanner",
+        port=0,
+        protocol="ADVISORY",
+        scan_error=_broker_not_probed_text(hosts, path),
+        scan_error_category=BROKER_HOSTS_NOT_PROBED_CATEGORY,
     )
 
 
@@ -984,8 +1127,9 @@ def _merge_broker_tls_rows(rows):
 
     The fields are every one the broker evaluator, the Data-in-Motion page and
     the evidence counters read from a successful broker TLS row:
-    ``tls_version`` (lowest), ``cipher_suite`` (one the evaluator's HIGH
-    predicate flags, else one the evidence counter flags, else any), the
+    ``tls_version`` (lowest), ``cipher_suite`` (a suite the shared weak-suite
+    predicate flags, else any; Phase 278 D-35), the weak ``tls_suite_check``
+    verdict with the union of the weak suite names (D-38), the
     derived ``tls_weak_ciphers_present`` (any) / ``tls_pfs_supported`` (all),
     and the certificate fields (one whole certificate, the weakest observed:
     an undersized key, then self-signed, then weak signature hash; an empty
@@ -1005,10 +1149,10 @@ def _merge_broker_tls_rows(rows):
     )
 
     ciphers = [_s(getattr(e, "cipher_suite", None)) for e in rows]
-    best = min(ciphers, key=lambda c: (
-        not is_weak_broker_cipher(c), not is_counted_weak_broker_cipher(c),
-        not c, c,
-    ))
+    # Phase 278 D-35: one predicate (it used to be two: the narrower finding rule,
+    # then the counter rule). The choice changes only for two different weak suites
+    # the narrow rule ranked apart; a flagged suite still beats an unflagged one.
+    best = min(ciphers, key=lambda c: (not is_weak_tls_suite(c), not c, c))
     kept.cipher_suite = best or None
 
     weak = [getattr(e, "tls_weak_ciphers_present", None) for e in rows]
@@ -1021,6 +1165,21 @@ def _merge_broker_tls_rows(rows):
         kept.tls_pfs_supported = False
     elif any(v is True for v in pfs):
         kept.tls_pfs_supported = True
+
+    # Phase 277 review D-36: the suite verdict is a function of the set too. Any
+    # flagged suite wins (an enumerated one, or the one a row stored), else "clean"
+    # when any row of the group was completely enumerated, else unknown.
+    # Phase 278 D-38: a weak verdict travels with its names: the union of every row's
+    # names plus each stored suite the predicate flags (never an unflagged one).
+    checks = [getattr(e, "tls_suite_check", None) for e in rows]
+    if "weak" in checks or any(is_weak_tls_suite(c) for c in ciphers):
+        kept.tls_suite_check = "weak"
+        kept.tls_weak_suites = union_weak_names(
+            [getattr(e, "tls_weak_suites", None) for e in rows], ciphers,
+        )
+    else:
+        kept.tls_suite_check = "clean" if "clean" in checks else None
+        kept.tls_weak_suites = None
 
     # 256 review iteration 3 WR-01: keep ONE whole certificate, the weakest
     # by a per-algorithm rule (an undersized key per the shared predicates,
@@ -1058,7 +1217,98 @@ def _merge_broker_tls_rows(rows):
                 setattr(kept, field, value)
 
 
-def _dedupe_broker_api_error_rows(k, r, rd):
+_BROKER_LABEL_FAMILY = {v: f for f, v in BROKER_TLS_LABEL_BY_FAMILY.items()}
+# The TLS labels the three drivers write for a port they probed (cloud labels excluded).
+_BROKER_DRIVER_TLS_LABELS = frozenset(BROKER_TLS_LABEL_BY_FAMILY.values())
+
+
+def _decide_broker_label(rows):
+    """Phase 277 DETECT-17 (D-09, D-10, D-23): name one (host, port) after its own greeting.
+
+    ``rows`` are the successful broker TLS rows of one endpoint in driver order
+    (Kafka, RabbitMQ, Redis). Returns them with the row that carries the label
+    first; that row may be relabelled or marked in place. In this order:
+
+    1. a row whose own family answered its greeting (``_family_confirmed`` True)
+       names the endpoint; when two answer, the one owning the port by default,
+       else the first in driver order;
+    2. else the family that owns the port by default, when its row is there;
+    3. else, when the port has a default owner whose row is missing, a row is
+       relabelled with the owner's label;
+    4. else (an unlisted-default port nobody answered) today's first row stays
+       and its ``service_detail`` gets the ``:UNCONFIRMED`` marker.
+
+    A group with no row that was asked (``_family_confirmed`` None everywhere:
+    cloud labels, stubbed rows, rows from before this change) is returned as it
+    came, so those rows read exactly as they did.
+    """
+    if not any(getattr(e, "_family_confirmed", None) is not None for e in rows):
+        return rows
+    port = int(getattr(rows[0], "port", 0) or 0)
+    owner = DEFAULT_PORT_FAMILY.get(port)
+
+    def _fam(e):
+        return _BROKER_LABEL_FAMILY.get(getattr(e, "protocol", None))
+
+    def _first(group):
+        return [group[0]] + [e for e in rows if e is not group[0]]
+
+    answered = [e for e in rows if getattr(e, "_family_confirmed", None) is True and _fam(e)]
+    if answered:
+        win = next((e for e in answered if _fam(e) == owner), answered[0])
+        return [win] + [e for e in rows if e is not win]
+    owned = [e for e in rows if owner and _fam(e) == owner]
+    if owned:
+        return _first(owned)
+    win = rows[0]
+    if owner:
+        label = BROKER_TLS_LABEL_BY_FAMILY[owner]
+        win.protocol = label
+        win.service_detail = broker_tls_detail(label, port)
+    elif _fam(win):
+        win.service_detail = broker_tls_detail(win.protocol, port, unconfirmed=True)
+    return [win] + [e for e in rows if e is not win]
+
+
+def _mark_partial_broker_measurement(rows, sslyze_ids, listed):
+    """Phase 277: mark a broker TLS endpoint whose cipher suites were not enumerated.
+
+    sslyze (the Kafka and RabbitMQ drivers) lists every suite a port accepts; the
+    Redis driver sees the one it negotiated. All three ask a ``listed`` port, so a
+    listed port with only a Redis row had its enumeration fail without a row, and a
+    row whose cipher commands did not all finish is no better. ``sslyze_fallback``
+    on the kept row says so, as on TLS and email rows: closure does not accept it as
+    a re-check (a strong suite here says nothing about the weak one enumerated
+    before) and Compare does not compare its suite with an enumerated one. A port
+    only the Redis driver asks (6379, 6380 by default) is measured the same way in
+    every scan and is not marked.
+    """
+    flags = [getattr(e, "_enumerated", None) for e in rows]
+    handshake_only = listed and not any(id(e) in sslyze_ids for e in rows)
+    if True not in flags and (False in flags or handshake_only):
+        rows[0].sslyze_fallback = FALLBACK_ERROR
+
+
+def _carry_weak_verdict(kept, dropped_rows):
+    """Phase 278 D-47: hand a ``weak`` verdict and its names from rows about to be dropped onto ``kept``.
+
+    A server that speaks only TLS 1.0 or 1.1 has verdict ``weak`` and names but no
+    ``tls_version``, so the version-less rows are dropped beside (or in favour of) another row of
+    the same host:port. Only ``weak`` is carried, never ``clean`` (a version-less row says
+    nothing about the suites the kept row's handshake negotiated); the stored version, suite and
+    certificate of ``kept`` do not change. Deliberately NOT ``_merge_broker_tls_rows``, which
+    reads the version of every row.
+    """
+    weak_rows = [e for e in dropped_rows if getattr(e, "tls_suite_check", None) == "weak"]
+    if not weak_rows:
+        return
+    kept.tls_suite_check = "weak"
+    kept.tls_weak_suites = union_weak_names(
+        [getattr(kept, "tls_weak_suites", None)] + [getattr(e, "tls_weak_suites", None) for e in weak_rows]
+    )
+
+
+def _dedupe_broker_api_error_rows(k, r, rd, port_overrides=None):
     """Phase 247 review CR-01: one sslyze api-error row per (host, port).
 
     The three broker drivers share one ``port_overrides`` map, so an explicit
@@ -1080,9 +1330,14 @@ def _dedupe_broker_api_error_rows(k, r, rd):
     distinct ports are untouched. An api-error row and a successful row at
     one (host, port) are NOT collapsed: both are kept, as before this change
     (256 review iteration 3 IN-03).
+
+    ``port_overrides`` is the drivers' shared ``host -> [ports]`` map; pass it on
+    the first call, while every driver's rows are still there
+    (``_mark_partial_broker_measurement``).
     """
     seen = set()
     groups = {}
+    sslyze_ids = {id(e) for e in list(k) + list(r)}
 
     def _is_ok_tls(ep):
         return (
@@ -1095,10 +1350,43 @@ def _dedupe_broker_api_error_rows(k, r, rd):
         if _is_ok_tls(ep):
             groups.setdefault((ep.host, ep.port), []).append(ep)
     dropped = set()
-    for rows in groups.values():
+    kept_by_key = {}
+    for key, rows in groups.items():
+        # Phase 277 D-09/D-23: the label is decided per (host, port), also for
+        # a group of one, and the row that carries it goes first.
+        rows = _decide_broker_label(rows)
+        kept_by_key[key] = rows[0]
+        _mark_partial_broker_measurement(
+            rows, sslyze_ids,
+            rows[0].port in (port_overrides or {}).get(rows[0].host, ()),
+        )
         if len(rows) > 1:
             _merge_broker_tls_rows(rows)
             dropped.update(id(e) for e in rows[1:])
+
+    # Phase 277 review WR-01 / D-39: a row that completed with neither a version nor
+    # an error (sslyze finished, but the stored row judges only TLS 1.2 and 1.3, so a
+    # TLS 1.0/1.1-only server leaves it empty) never stands beside a successful TLS
+    # row of the same host:port. When no driver got a version, the one row that
+    # names the endpoint stays (the same choice as for successful rows).
+    bare: dict = {}
+    for ep in list(k) + list(r) + list(rd):
+        if (
+            getattr(ep, "protocol", None) in _BROKER_DRIVER_TLS_LABELS
+            and not getattr(ep, "tls_version", None)
+            and not getattr(ep, "scan_error", None)
+        ):
+            bare.setdefault((ep.host, ep.port), []).append(ep)
+    for key, rows in bare.items():
+        # Phase 278 D-47: a dropped version-less row hands its weak verdict and
+        # names to the row that stays.
+        if key in groups:
+            dropped.update(id(e) for e in rows)
+            _carry_weak_verdict(kept_by_key[key], rows)
+            continue
+        ordered = _decide_broker_label(rows)
+        dropped.update(id(e) for e in ordered[1:])
+        _carry_weak_verdict(ordered[0], ordered[1:])
 
     def _keep(eps):
         out = []
@@ -1450,7 +1738,8 @@ def _stamp_scan_session(endpoints: list, scan_run_id: Optional[str]) -> None:
     ScanCheckpoint carry, and preserved across ``--resume-scan-id`` so a resumed
     scan's rows join its original session rather than forming a new one.
 
-    Also backfills ``scanned_at`` when a scanner left it unset: NULL-timestamp
+    Also converts an aware ``scanned_at`` to naive UTC (Phase 278 D-59), and
+    backfills ``scanned_at`` when a scanner left it unset: NULL-timestamp
     rows are filtered out of Scan History and Trends entirely, so an endpoint
     that reaches persistence without one is invisible on every read surface.
     """
@@ -1460,8 +1749,13 @@ def _stamp_scan_session(endpoints: list, scan_run_id: Optional[str]) -> None:
     for ep in endpoints:
         if scan_run_id and getattr(ep, "scan_run_id", None) is None:
             ep.scan_run_id = scan_run_id
-        if getattr(ep, "scanned_at", None) is None:
+        scanned_at = getattr(ep, "scanned_at", None)
+        if scanned_at is None:
             ep.scanned_at = fallback_ts
+        elif getattr(scanned_at, "tzinfo", None) is not None:
+            # Phase 278 D-59: the stored and compared form is naive UTC. An aware
+            # time is converted (not stripped) so a non-UTC offset keeps its instant.
+            ep.scanned_at = scanned_at.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _flush_stage_endpoints(
@@ -1542,6 +1836,55 @@ def _flush_scan_phase_records(db_path, recorder, scan_run_id) -> None:
             session.commit()
     except Exception:
         pass
+
+
+def _broker_gate_skip(recorder, enable_broker, missing_extra):
+    """Phase 277 D-35: the broker phase's two gates, shared by the phase itself
+    and by the early end of a scan (no host has an open port), so both give the
+    same reason and the same text. Returns the skip sentinel, or None when
+    the phase may run."""
+    if not enable_broker:
+        return recorder.skip("disabled-by-config", "enable_broker is false")
+    if missing_extra:
+        return recorder.skip("missing-extra", _broker_missing_detail())
+    return None
+
+
+def _record_nothing_open_end(cfg, recorder, db_path, scan_run_id, responded_hosts, logger):
+    """Phase 277 D-32 / D-35 (DETECT-15): a scan that ends early because no host
+    has an open port still tells the operator what the broker phase did.
+
+    The broker phase is not run, so it is recorded as skipped, with the usual
+    reason when it is disabled or its extra is missing. When it is enabled
+    and could have run, the reason is ``no-eligible-targets`` and the detail is
+    the "not probed" notice naming every host that answered the discovery
+    sweep (also one listed in ``connectors.broker_targets``: nothing was
+    probed), printed as well; when no host answered at all the detail says so
+    and names nobody. No CryptoEndpoint is written: merge and QRAMM take the
+    newest rows without a completeness check and the job page counts rows, so
+    an empty scan must not look like a scan. ``_flush_scan_phase_records``
+    upserts on (scan_run_id, phase), so a resumed scan leaves one row.
+    """
+    if recorder is None:
+        return None
+    scratch: List[CryptoEndpoint] = []  # the missing-extra advisory is not stored here
+    missing = _broker_missing_extra(cfg.connectors.enable_broker, scratch)
+    notice = None
+    if _broker_gate_skip(recorder, cfg.connectors.enable_broker, missing) is None:
+        hosts = list(dict.fromkeys(responded_hosts or ()))
+        notice = _build_broker_not_probed_advisory(hosts, "early")
+        if notice is None:
+            recorder.skip(
+                "no-eligible-targets",
+                "no responding host was recorded for this scan, so there was no "
+                "target host to probe for message brokers",
+            )
+        else:
+            logger.warning(notice.scan_error)
+            recorder.skip("no-eligible-targets", notice.scan_error)
+    recorder.record_skipped("broker_scanning")
+    _flush_scan_phase_records(db_path, recorder, scan_run_id)
+    return notice
 
 
 def build_ot_supplemental_endpoints(
@@ -3734,6 +4077,9 @@ def main():
     if args.job_id and args.db_path:
         update_job_stage(args.db_path, args.job_id, "discovery")
     targets: List[Tuple[str, int]] = []
+    # Phase 277 D-32: hosts nmap found alive with no open port in the scanned
+    # list (they are not in `targets`); named by the broker notice.
+    _discovery_responded_no_open: List[str] = []
 
     if getattr(cfg.connectors, "enable_nmap", False):
         nmap_targets = _build_nmap_target_list(cfg)
@@ -3784,6 +4130,8 @@ def main():
             if cached:
                 logger.stamp(f"♻️ Using cached discovery results ({d_key})")
                 targets = serial_to_targets(cached.get("targets", []))
+                _discovery_responded_no_open.extend(
+                    serial_to_hosts(cached.get("responded_no_open")))
             elif not nmap_binary_available:
                 # Phase 121: gate fallback on scope — wide scope (top1000/all) must
                 # hard-fail with advisory; never silently downgrade to 6-port builtin.
@@ -3870,6 +4218,8 @@ def main():
                             # AST lock) — not duplicated here; the skip path only
                             # updates the local counter and prints its own message.
                             all_open_ports.extend(serial_to_open_ports(_cached_batch.get("ports", [])))
+                            _discovery_responded_no_open.extend(
+                                serial_to_hosts(_cached_batch.get("responded_no_open")))
                             # Phase 163 UAT fix / T-163-01: without this the
                             # undetermined-host advisories recorded when this
                             # batch was first swept vanish, and the resumed
@@ -3901,6 +4251,9 @@ def main():
                     # advisories separately so they can be cached alongside the
                     # ports and restored when a resumed run skips the batch.
                     _batch_liveness_serial: List = []
+                    # Phase 277 D-32: hosts the liveness check saw answer. Stays
+                    # empty when the check failed: nobody is known to have responded.
+                    _batch_up_hosts: List[str] = []
 
                     # Phase 146 / D-05/D-06/D-07, RESEARCH.md Pitfall 2, Open
                     # Question 1: the formula's output REPLACES
@@ -3942,6 +4295,7 @@ def main():
                         # instead of vanishing.
                         down_hosts = {s.host for s in statuses if not s.up}
                         sweep_targets = [h for h in batch if h not in down_hosts]
+                        _batch_up_hosts = [s.host for s in statuses if s.up]
                         for h in batch:
                             if h in down_hosts:
                                 _adv = {
@@ -4005,12 +4359,24 @@ def main():
                     # still gets a completion checkpoint plus an empty-ports
                     # cache payload — without this a dead batch would re-run
                     # its liveness pre-pass on every resume.
+                    # Phase 277 D-32: responded but nothing open, only for a batch
+                    # whose sweep read its ports (a failed sweep names nobody).
+                    _batch_responded_no_open: List[str] = []
+                    if _batch_swept_ok and _batch_up_hosts:
+                        _open_hosts = {h for h, _p in nmap_to_targets(batch_open_ports, tcp_only=True)}
+                        _is_excluded = build_exclude_matcher(cfg.targets.exclude_ips or [])
+                        _batch_responded_no_open = [
+                            h for h in dict.fromkeys(_batch_up_hosts)
+                            if h not in _open_hosts and not _is_excluded(h)
+                        ]
+                        _discovery_responded_no_open.extend(_batch_responded_no_open)
                     if args.db_path and _batch_swept_ok:
                         save_cache(
                             cfg.output.directory, _batch_cache_key,
                             {
                                 "ports": open_ports_to_serial(batch_open_ports),
                                 "liveness": liveness_to_serial(_batch_liveness_serial),
+                                "responded_no_open": hosts_to_serial(_batch_responded_no_open),
                             },
                         )
                         write_scan_checkpoint(
@@ -4039,7 +4405,7 @@ def main():
                 targets = nmap_to_targets(open_ports, tcp_only=True)
                 targets = _filter_excludes(targets, cfg.targets.exclude_ips or [])
                 if args.cache:
-                    save_cache(cfg.output.directory, d_key, {"targets": targets_to_serial(targets), "ports": ports_for_nmap, "mode": "nmap"})
+                    save_cache(cfg.output.directory, d_key, {"targets": targets_to_serial(targets), "ports": ports_for_nmap, "mode": "nmap", "responded_no_open": hosts_to_serial(_discovery_responded_no_open)})
 
         # Phase 144 / D-04: discovery-stage ScanCheckpoint, mirroring the
         # existing _tls_pf/_ssh_pf/etc. per-stage precedent exactly. Only
@@ -4062,6 +4428,13 @@ def main():
 
         if not targets:
             logger.info("⚠️ Nmap discovery found no open ports in scope. Nothing to scan.")
+            # Phase 277 D-32/D-35: say what the broker phase did, as the phase
+            # detail of this scan. No endpoint row is written on this path.
+            _record_nothing_open_end(
+                cfg, run_stats.get("phase_records"),
+                args.db_path or cfg.output.db_path, scan_run_id,
+                _discovery_responded_no_open, logger,
+            )
             mark_job_completed(args.db_path, args.job_id, scan_run_id)
             return
 
@@ -4215,7 +4588,8 @@ def main():
                 # whether or not enable_broker is on (the core fingerprint
                 # stage observed it). The port is already in
                 # confirmed_open_ports via is_open.
-                ep = build_redis_plain_endpoint(host, port, session_start=ep.scanned_at)
+                ep = build_redis_plain_endpoint(
+                    host, port, session_start=ep.scanned_at, reply_kind=detail)
                 inventory_endpoints.append(ep)
                 logger.v(f"🧰 REDIS-PLAIN {host}:{port} ({detail})")
                 continue
@@ -4478,10 +4852,13 @@ def main():
         container_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "CONTAINER"]
         source_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "SOURCE"]
         openapi_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "OPENAPI"]
+        # Phase 278 D-55: the fuzzer's rows were flushed with this stage; reload them too.
+        fuzz_endpoints = [e for e in _resumed_endpoints if getattr(e, "protocol", "") == "REST_FUZZ"]
         logger.info(
             f"Resuming: skipping api stage "
             f"({len(jwt_endpoints)} jwt, {len(container_endpoints)} container, "
-            f"{len(source_endpoints)} source, {len(openapi_endpoints)} openapi from DB)"
+            f"{len(source_endpoints)} source, {len(openapi_endpoints)} openapi, "
+            f"{len(fuzz_endpoints)} rest-fuzz from DB)"
         )
         _record_resumed_stage_phases(run_stats, (  # Review WR-07
             "jwt_scanning", "container_scanning", "source_scanning",
@@ -4654,7 +5031,17 @@ def main():
                 return _recorder.skip(
                     "no-eligible-targets", "OpenAPI spec was not loaded; nothing to fuzz",
                 )
-            _base_url = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
+            _origin = (f"https://{_fqdns[0]}" if _fqdns else "https://localhost")
+            # 277 FUZZ-12 (D-16/D-17/D-26): scheme, host and port stay the configured
+            # target's; only a checked PATH is taken from the (untrusted) spec.
+            from urllib.parse import urlsplit as _urlsplit
+            from quirk.scanner.spec_base_path import spec_base_path as _spec_base_path
+            _base_path, _base_path_note = _spec_base_path(
+                _openapi_spec_cell[0], _urlsplit(_origin).hostname,
+            )
+            if _base_path_note:
+                logger.warning("REST fuzz: %s", _base_path_note)
+            _base_url = _origin + _base_path
             # 266 D-09: the OpenAPI phase's guarded dict, copied so the fuzzer
             # cannot mutate the phase's own copy.
             _spec_dict = copy.deepcopy(_openapi_spec_cell[0])
@@ -4671,6 +5058,7 @@ def main():
                 prompt_fn=input,
                 is_tty=sys.stdin.isatty(),
                 run_alg_confusion=getattr(args, "fuzz_jwt_alg_confusion", False),
+                base_path_note=_base_path_note,
             )
         fuzz_endpoints = _wrapped_phase(
             run_stats, "fuzz_scanning", "rest_fuzzer",
@@ -5562,16 +5950,18 @@ def main():
         # broker stage would probe before skip_pairs, filled once its host
         # list is known; read by _attach_broker_scan_json below.
         _redis_task_pairs = set()
+        # Phase 277 D-02: the broker notice. Kept in a holder so it survives the
+        # skip sentinel; it joins the rabbit list only AFTER _attach_broker_scan_json,
+        # so it is never a broker probe row or probe-health evidence.
+        _broker_not_probed_rows: List[CryptoEndpoint] = []
 
         def _run_broker_phase():
             _recorder = run_stats["phase_records"]
-            if not cfg.connectors.enable_broker:
-                return _recorder.skip("disabled-by-config", "enable_broker is false")
-            if cfg_broker_skip:
-                return _recorder.skip(
-                    "missing-extra",
-                    _broker_missing_detail(),
-                )
+            # The flag is read here, not only in the helper: the connector backstop
+            # test derives each phase's enable flag from its own guard.
+            if not cfg.connectors.enable_broker or cfg_broker_skip:
+                return _broker_gate_skip(
+                    _recorder, cfg.connectors.enable_broker, cfg_broker_skip)
             # Phase 190 / TRIAGE-06 / RQ-1: union tls_targets-derived hosts with
             # explicit connectors.broker_targets hosts, so a host declared ONLY in
             # broker_targets (contributing no tls_targets entry) still reaches the
@@ -5582,10 +5972,30 @@ def main():
                 _broker_seed_targets(tls_targets, inventory_endpoints),
                 cfg.connectors.broker_targets,
             )
+            # Phase 277 D-01/D-02 (DETECT-15): every target host the fingerprint
+            # stage found open on any port joins the list after today's hosts
+            # (a broker-only host has no TLS port). Those added hosts are
+            # speculative: no credential, a TLS row only on the family's own
+            # greeting. Target hosts left out are named by one notice, kept
+            # when the phase is skipped.
+            broker_hosts, speculative_hosts, _not_probed_hosts = _derive_broker_hosts(
+                broker_hosts, confirmed_open_ports, targets,
+                _discovery_responded_no_open,
+            )
+            # Review D-40: on a resumed scan the open-port list of the interrupted run
+            # is gone, so the notice says "on record", not "found".
+            _not_probed = _build_broker_not_probed_advisory(
+                _not_probed_hosts,
+                "resumed" if _stage_completed(_completed_stages, "inventory") else "ran",
+            )
+            if _not_probed is not None:
+                logger.warning(_not_probed.scan_error)
+                _broker_not_probed_rows.append(_not_probed)
             if not broker_hosts:
                 return _recorder.skip(
                     "no-eligible-targets",
-                    "no TLS-scanned hosts and connectors.broker_targets is empty",
+                    "no target host with an open port, no TLS-scanned host and "
+                    "connectors.broker_targets is empty",
                 )
             _redis_task_pairs.update(redis_probe_pairs(broker_hosts, port_overrides))
             k = scan_kafka_targets(
@@ -5596,6 +6006,7 @@ def main():
                 session_start=session_start,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                speculative_hosts=speculative_hosts,
             )
             r = scan_rabbitmq_targets(
                 hosts=broker_hosts,
@@ -5608,6 +6019,7 @@ def main():
                 broker_credentials=cfg.broker_credentials,
                 motion_concurrency=cfg.scan.motion_concurrency,
                 port_overrides=port_overrides,
+                speculative_hosts=speculative_hosts,
             )
             rd = scan_redis_targets(
                 hosts=broker_hosts,
@@ -5619,10 +6031,12 @@ def main():
                 # Phase 265 D-15a: pairs the fingerprint stage already
                 # recorded as REDIS-PLAIN are not probed a second time.
                 skip_pairs=_redis_plain_pairs(inventory_endpoints),
+                speculative_hosts=speculative_hosts,
             )
             # Review CR-01: one api-error row per (host, port) across the
             # drivers, on the ran path as well as the skip path.
-            k, r, rd = _dedupe_broker_api_error_rows(k, r, rd)
+            k, r, rd = _dedupe_broker_api_error_rows(
+                k, r, rd, port_overrides=port_overrides)
             # T-190-03: an explicitly named (host, port) target that produced no
             # endpoint anywhere gets an operator-visible advisory; speculative
             # default-port probes finding nothing stay silent (D-03) — these are
@@ -5669,6 +6083,9 @@ def main():
             redis_probe_pairs=frozenset(_redis_task_pairs),
         )
 
+        rabbit_endpoints = rabbit_endpoints + _broker_not_probed_rows
+        all_broker_eps = kafka_endpoints + rabbit_endpoints + redis_endpoints
+
         # Phase 67 RESUME-01: flush broker_email stage endpoints
         _broker_email_eps = email_endpoints + kafka_endpoints + rabbit_endpoints + redis_endpoints
         # Phase 265 D-15a: a fingerprint-born row chosen as the evidence row is
@@ -5692,6 +6109,7 @@ def main():
                  + pqc_endpoints                                    # Phase 90 PQC-02
                  + jwt_endpoints + container_endpoints + source_endpoints
                  + openapi_endpoints                                # Phase 94 SPEC-01
+                 + fuzz_endpoints                                   # Phase 278 D-55
                  + bearer_token_endpoints                           # Phase 94 TOKEN-02
                  + aws_endpoints + azure_endpoints + gcp_endpoints
                  + db_endpoints
@@ -5715,6 +6133,12 @@ def main():
     # ==============================
     # Findings + persistence + reports
     # ==============================
+    # Phase 278 D-36: the stored session key is on every row BEFORE findings are
+    # derived, with or without a database path (_flush_stage_endpoints stamps only
+    # when one is set), so the CLI dedupes an OPENAPI plaintext row against the
+    # fuzzer's http_creds row of the same scan exactly as the dashboard does.
+    _stamp_scan_session(endpoints, scan_run_id)
+
     with _phase_timer(run_stats, "risk_engine"):
         # Phase 228 D-25: one shared composer runs evaluate_endpoints plus the
         # email (Phase 32), broker (Phase 33), code-signing (Phase 99) and SAML

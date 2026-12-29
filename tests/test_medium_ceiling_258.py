@@ -16,7 +16,8 @@ EXCELLENT to GOOD, which D-12's "(still EXCELLENT)" rules out. The reason is
 disclosed only when the clamp actually lowered the number.
 
 D-13: SCORING_VERSION is 4.1 (257 SCORE-24, 257 SCORE-15 and this ceiling)
-(Phase 271 D-10 moved it to 4.2; pinned in tests/test_scoring_version_271.py).
+(Phase 271 D-10 moved it to 4.2, Phase 278 D-22 to 4.3; the exact value is pinned in
+tests/test_scoring_version_278.py).
 
 Mutations (recorded in 258-02-SUMMARY.md): M1 remove the clamp, M2 clamp even
 when MEDIUM == 0, M3 show the reason when the clamp did not lower the score.
@@ -157,7 +158,7 @@ def test_261207_reproduction_now_scores_95(pipeline):
 def test_scoring_version_is_4_1():
     """The Phase 258 fact: the MEDIUM ceiling shipped in 4.1, so the version
     is at least 4.1. The exact current value is pinned in
-    tests/test_scoring_version_271.py (qualname kept: UAT-cited)."""
+    tests/test_scoring_version_278.py (qualname kept: UAT-cited)."""
     assert tuple(int(x) for x in SCORING_VERSION.split(".")) >= (4, 1)
     assert SCORING_VERSION_NOTE.startswith(
         f"scoring v{SCORING_VERSION} — not comparable with v")

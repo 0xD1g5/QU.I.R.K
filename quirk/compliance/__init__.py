@@ -116,6 +116,12 @@ def _iso(control: str) -> Dict[str, Any]:
 # "Severely outdated Python cryptography package (" wins over any shorter
 # overlap. Order in this dict is informational only.
 TITLE_PREFIX_ALIASES: Dict[str, str] = {
+    # Phase 277 D-06: plaintext Redis that answered -NOAUTH, -DENIED, or whose
+    # reply was not recorded reads "Plaintext Redis listener"; it is the same
+    # item as the "(no auth)" title (compliance, remediation, ticket and
+    # closure identity). The old title also starts with this prefix and maps to
+    # itself, so no stored fingerprint moves.
+    "Plaintext Redis listener": "Plaintext Redis listener (no auth)",
     # line 90 — interpolated label sits mid-string, no parens.
     "End-of-life ": "End-of-life in container image",
     # line 105 — interpolated (name@version) at end-paren.
@@ -572,6 +578,12 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     "JWT algorithm confusion: server accepted a forged HS256 token",
     "HSTS header missing on HTTPS API",
     "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)",
+    # Phase 278 SPEC-04 (D-05): OpenAPI document findings. Statements read from a spec,
+    # not observations of a port; no control mapping verified against a source. Do not
+    # add via _pci()/_soc2()/_iso() without reading the control text and stamping a new
+    # verified date.
+    "API spec declares a plaintext HTTP server",
+    "API operations without authentication",
     # Phase 238 IDENT-05: JWKS key findings; no control mapping verified against a
     # source. Do not add via _pci()/_soc2()/_iso() without reading the control text
     # and stamping a new verified date.
@@ -585,6 +597,12 @@ UNMAPPED_TITLES: FrozenSet[str] = frozenset({
     # Phase 265 D-09 (DETECT-10): coverage notice for target hosts the email
     # scanner did not probe; scanner state, not a control violation.
     "Email scanner did not probe some target hosts",
+    # Phase 277 D-02 (DETECT-15): the broker stage's twin notice.
+    "Broker scanner did not probe some target hosts",
+    # Phase 276 D-04/D-10 (ADCS-12, DNSSEC-10): AD CS and DNSSEC checks that
+    # gave no result; scanner coverage state, not a control violation.
+    "AD CS checks not completed",
+    "DNSSEC checks not completed",
     # Phase 247 review WR-02: sibling for an invalid-config skip (every entry
     # refused before any probe); scanner state, not a control violation.
     "Connector skipped — configuration entries refused",

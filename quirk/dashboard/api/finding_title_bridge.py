@@ -75,6 +75,14 @@ DASHBOARD_TITLE_BRIDGE: Dict[str, str] = {
     # on `proto == "HTTP"`. Same field (protocol), same comparison. bridged.
     "Unencrypted HTTP service": "Plaintext HTTP service detected",
 
+    # Phase 277 D-06 (DETECT-16): the report's plaintext Redis finding has two
+    # titles, "Plaintext Redis listener (no auth)" (the server answered +PONG)
+    # and "Plaintext Redis listener" (-NOAUTH, -DENIED, or not recorded). Both
+    # are one finding; Trends and Compare must not show a changed reply as one
+    # removed and one added. The old title starts with the new prefix and maps
+    # to itself.
+    "Plaintext Redis listener": "Plaintext Redis listener (no auth)",
+
     # Phase 256 D-13 / C6: the dashboard now emits the report's rewrite-form
     # title via the shared findings_evaluator.rewrite_http_findings (it is not
     # a title= site in findings_for_endpoint, so the emission-site gate does
@@ -260,6 +268,9 @@ POPULATION_DIVERGENCES: Dict[str, Dict[str, object]] = {
 BRIDGE_REACHABILITY: Dict[str, str] = {
     # In "plaintext-http-exposure" fingerprint tuple (remediation.py:81).
     "Plaintext HTTP service detected": "specific",
+    # Phase 277 D-06: in the same "plaintext-http-exposure" fingerprint tuple
+    # (remediation.py:87), matched there on the normalised title.
+    "Plaintext Redis listener (no auth)": "specific",
     # Phase 256 D-13: the shared rewrite's designated-port title, in the same
     # "plaintext-http-exposure" fingerprint tuple (remediation.py:83-84).
     "HTTP on TLS-designated port": "specific",

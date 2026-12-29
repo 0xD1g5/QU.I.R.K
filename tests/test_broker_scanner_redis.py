@@ -26,7 +26,7 @@ from quirk.scanner.broker_scanner import (
 # ---------------------------------------------------------------------------
 
 def test_detect_redis_plaintext_pong():
-    """REDIS-02 +PONG: mock socket recv -> b'+PONG\\r\\n'; _detect_redis_plaintext returns True."""
+    """REDIS-02 +PONG: mock socket recv -> b'+PONG\\r\\n'; _detect_redis_plaintext returns "PONG" (Phase 277: the kind, no longer True)."""
     mock_sock = MagicMock()
     mock_sock.recv.return_value = b"+PONG\r\n"
     mock_sock.__enter__ = MagicMock(return_value=mock_sock)
@@ -35,11 +35,11 @@ def test_detect_redis_plaintext_pong():
     with patch("socket.create_connection", return_value=mock_sock):
         result = _detect_redis_plaintext("r.example.com", 6379)
 
-    assert result is True, f"Expected True for +PONG response, got {result!r}"
+    assert result == "PONG", f"Expected PONG for +PONG response, got {result!r}"
 
 
 def test_detect_redis_plaintext_noauth():
-    """REDIS-02 -NOAUTH: mock recv -> b'-NOAUTH Authentication required\\r\\n'; True."""
+    """REDIS-02 -NOAUTH: mock recv -> b'-NOAUTH Authentication required\\r\\n'; "NOAUTH"."""
     mock_sock = MagicMock()
     mock_sock.recv.return_value = b"-NOAUTH Authentication required\r\n"
     mock_sock.__enter__ = MagicMock(return_value=mock_sock)
@@ -48,10 +48,10 @@ def test_detect_redis_plaintext_noauth():
     with patch("socket.create_connection", return_value=mock_sock):
         result = _detect_redis_plaintext("r.example.com", 6379)
 
-    assert result is True, f"Expected True for -NOAUTH response, got {result!r}"
+    assert result == "NOAUTH", f"Expected NOAUTH for -NOAUTH response, got {result!r}"
 
 
-def _detect_with_reply(reply: bytes) -> bool:
+def _detect_with_reply(reply: bytes):
     mock_sock = MagicMock()
     mock_sock.recv.return_value = reply
     mock_sock.__enter__ = MagicMock(return_value=mock_sock)
@@ -68,28 +68,33 @@ def test_detect_redis_plaintext_array_prefix():
     PING with an array, so a '*' reply is some other line protocol.
     """
     result = _detect_with_reply(b"*1\r\n$4\r\nPING\r\n")
-    assert result is False, f"Expected False for *array reply, got {result!r}"
+    assert result is None, f"Expected None for *array reply, got {result!r}"
 
 
 def test_detect_redis_plaintext_pop3_greeting_is_not_redis():
     """Phase 265 D-13: a POP3 '+OK' greeting is not a Redis PING reply."""
-    assert _detect_with_reply(b"+OK POP3 server ready\r\n") is False
+    assert _detect_with_reply(b"+OK POP3 server ready\r\n") is None
 
 
 def test_detect_redis_plaintext_err_reply_is_not_redis():
     """Phase 265 D-13: a generic '-ERR' line is not a Redis PING reply."""
-    assert _detect_with_reply(b"-ERR unknown command\r\n") is False
+    assert _detect_with_reply(b"-ERR unknown command\r\n") is None
 
 
 def test_detect_redis_plaintext_denied_is_redis():
     """Phase 265 D-13: protected-mode -DENIED is a real Redis PING reply."""
     assert _detect_with_reply(
         b"-DENIED Redis is running in protected mode\r\n"
-    ) is True
+    ) == "DENIED"
+
+
+def test_detect_redis_plaintext_noperm_is_none():
+    """Phase 277 D-07: -NOPERM stays outside the recognised replies."""
+    assert _detect_with_reply(b"-NOPERM this user has no permissions\r\n") is None
 
 
 def test_detect_redis_plaintext_garbage_data():
-    """REDIS-02 garbage: mock recv -> b'\\x00garbage'; _detect_redis_plaintext returns False."""
+    """REDIS-02 garbage: mock recv -> b'\\x00garbage'; _detect_redis_plaintext returns None."""
     mock_sock = MagicMock()
     mock_sock.recv.return_value = b"\x00garbage"
     mock_sock.__enter__ = MagicMock(return_value=mock_sock)
@@ -98,15 +103,15 @@ def test_detect_redis_plaintext_garbage_data():
     with patch("socket.create_connection", return_value=mock_sock):
         result = _detect_redis_plaintext("r.example.com", 6379)
 
-    assert result is False, f"Expected False for garbage response, got {result!r}"
+    assert result is None, f"Expected None for garbage response, got {result!r}"
 
 
 def test_detect_redis_plaintext_connection_refused():
-    """REDIS-02 ConnectionRefused: create_connection raises; _detect_redis_plaintext returns False."""
+    """REDIS-02 ConnectionRefused: create_connection raises; _detect_redis_plaintext returns None."""
     with patch("socket.create_connection", side_effect=ConnectionRefusedError()):
         result = _detect_redis_plaintext("r.example.com", 6379)
 
-    assert result is False, f"Expected False on ConnectionRefusedError, got {result!r}"
+    assert result is None, f"Expected None on ConnectionRefusedError, got {result!r}"
 
 
 def test_scan_one_redis_6379_emits_redis_plain():
@@ -377,9 +382,12 @@ def test_scan_redis_targets_port_overrides_no_duplicate_on_default_port():
     with patch("quirk.scanner.broker_scanner.scan_one_redis", side_effect=fake_scan_one):
         scan_redis_targets(hosts=["h"], port_overrides={"h": [6379]})
 
+    # Phase 277 D-23: still one plaintext probe (the legacy None mode, not a
+    # second one), now plus one TLS probe, because the operator listed the port
+    # and nothing else asks TLS there.
     port_6379_hits = [p for p in probed if p[1] == 6379]
-    assert len(port_6379_hits) == 1, f"Expected exactly one probe of duplicated default port, got {port_6379_hits}"
-    assert port_6379_hits[0][2] is None
+    assert sorted(m or "" for _h, _p, m in port_6379_hits) == ["", "tls"], port_6379_hits
+    assert [m for _h, _p, m in port_6379_hits].count(None) == 1
 
 
 def test_scan_redis_targets_foreign_family_port_no_crash():

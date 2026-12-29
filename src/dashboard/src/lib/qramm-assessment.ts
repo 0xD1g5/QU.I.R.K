@@ -91,6 +91,85 @@ export function dimensionStateFromAnswered(
     : "self-assessed"
 }
 
+// Phase 279 plan 07 (D-12): a dimension's display state from ALL of its compliance rows. Rows of
+// one dimension may differ since the state is per practice area (an unanswered area reads Not
+// assessed beside answered ones), so the first row says nothing about the dimension. Any stale
+// row gives stale; else the first assessed state (scanner-measured or self-assessed); else
+// not-assessed, which is also the answer when the dimension has no rows at all.
+export function dimensionStateFromRows(
+  rows: ReadonlyArray<{ dimension: string; coverage_status?: QRAMMRowCoverageStatus | null }>,
+  dimension: string,
+): AssessmentState {
+  let assessed: AssessmentState | null = null
+  for (const row of rows) {
+    if (row.dimension !== dimension) continue
+    const state = stateFromCoverageStatus(row.coverage_status)
+    if (state === "stale") return "stale"
+    if (assessed === null && state !== "not-assessed") assessed = state
+  }
+  return assessed ?? "not-assessed"
+}
+
+// Phase 279 D-22, D-25 (QRAMM-23): why a dimension score reads 0. A dimension takes its lowest
+// practice area, so one area with no answered question sets the dimension's score to exactly 0.
+// The score rule is unchanged; this only explains it. One sentence, the same on the Scorecard,
+// /print and the Compliance Map. Areas are listed in numeric order, once each; the same text
+// serves one area. Null for none.
+export function unansweredAreasSentence(areas: readonly string[]): string | null {
+  const unique = [...new Set(areas)]
+  if (unique.length === 0) return null
+  const key = (a: string) => a.split(".").map((n) => Number(n))
+  unique.sort((a, b) => {
+    const [a1, a2] = key(a)
+    const [b1, b2] = key(b)
+    return a1 - b1 || a2 - b2
+  })
+  return `Unanswered practice areas count as 0 and set their dimension's score to 0: ${unique.join(", ")}.`
+}
+
+// The areas the sentence names: unanswered areas of dimensions that are assessed and not stale
+// (a stale dimension's score no longer describes its answers; a wholly unanswered dimension shows
+// no score at all). `areas` carries one entry per practice area.
+export function unansweredAreasInAssessedDimensions(
+  areas: ReadonlyArray<{ dimension: string; area: string; answered: boolean }>,
+  stateByDimension: Readonly<Record<string, AssessmentState>>,
+): string[] {
+  const out: string[] = []
+  for (const a of areas) {
+    if (a.answered) continue
+    const state = stateByDimension[a.dimension]
+    if (state === "scanner-measured" || state === "self-assessed") out.push(a.area)
+  }
+  return out
+}
+
+// The same list from compliance rows (/print and the Compliance Map): a pending row is an area with
+// no answer. Only when some row carries a score (a saved score exists); an unscored session
+// explains nothing.
+export function unansweredAreasFromRows(
+  rows: ReadonlyArray<{
+    dimension: string
+    practice_area: string
+    relevance_score: number | null
+    coverage_status?: QRAMMRowCoverageStatus | null
+  }>,
+): string[] {
+  if (!rows.some((r) => typeof r.relevance_score === "number")) return []
+  const states: Record<string, AssessmentState> = {}
+  for (const d of new Set(rows.map((r) => r.dimension))) states[d] = dimensionStateFromRows(rows, d)
+  const byArea = new Map<string, { dimension: string; area: string; answered: boolean }>()
+  for (const r of rows) {
+    const answered = r.coverage_status !== "pending"
+    const seen = byArea.get(r.practice_area)
+    byArea.set(r.practice_area, {
+      dimension: r.dimension,
+      area: r.practice_area,
+      answered: (seen?.answered ?? true) && answered,
+    })
+  }
+  return unansweredAreasInAssessedDimensions([...byArea.values()], states)
+}
+
 export const ASSESSMENT_LABEL: Record<AssessmentState, string> = {
   "scanner-measured": "Scanner-measured",
   "self-assessed": "Self-assessed",
@@ -114,7 +193,7 @@ export const ASSESSMENT_PRINT_CLASS: Record<AssessmentState, "tier-scanner" | "t
 }
 
 export const QRAMM_COVERAGE_SENTENCE =
-  'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".'
+  'CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".'
 
 export function notAssessedCountLabel(n: number): string {
   return n === 1 ? "1 dimension not assessed" : `${n} dimensions not assessed`

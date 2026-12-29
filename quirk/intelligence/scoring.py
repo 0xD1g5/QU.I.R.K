@@ -73,8 +73,41 @@ from quirk.severity_bands import (
 # by D-02; ledger 261224-fuzz-finding-count-counts-unmarked-stored-rows). It is
 # 4.2 and not 5.0 because the curve, the weights and the ceilings are unchanged
 # (265 D-18's rule: a stored row now scores differently).
-SCORING_VERSION = "4.2"
-SCORING_VERSION_NOTE = "scoring v4.2 — not comparable with v4.1 or earlier scores"
+#
+# Phase 278 (D-22) bumped this 4.2 -> 4.3. 4.2 shipped in v5.34. The curve, the
+# remaining weights and the ceilings are unchanged; what changed is which stored
+# rows reach a ceiling or a counter, so one estate scores differently under the
+# same arithmetic (265 D-18's rule: a stored row now scores differently). The
+# measured movement is in
+# .planning/phases/278-openapi-findings-scoring-4-3/278-SCORE-MOVEMENT.md. The rule changes:
+#   - D-04, D-05, D-07: a plaintext server declared in an OpenAPI spec is a HIGH finding, and
+#     an operation without authentication is a MEDIUM one, on both derivers; a loopback server
+#     is an INFO row. They reach the existing ceilings, so a stored spec rescores lower.
+#   - D-09, D-10, D-31: the two agility terms agility_openapi_plaintext_ratio and
+#     agility_fuzz_crypto_posture_ratio are removed (precedent agility_has_ecdsa_bonus, Phase
+#     234); the severity ceiling is the one charge for these facts, so a row that raises no
+#     finding moves nothing. A config that still sets either weight loads without error.
+#   - D-18, D-19, D-35, D-40: a broker or email TLS row whose complete suite check found a weak
+#     accepted suite raises "Weak cipher suite on broker/email TLS endpoint" (HIGH) also when
+#     the stored suite is better, on the one shared predicate, and a verdict `weak` with no
+#     version is a TLS row (the weak-cipher charge), never a plaintext or STARTTLS-missing one.
+#     The suites that cost points without a finding (NULL, anonymous, EXPORT, DES, 3DES, RC4,
+#     RC2, IDEA, MD5) are now named by a finding. D-56 (a reset, close or timeout is no
+#     refusal), D-57 (a port no worker was free for is NOT_ASSESSED) and D-60 change what is
+#     stored and when a finding closes; they move no score by themselves (measured).
+#   - D-12, D-13, D-14, D-15, D-33, D-43, D-58: every identity counter reads its row through the
+#     predicate its finding uses (S/MIME: one certificate once, identified by its SHA-256
+#     fingerprint and else by serial; AD CS: delimited tokens, weak-RSA CA keys counted, a
+#     scan_error row is no identity evidence; DNSSEC: NSEC and DS-MISMATCH counted, KSK and ZSK
+#     of one zone once). A directory that reported no AD CS container is neither a failure nor
+#     a pass: its error row and its four coverage-gap rows cost nothing, and an estate with
+#     nothing else to measure has no computed score.
+#   - D-55: the CLI report, its score and its exports now contain the REST fuzz findings the
+#     dashboard always showed, so a CLI score of a --fuzz scan equals the dashboard's.
+#   - D-61: a mail port that limits connections (it connected, then answered no TLS probe) is
+#     no observation: no STARTTLS-missing or plaintext charge, no finding, no closure.
+SCORING_VERSION = "4.3"
+SCORING_VERSION_NOTE = "scoring v4.3 — not comparable with v4.2 or earlier scores"
 
 # Phase 188 SCORE-06 / plan 188-03: the once-composed not-computed statement
 # lives in quirk.reports.content_model, NOT here — html_renderer.py,
@@ -187,9 +220,15 @@ SCORE_WEIGHTS: Dict[str, float] = {
     # 999.115 C precedent; tests/test_score_weights_invariant.py records it.
     "agility_pqc_hybrid_bonus": 8.0,   # Phase 90 PQC-03 — X25519MLKEM768 ceiling anchor
     "agility_weak_jwt_alg_ratio": 6.0,      # Phase 94 SCORE-01 — alg:none / quantum-vulnerable alg in bearer token
-    "agility_openapi_plaintext_ratio": 4.0, # Phase 94 SCORE-01 — OpenAPI spec declares http:// servers
+    # "agility_openapi_plaintext_ratio" (4.0) was REMOVED by Phase 278 D-09 (SCORE-29): a plaintext
+    # server the spec declares is now a HIGH finding, and the severity ceiling is the one path that
+    # charges it. The term charged the same fact a second time. A config that still sets the key
+    # loads silently and changes nothing (D-31): the scorer reads only the keys it has terms for.
     "agility_codesign_weak_algo_ratio": 6.0,  # Phase 95 SCORE-01 — code-signing cert weak algo (RSA<2048/EC<256/SHA-1)
-    "agility_fuzz_crypto_posture_ratio": 4.0,  # Phase 96 SCORE-01 — active REST fuzz CRITICAL/HIGH crypto-posture findings
+    # "agility_fuzz_crypto_posture_ratio" (4.0) was REMOVED by Phase 278 D-09/D-10 (SCORE-29): a REST
+    # fuzz finding is charged once, by the severity ceiling. The term read the STORED severity of
+    # the row, so a stored row that raises no finding (no observed marker, Phase 271) cost points
+    # with nothing to read, and a row that does raise one cost them twice.
 }
 
 PROFILE_MULTIPLIERS: Dict[str, Dict[str, float]] = {
@@ -532,6 +571,7 @@ def _identity_assessed(
     protocol_counts: Mapping[str, Any],
     placeholders: int = 0,
     kerberos_errors: int = 0,
+    adcs_not_assessed: int = 0,
 ) -> bool:
     """identity_trust was assessed iff a certificate was observed or any
     identity protocol produced real evidence.
@@ -560,6 +600,8 @@ def _identity_assessed(
                 0,
                 value - max(0, _as_int(placeholders)) - max(0, _as_int(kerberos_errors)),
             )
+        elif k == "ADCS":
+            value = max(0, value - max(0, _as_int(adcs_not_assessed)))
         total += value
     return total > 0
 
@@ -750,13 +792,13 @@ def compute_readiness_score(
         ("mTLS enforcement signals", (w["identity_mtls_ratio_bonus"] if mtls_present_count > 0 else 0.0)),
         ("RC4/DES Kerberos etypes detected", -_count_curve(kerberos_weak_count) * w["identity_kerberos_weak_etype_ratio"]),
         ("Weak SAML signing key", -_count_curve(saml_weak_count) * w["identity_saml_weak_signing_ratio"]),
-        ("Weak DNSSEC signing algorithm", -_count_curve(dnssec_weak_count) * w["identity_dnssec_weak_algo_ratio"]),
+        ("Weak DNSSEC signing or chain of trust", -_count_curve(dnssec_weak_count) * w["identity_dnssec_weak_algo_ratio"]),
         ("Weak S/MIME signing", -_count_curve(smime_weak_signing_count) * w["identity_smime_weak_signing_count"]),
         ("Expired S/MIME cert", -_count_curve(smime_expired_count) * w["identity_smime_expired_count"]),
         ("Weak S/MIME key",     -_count_curve(smime_weak_key_count) * w["identity_smime_weak_key_count"]),
         ("Weak AD CS template",         -_count_curve(adcs_weak_template_count) * w["identity_adcs_weak_template_count"]),
         ("AD CS template misconfig",    -_count_curve(adcs_misconfig_count)     * w["identity_adcs_misconfig_count"]),
-        ("Weak AD CS signing algo",     -_count_curve(adcs_weak_signing_count)  * w["identity_adcs_weak_signing_count"]),
+        ("Weak AD CS CA key or signature",  -_count_curve(adcs_weak_signing_count)  * w["identity_adcs_weak_signing_count"]),
         ("AD CS coverage gap (ESC4/5/7/8)", -_count_curve(adcs_coverage_gap_count) * w["identity_adcs_coverage_gap_count"]),
     ]
     identity_trust_score, identity_trust_drivers = _apply_weighted_impacts(identity_trust_impacts)
@@ -809,15 +851,13 @@ def compute_readiness_score(
             ("Post-quantum key exchange or certificate key", w["agility_pqc_hybrid_bonus"])
         )
 
-    # Phase 94 SCORE-01: bearer-token weak alg and OpenAPI plaintext signals
+    # Phase 94 SCORE-01: bearer-token weak algorithm signal. (Phase 278 D-09: the OpenAPI plaintext
+    # term that sat beside it is gone, the HIGH finding's ceiling charges that fact.)
     bearer_weak_jwt_alg = max(0, _as_int(evidence.get("bearer_token_weak_alg_count", 0)))
-    openapi_plaintext = max(0, _as_int(evidence.get("openapi_plaintext_server_count", 0)))
-    agility_impacts.extend([
+    agility_impacts.append(
         ("Bearer token weak algorithm",
-         -_count_curve(bearer_weak_jwt_alg) * w["agility_weak_jwt_alg_ratio"]),
-        ("OpenAPI plaintext servers (http://)",
-         -_count_curve(openapi_plaintext) * w["agility_openapi_plaintext_ratio"]),
-    ])
+         -_count_curve(bearer_weak_jwt_alg) * w["agility_weak_jwt_alg_ratio"])
+    )
 
     # Phase 95 SCORE-01: code-signing cert weak algorithm agility signal
     codesign_weak = max(0, _as_int(evidence.get("codesign_weak_algo_count", 0)))
@@ -826,12 +866,8 @@ def compute_readiness_score(
          -_count_curve(codesign_weak) * w["agility_codesign_weak_algo_ratio"])
     )
 
-    # Phase 96 SCORE-01: active REST fuzz CRITICAL/HIGH crypto-posture findings agility signal
-    fuzz_findings = max(0, _as_int(evidence.get("fuzz_finding_count", 0)))
-    agility_impacts.append(
-        ("Active REST fuzz crypto-posture findings",
-         -_count_curve(fuzz_findings) * w["agility_fuzz_crypto_posture_ratio"])
-    )
+    # Phase 96 SCORE-01's active REST fuzz term is gone (Phase 278 D-09/D-10): the finding's
+    # severity ceiling is the only path, so a stored fuzz row that raises no finding moves nothing.
 
     agility_score, agility_drivers = _apply_weighted_impacts(agility_impacts)
 
@@ -894,6 +930,7 @@ def compute_readiness_score(
         protocol_counts,
         placeholders=max(0, _as_int(evidence.get("kerberos_placeholder_count", 0))),
         kerberos_errors=max(0, _as_int(evidence.get("kerberos_scan_error_count", 0))),
+        adcs_not_assessed=max(0, _as_int(evidence.get("adcs_not_assessed_count", 0))),
     )
     dar_assessed = _dar_assessed(protocol_counts)
     motion_assessed = _motion_assessed(

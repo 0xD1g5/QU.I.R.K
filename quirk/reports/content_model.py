@@ -383,6 +383,44 @@ FALLBACK_QUANTUM_RISK: str = (
     " adversaries. Migrate to NIST-approved post-quantum algorithms per NIST IR 8547."
 )
 
+# Phase 279 D-08/D-18: the class that goes with each quantum_risk sentence. It is read
+# together with the sentence (``quantum_risk_for``), never looked up from a title or from the
+# sentence by a consumer. Same key set as ALGO_IMPACT_MAP: a test fails when they differ, so a
+# new crypto class cannot ship without a class decision.
+QUANTUM_RISK_VULNERABLE: str = "Vulnerable"
+QUANTUM_RISK_AT_RISK: str = "At Risk"
+
+QUANTUM_RISK_CLASS_MAP: Dict[str, Optional[str]] = {
+    "RSA": QUANTUM_RISK_VULNERABLE,
+    "ECC": QUANTUM_RISK_VULNERABLE,
+    "ECDSA": QUANTUM_RISK_VULNERABLE,
+    "DH": QUANTUM_RISK_VULNERABLE,
+    "DSA": QUANTUM_RISK_VULNERABLE,
+    "WEAK_HASH": QUANTUM_RISK_AT_RISK,
+    "MD5": QUANTUM_RISK_AT_RISK,
+    "SHA1": QUANTUM_RISK_AT_RISK,
+    "SHA-1": QUANTUM_RISK_AT_RISK,
+    "WEAK_KEY_EXCHANGE": QUANTUM_RISK_AT_RISK,
+    "DHE_EXPORT": QUANTUM_RISK_AT_RISK,
+    "RC4": QUANTUM_RISK_AT_RISK,
+    "3DES": QUANTUM_RISK_AT_RISK,
+    "DES": QUANTUM_RISK_AT_RISK,
+    # Operational expiry, not a quantum or weak-crypto fact: no class.
+    "CODESIGN_EXPIRY": None,
+    "CODESIGN_APPROACHING_EXPIRY": None,
+}
+
+
+def quantum_risk_for(crypto_class: Optional[str]) -> tuple[str, Optional[str]]:
+    """``(quantum_risk sentence, quantum_risk_class)`` for one crypto class.
+
+    One statement sets both (D-18). An unmatched class gets the fallback sentence and no class.
+    """
+    if crypto_class and crypto_class in ALGO_IMPACT_MAP:
+        return ALGO_IMPACT_MAP[crypto_class][2], QUANTUM_RISK_CLASS_MAP.get(crypto_class)
+    return FALLBACK_QUANTUM_RISK, None
+
+
 # Phase 99 D-04/CTX-02: centralized remediation catalog — same key set as ALGO_IMPACT_MAP.
 # Keys mirror ALGO_IMPACT_MAP — same key set, ordered identically.
 # All copy verbatim from 99-UI-SPEC.md §Per-Finding Remediation Catalog (locked).
@@ -608,6 +646,14 @@ NOT_COMPUTED_STATEMENT = (
     "Readiness score not computed — no domain had assessable evidence."
 )
 
+# Phase 278 D-16 (SCORE-31): the fixed reason /api/scan/latest returns when
+# evidence building or scoring raised. A different fact from the statement
+# above (zero domains assessed): this one means the server failed. Fixed text
+# so no exception text can reach a browser.
+SCORE_FAILED_STATEMENT = (
+    "Score not computed: scoring failed on the server; see the server log."
+)
+
 
 def dump_score_strings_json() -> str:
     """188 review WR-05 — generator for src/dashboard/src/lib/score-strings.json.
@@ -629,6 +675,7 @@ def dump_score_strings_json() -> str:
 
     payload = {
         "not_computed_statement": NOT_COMPUTED_STATEMENT,
+        "score_failed_statement": SCORE_FAILED_STATEMENT,
         "medium_ceiling_reason_template": MEDIUM_CEILING_REASON_TEMPLATE,
         "generated_by": "quirk.reports.content_model.dump_score_strings_json",
     }
@@ -1126,7 +1173,13 @@ __all__ = [
     # Phase 99 CTX-01/CTX-02: per-finding context catalog + fallback
     "REMEDIATION_CATALOG",
     "FALLBACK_QUANTUM_RISK",
+    # Phase 279 D-08/D-18: the class that goes with each sentence
+    "QUANTUM_RISK_CLASS_MAP",
+    "QUANTUM_RISK_VULNERABLE",
+    "QUANTUM_RISK_AT_RISK",
+    "quantum_risk_for",
     "NOT_COMPUTED_STATEMENT",
+    "SCORE_FAILED_STATEMENT",
     "LIVENESS_PRIVILEGE_FALLBACK_LINE",
     "effective_score_divisor",
     "effective_domain_counts",

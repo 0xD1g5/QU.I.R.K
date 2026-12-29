@@ -377,16 +377,21 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 
 > **Profile name note:** The Docker Compose profile is `dnssec` (compose is the source of truth). The v3 oracle used the service name `bind9` — that was a drift error, corrected here.
 
-The lab serves four zones from `bind9/zones.conf`; keys and denial-of-existence records come from
-`bind9/generate-zones.sh`.
+The lab serves one parent zone, `chaos.local`, and four signed or unsigned child zones from
+`bind9/zones.conf`. The zone files under `bind9/zones/` are written by `bind9/generate-zones.sh`
+when the image is built, with fresh keys each time, so **key tags change on every regeneration and
+no oracle quotes one**. A container that is already running keeps the zones it was built with:
+rebuild the image (`./lab.sh up --build`, or `docker compose --profile dnssec up -d --build`) to
+pick up new zones. `tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline.
 
-| Zone | Algorithm | Algorithm ID | Denial of existence | Expected Finding (dashboard title) | Severity |
-|------|-----------|-------------|---------------------|-----------------------------------|----------|
-| weak.chaos.local | RSASHA1 | 5 | NSEC | `DNSSEC: RSASHA1` (SHA-1 collision-vulnerable) | CRITICAL |
-| weak.chaos.local | — | — | NSEC | `DNSSEC: NSEC` (zone enumeration by walking) | MEDIUM |
-| unsigned.chaos.local | NONE | — | — | `DNSSEC: NONE` (unsigned zone, responses unauthenticated) | HIGH |
-| safe.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | (none — clean baseline) | — |
-| broken.chaos.local | ECDSAP256SHA256 | 13 | — | DS key-tag mismatch (`DNSSEC: DS MISMATCH`, HIGH) — not asserted here: the DS record sits at the zone apex rather than in a parent zone, and no lab run has confirmed the scanner reads it | — |
+| Zone | Algorithm | Algorithm ID | Denial of existence | DS in `chaos.local` | Expected Finding (dashboard title) | Severity |
+|------|-----------|-------------|---------------------|---------------------|-----------------------------------|----------|
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: RSASHA1` (SHA-1 collision-vulnerable) | CRITICAL |
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: NSEC` (zone enumeration by walking) | MEDIUM |
+| weak.chaos.local | RSASHA1 | 5 | NSEC | SHA-1 digest | `DNSSEC: SHA1 DS` (the DS record uses a SHA-1 digest) | HIGH |
+| unsigned.chaos.local | NONE | — | — | none | `DNSSEC: NONE` (unsigned zone, responses unauthenticated) | HIGH |
+| safe.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | SHA-256 digest matching the key | (none — clean baseline) | — |
+| broken.chaos.local | ECDSAP256SHA256 | 13 | NSEC3 | digest of a key the zone does not publish | `DNSSEC: DS MISMATCH` (DS key tag matches no DNSKEY) — the only finding | HIGH |
 
 **CBOM note (Phase 255):** the CBOM classifier rates DNSSEC algorithms 13 (`ECDSAP256SHA256`) and
 14 (`ECDSAP384SHA384`) at NIST level 0, so their algorithm components are labelled
@@ -403,13 +408,26 @@ connectors:
     - weak.chaos.local
     - unsigned.chaos.local
     - safe.chaos.local
+    - broken.chaos.local
   dnssec_resolver: "127.0.0.1:15353"
 ```
 ```
 docker compose --profile dnssec up -d && sleep 5
 quirk --config config.yaml
 ```
-**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive 1 CRITICAL (`DNSSEC: RSASHA1`) and 1 MEDIUM (`DNSSEC: NSEC`) finding for weak.chaos.local and 1 HIGH (`DNSSEC: NONE`) finding for unsigned.chaos.local; safe.chaos.local (ECDSAP256SHA256 + NSEC3) produces none. The dashboard lists them on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
+**Expected:** the DNSSEC scanner records endpoint rows for each zone on port 15353 (protocol `DNSSEC`). Both the report and the dashboard derive, from the live run of 2026-12-27 (Phase 276, evidence `276-evidence/live-lab/findings-summary.txt`, report list equal to the dashboard list), these five findings and no other (one CRITICAL, three HIGH, one MEDIUM):
+
+| Host | Port | Severity | Title |
+|------|------|----------|-------|
+| weak.chaos.local | 15353 | CRITICAL | `DNSSEC: RSASHA1` |
+| weak.chaos.local | 15353 | HIGH | `DNSSEC: SHA1 DS` |
+| weak.chaos.local | 15353 | MEDIUM | `DNSSEC: NSEC` |
+| unsigned.chaos.local | 15353 | HIGH | `DNSSEC: NONE` |
+| broken.chaos.local | 15353 | HIGH | `DNSSEC: DS MISMATCH` |
+
+`safe.chaos.local` (ECDSAP256SHA256 + NSEC3, DS matching its key) gives none, and `broken.chaos.local` gives exactly one title. There is no "DNSSEC checks not completed" finding in this lab; one would mean a regression (a parent that did not answer the DS or NSEC query). The dashboard lists the findings on the Identity page and in its findings list (`/api/scan/latest`), and the CLI writes the same findings to `findings-*.json` from the shared identity evaluator (Phase 256). A key-signing and a zone-signing key on one weak algorithm give one finding, not two.
+
+**What this lab does and does not prove about DS (D-27).** The lab's single BIND server hosts the parent `chaos.local` and every child, so it shows the DS findings (`SHA1 DS`, `DS MISMATCH`) end to end but is **not** the proof that the scanner reads DS from the parent zone: the same server would answer a DS query asked of the child's own name too. The proof is the unit tests with a separate parent and child server, `tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone` and `::test_ds_at_the_child_is_never_used`.
 
 **A zone that answers SERVFAIL is not an unsigned zone (Phase 257).** Only a DNSKEY answer with
 rcode NOERROR and no DNSKEY record is an unsigned zone, so only `unsigned.chaos.local` may give
@@ -419,13 +437,6 @@ per-target error row (port 0, protocol `ERROR`), which both surfaces show as an 
 "Informational protocol observation" and which counts as one scan error; when no zone answered the
 DNSSEC phase is skipped with reason `unexpected-response` (one `ADVISORY` row; the report shows the
 INFO "Connector skipped — no target answered" and the dashboard shows no finding).
-
-**Live state (known lab defect, not a scanner result):** BIND currently refuses to load the
-`weak`, `safe` and `broken` zone files (their placeholder key and signature records fail to
-parse), so those zones answer SERVFAIL and only `unsigned.chaos.local` loads. Until the zone files
-are fixed, a run against this lab gives the HIGH `DNSSEC: NONE` for `unsigned.chaos.local` and one
-INFO error row per configured failing zone, and none of the `weak.chaos.local` findings in the
-table above. Before Phase 257 each failing zone was misreported as a HIGH `DNSSEC: NONE`.
 
 **Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
 
@@ -500,6 +511,28 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > full scan stored the `etype:18` row under `QUIRK.LAB`. The first live run the same day got a
 > realm-unknown row because the rootDSE read used a subtree search, which Samba rejects; it is now a
 > base-scope search.
+
+> **Live result, 2026-12-27 (Phase 276, scratch ports, names `dc.*` mapped to `127.0.0.1`, KDC on
+> `127.0.0.1:18088` and LDAP on `18389`; three runs per case, old scanner and new scanner).** The real
+> realm is `QUIRK.LAB`. Evidence is in the phase directory, not in this repo.
+>
+> | Case | Old scanner | New scanner |
+> |---|---|---|
+> | Host name whose last two labels are the real realm | `etype:18` under `QUIRK.LAB`, 3 of 3 | the same, 3 of 3, no extra probe |
+> | IP target `127.0.0.1` | `etype:18` under `QUIRK.LAB`, 3 of 3 | the same, 3 of 3 (one run waited out a dropped request) |
+> | Host name with a wrong first guess (`dc.quirk.corp.com`, first realm `CORP.COM`) | `kerberos-etypes-unavailable-principal-unknown` under `CORP.COM`, 3 of 3 | one run `etype:18` under `QUIRK.LAB`, found through the rootDSE; one `kerberos-unreachable` (dropped requests); one principal unknown under `CORP.COM` with `realms_tried` showing `QUIRK.LAB` unreachable |
+> | Wrong first guess, account that does not exist | principal unknown under `CORP.COM`, 3 of 3 | principal unknown under `QUIRK.LAB` with `realms_tried`, 2 of 3; one `kerberos-unreachable` |
+> | IP address with nothing listening | `kerberos-unreachable`, "realm unknown ...", 3 of 3 | `kerberos-unreachable`, "the KDC did not answer ...", 3 of 3 |
+>
+> **Samba answers an unknown realm with error 6 and echoes the realm it was asked**, so the reply
+> and the placeholder reply name nothing here; the realm is found through the rootDSE. **This lab KDC
+> drops about half of all requests**: 48 tries per leg, interleaved old and new scanner, gave TCP
+> zero-byte closes 26 of 48 (old) against 27 of 48 (new) and UDP timeouts 22 of 48 against 21 of 48. The
+> rates are the same for both scanners, so the lab drops requests, not the scanner, and one run can
+> still miss the realm. More realms tried means more chances to meet a drop.
+> **Not measured:** the reply shapes of a real Microsoft Active Directory domain controller (error 68
+> naming the real realm). Only Samba was run live; the Microsoft and MIT shapes are covered by tests
+> that replay those replies.
 
 | Port | Service | Etype ID | Etype Name | Expected Row | Severity |
 |-----:|---------|---------|-----------|-----------------|----------|
@@ -980,7 +1013,7 @@ PROFILE_ARGS="--profile vault" ./lab.sh up
 
 ## Profile: email
 
-*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot defaults to TLS 1.3 → no weak-cipher finding without explicit pin (caveat). Expected total: 3 HIGH (weak-cipher: 25/465/587) + 1 MEDIUM (STARTTLS-downgrade: 25).*
+*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25); live-measured 2026-12-28 (Phase 278-09). Before Phase 278: 3 HIGH + 1 MEDIUM.*
 
 ```bash
 PROFILE_ARGS="--profile email" ./lab.sh up
@@ -994,10 +1027,10 @@ by `lab.sh` on first `up` (D-12); no manual `make certs` step is required.
 | 30025 | postfix-email (smtp) | SMTP-STARTTLS | `protocol=SMTP-STARTTLS, service_detail=SMTP-STARTTLS:25`; risk: "STARTTLS downgrade risk on SMTP" (MEDIUM, EMAIL-08) + "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 25 |
 | 30465 | postfix-email (smtps) | SMTPS | `protocol=SMTPS, service_detail=SMTPS:465`; risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 465 |
 | 30587 | postfix-email (submission) | SMTP-STARTTLS | `protocol=SMTP-STARTTLS, service_detail=SMTP-STARTTLS:587`; risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09) | Container port 587 |
-| 30143 | dovecot-email (imap) | IMAP-STARTTLS | `protocol=IMAP-STARTTLS, service_detail=IMAP-STARTTLS:143`; no weak-cipher finding by default | Container port 143; TLS 1.3 default |
-| 30993 | dovecot-email (imaps) | IMAPS | `protocol=IMAPS, service_detail=IMAPS:993`; no weak-cipher finding by default | Container port 993; TLS 1.3 default |
-| 30110 | dovecot-email (pop3) | POP3-STARTTLS | `protocol=POP3-STARTTLS, service_detail=POP3-STARTTLS:110`; no weak-cipher finding by default | Container port 110; TLS 1.3 default |
-| 30995 | dovecot-email (pop3s) | POP3S | `protocol=POP3S, service_detail=POP3S:995`; no weak-cipher finding by default | Container port 995; TLS 1.3 default |
+| 30143 | dovecot-email (imap) | IMAP-STARTTLS | `protocol=IMAP-STARTTLS, service_detail=IMAP-STARTTLS:143`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 143; TLS 1.3 default |
+| 30993 | dovecot-email (imaps) | IMAPS | `protocol=IMAPS, service_detail=IMAPS:993`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 993; TLS 1.3 default |
+| 30110 | dovecot-email (pop3) | POP3-STARTTLS | `protocol=POP3-STARTTLS, service_detail=POP3-STARTTLS:110`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 110; TLS 1.3 default |
+| 30995 | dovecot-email (pop3s) | POP3S | `protocol=POP3S, service_detail=POP3S:995`; `tls_suite_check=weak`, risk: "Weak cipher suite on email TLS endpoint" (HIGH, EMAIL-09; stored suite TLS 1.3, `TLS_RSA_WITH_AES_*_CBC_SHA` named) | Container port 995; TLS 1.3 default |
 
 **Reference:** Scanner: `quirk/scanner/email_scanner.py`. Risk titles from `risk_engine.evaluate_email_endpoints`. Detail + TLS 1.3 caveat in `labs/email/expected_results.md`.
 
@@ -1007,6 +1040,16 @@ requirement LAB-03 ("smtp-starttls coverage"). The scanner emits
 port when the email profile is running. No standalone `smtp-starttls` service exists —
 this coverage is intentional per decision D-01 (already-covered closure). Requirement
 LAB-03 is closed as covered by the `email` profile.
+
+**Phase 278-09 live measurement (2026-12-28).** The pipeline reaches only the standard mail ports, so the scan used own
+containers of this lab's images on 127.0.0.1:25/465/587/143/993/110/995. Rows: Postfix TLSv1.2
+`TLS_RSA_WITH_ARIA_256_GCM_SHA384` with 12 weak names, verdict `weak`; Dovecot TLSv1.3
+`TLS_CHACHA20_POLY1305_SHA256`, verdict `weak`, names `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`.
+A server fixed to TLS 1.2 ECDHE-AES-GCM plus TLS 1.3 gets verdict `clean` and the finding closes on 465, 993 and 995;
+on 25, 587, 143 and 110 closure refused in 278-09 when `scan.ports_tls` also listed those ports (an `UNKNOWN` TLS-scanner
+row beside the email row) and closed when it did not; since 278-09b (D-60) it closes with either list. Connections per port: 170 while a weak suite is found in the first step, 413
+(Postfix) and 420 (Dovecot) for a clean server; the email phase took 1.1 to 2.5 s against its 240 s deadline. Details,
+states and what was not run: `labs/email/expected_results.md`, "Live check of the suite check".
 
 **Phase 265 email rules (D-01..D-09; not exercised by this lab):**
 - **Server answers but does not offer STARTTLS** (no `STARTTLS` in the EHLO list, no `STARTTLS`
@@ -1044,13 +1087,20 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 | 29092 | kafka-broker (plaintext) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:29092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
 | 29093 | kafka-broker (TLS) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:29093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | broker_scanner.py `scan_one_kafka` |
 | 25672 | rabbitmq-broker (plaintext) | AMQP-PLAIN | `protocol=AMQP-PLAIN, service_detail=AMQP-PLAIN:25672`; risk: "Plaintext AMQP listener detected" (HIGH, RABBIT-02); only on a Connection.Start or AMQP protocol-header reply | broker_scanner.py `scan_one_rabbitmq` / `_detect_amqp_plaintext` |
-| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py `scan_one_rabbitmq` |
-| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
-| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py `_probe_redis_tls` |
+| 25671 | rabbitmq-broker (TLS) | AMQPS | `protocol=AMQPS, service_detail=AMQPS:25671`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, RABBIT-01) | broker_scanner.py `scan_one_rabbitmq`; `TLS_RSA_WITH_AES_256_CBC_SHA` |
+| 26379 | redis-broker (plaintext) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:26379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
+| 26380 | redis-broker (TLS) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:26380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | broker_scanner.py `_probe_redis_tls`; `TLS_RSA_WITH_AES_128_CBC_SHA` |
 
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Finding titles from `quirk/engine/findings_evaluator.py` (copied verbatim). Detail in `labs/broker/expected_results.md`. Expected total: 6 HIGH.
 
-**Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Known label gap (LEDGER `261110-redis-tls-row-never-recorded`): the 25671 and 26380 weak-cipher rows are stored as `KAFKA-TLS`, not `AMQPS` / `REDIS-TLS`.
+**Measured 2026-12-08 (Phase 257 A-02 / SCORE-26 / SCORE-27):** with `connectors.broker_targets` set to the six ports, the scan gives exactly the six HIGH findings above, one per port. The Kafka service mounts `labs/broker/kafka/server.properties` at `/mnt/shared/config/server.properties`, the only path `apache/kafka` reads a mounted config from; the old `/etc/kafka/server.properties` mount was ignored, so 29092/29093 had no listener and the 29092 row came from Docker's port proxy. Plaintext Kafka now needs an ApiVersions reply and plaintext AMQP a Connection.Start or protocol-header reply, so no TLS or Redis port carries a plaintext Kafka or AMQP finding. Live 2026-12-28 (Phase 277-07, HEAD dccaf2b1): the 25671 and 26380 weak-cipher rows are stored as `AMQPS` and `REDIS-TLS`, 29093 as `KAFKA-TLS`, with `sslyze_fallback` empty on all four TLS broker rows (including 39380); the label comes from the family that answered on the port. The Redis rows keep RSA key-exchange suites by IANA name (`TLS_RSA_WITH_AES_128_CBC_SHA`).
+
+**Phase 278-09 live measurement (2026-12-28, `tls_enum_mode: deep`).** The three TLS broker rows carry the complete suite
+check: 29093 and 26380 `tls_suite_check=weak` with `TLS_RSA_WITH_AES_128_CBC_SHA`, `TLS_RSA_WITH_AES_256_CBC_SHA`; 25671
+`weak` with `TLS_RSA_WITH_3DES_EDE_CBC_SHA` added. The HIGH "Weak cipher suite on broker TLS endpoint" names them. Redis
+26380 with TLS 1.3 added and the weak suites kept (run-time `CONFIG SET`) keeps the HIGH; with ECDHE-GCM suites only it
+is `clean` and the HIGH closes, while 25671 and 29093 stay open. Broker phase 230.1 s (base tree 230.1 s). Details:
+`labs/broker/expected_results.md`.
 
 **Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && ./lab.sh up --profile broker` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
 
@@ -1176,7 +1226,17 @@ docker compose --profile adcs up -d && sleep 12
 quirk --config config.yaml
 ```
 
-**Expected:** ADCS scanner returns **1 HIGH weak-signature-hash finding** (`AD CS CA certificate uses a weak signature hash`, QuirkLabCA RSA-1024 SHA-1; one finding per CA by primary reason), **1 HIGH ESC1 finding** (`AD CS certificate template allows ESC1 escalation`, BadTemplate-ESC1), **0 from SafeTemplate**, and **one INFO finding** `AD CS escalation checks not observable over LDAP` per host and port, naming the four non-LDAP-observable ESC classes (ESC4, ESC5, ESC7, ESC8 per D-80-R8); the scanner still records one LOW `coverage-gap` endpoint row per class. Since Phase 256 these are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator, and the INFO gap counts in the Identity score. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+**Expected (live run of 2026-12-27, Phase 276; evidence `276-evidence/live-lab/findings-summary.txt`, report list equal to the dashboard list):** the ADCS scanner returns exactly these three findings on `localhost` port 38910, and nothing else for the target:
+
+| Severity | Title | Names |
+|----------|-------|-------|
+| HIGH | `AD CS CA certificate uses a weak signature hash` | QuirkLabCA, signed with `sha1` (one finding per CA, by primary reason; the RSA-1024 key is the same row) |
+| HIGH | `AD CS certificate template allows ESC1 escalation` | BadTemplate-ESC1 |
+| INFO | `AD CS escalation checks not observable over LDAP` | ESC4, ESC5, ESC7, ESC8 (one finding per host and port) |
+
+Nothing comes from SafeTemplate. The scanner still records one LOW `coverage-gap` endpoint row per class; the INFO gap counts in the Identity score. These are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator. The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+
+**Two fixtures are deliberate (D-18).** The lab directory is OpenLDAP with a trimmed msPKI schema, not Active Directory. It returns the CA certificate as the attribute `cACertificate;binary` (the LDAP binary option) and its schema has no `msPKI-Minimal-Key-Size`. The scanner reads the certificate through the option and reads nothing it lacks, so the weak CA and ESC1 are found and no check is reported as lost. **If a run here ever shows `AD CS checks not completed`, that is a regression in the scanner, not a lab state.**
 
 **Ports:** `38910/tcp` (LDAP) — chosen to avoid 38900 (`smime` profile), 636 (`ldaps`), and 389 (`kerberos`). LDAPS intentionally **not** exposed in Phase 80; deferred to a Phase 82 follow-up.
 
@@ -1241,8 +1301,8 @@ to satisfy PostgreSQL's SSL key ownership requirement (Pitfall 1 in RESEARCH.md)
 
 ## Profile: redis-tls
 
-*Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — 3DES + RSA key-exchange
-ciphers, TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
+*Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — RSA key-exchange
+ciphers (3DES is configured but not offered by the pinned image), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
 `broker_scanner.py scan_redis_targets()` on host port **39380** (TLS) + **39379** (plaintext).
 Expected total: 2 HIGH findings.*
 
@@ -1252,11 +1312,11 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:6380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | 3DES-SHA + RSA-KX; tls-ciphers DES-CBC3-SHA:AES128-SHA:AES256-SHA |
-| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:6379`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
+| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored (live 2026-12-28); conf lists DES-CBC3-SHA:AES128-SHA:AES256-SHA but 3DES is not negotiated by this image |
+| 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:39379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
 
 **Weak TLS knobs (`labs/redis-tls/redis.conf` — mirrors `labs/broker/redis/redis.conf`):**
-- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — 3DES + RSA key exchange
+- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — RSA key exchange (3DES is listed but not negotiated by redis:7.4.1-alpine, live 2026-12-28)
 - `tls-protocols "TLSv1.2"` — TLS 1.2 only
 - `tls-auth-clients no` — no client certificate required
 - Both plaintext port 6379 and TLS port 6380 exposed
@@ -1504,6 +1564,12 @@ PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 - No `Strict-Transport-Security` header on any response (fixture trait; since Phase 271 not reported because the target is plain HTTP)
 
 **lab.sh note:** `_derive_all_profiles()` discovers `fuzz-target` dynamically by parsing `docker-compose.yml` — **no `ALL_PROFILES` edit to `lab.sh` was needed** (LAB-01 rationale: dynamic discovery via `yq` or `grep` fallback, per `_derive_all_profiles` at line 58 of `lab.sh`).
+
+**Phase 278-09 (2026-12-28), not run against this profile.** The lab's `fuzz-target` container was not started. A scratch check
+with a spec declaring `http://api.example.com:8080` and the fuzzer pointed at an own loopback server (a scratch launcher
+replaced the base URL) stored one OPENAPI `plaintext_server` HIGH row at api.example.com:8080 beside the `http_creds`
+REST_FUZZ row, and both derivers listed the HIGH once and no `http_creds` finding. The CLI run then failed in
+`write_reports` (offset-naive and offset-aware datetimes), so no CLI report was produced. The loopback INFO row (D-07) was not run.
 
 **Scanner validation command:** none through the CLI. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is set), so it never fuzzes the plain-HTTP port 20100, and a targets file containing `http://localhost:20100` is rejected as an invalid target. The profile can only be exercised by calling `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)` directly; the expectation below has not been reproduced.
 

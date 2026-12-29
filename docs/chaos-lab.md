@@ -445,19 +445,23 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-ldaps` for the
 
 ### 3.12 dnssec Profile (first released in 4.10.0)
 
-The `dnssec` profile ships a BIND9 authoritative nameserver pre-configured with intentionally weak DNSSEC signing — `RSASHA1` algorithm zones and an unsigned test zone — designed to exercise QU.I.R.K.'s DNS cryptography audit path. It is the canonical chaos lab target for DNSSEC weakness detection.
+The `dnssec` profile ships a BIND9 authoritative nameserver pre-configured with intentionally weak DNSSEC signing — an `RSASHA1` zone with a SHA-1 DS record, an unsigned zone, and a zone whose DS record matches no key — designed to exercise QU.I.R.K.'s DNS cryptography audit path. It is the canonical chaos lab target for DNSSEC weakness detection.
 
 | Port        | Service      | Protocol | Finding Tag                       |
 |-------------|--------------|----------|-----------------------------------|
-| 15353/udp   | bind9-dnssec | DNS/UDP  | all three DNSSEC findings, on the report and the dashboard: `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` (unsigned zone) HIGH, `DNSSEC: NSEC` MEDIUM |
+| 15353/udp   | bind9-dnssec | DNS/UDP  | all five DNSSEC findings, on the report and the dashboard: `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: SHA1 DS` HIGH, `DNSSEC: NONE` (unsigned zone) HIGH, `DNSSEC: DS MISMATCH` HIGH, `DNSSEC: NSEC` MEDIUM |
 | 15353/tcp   | bind9-dnssec | DNS/TCP  | no findings of its own: TCP only carries a retry of a truncated UDP reply |
 
 The scanner sends every DNSSEC query (NS, DNSKEY, DS and the NSEC probe) over UDP first and retries over
 TCP only when the UDP reply is truncated (dnspython's `udp_with_fallback`). Each finding is recorded
 against port 15353 with protocol `DNSSEC`, never against a transport, so the findings cannot be split
-by UDP and TCP. `RSASHA1` and `NSEC` both come from the `weak.chaos.local` zone (RSASHA1-signed, with
-NSEC records); the unsigned-zone finding comes from `unsigned.chaos.local`. The scanner only reaches
+by UDP and TCP. `RSASHA1`, `NSEC` and `SHA1 DS` all come from the `weak.chaos.local` zone (RSASHA1-signed, with
+NSEC records and a SHA-1 DS record in the parent); the unsigned-zone finding comes from `unsigned.chaos.local`;
+`DS MISMATCH` comes from `broken.chaos.local`, whose parent DS record names a key the zone does not publish.
+`safe.chaos.local` gives no finding. The scanner only reaches
 port 15353 when `connectors.dnssec_resolver` is set to `127.0.0.1:15353`; without it, queries go to port 53.
+The zone files are generated when the image is built (`bind9/generate-zones.sh`), so key tags change on every
+rebuild, and a running container keeps its old zones until you rebuild with `./lab.sh up --build`.
 
 **Start:**
 
@@ -470,6 +474,8 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 - `RSASHA1` weak-algorithm signing detected — CRITICAL
 - Unsigned zone present — HIGH
 - `NSEC` (non-authenticated denial of existence) in use — MEDIUM
+- SHA-1 digest in the DS record of `weak.chaos.local` (`DNSSEC: SHA1 DS`) — HIGH
+- DS record of `broken.chaos.local` matches none of its keys (`DNSSEC: DS MISMATCH`) — HIGH, and the only finding for that zone
 
 Only `unsigned.chaos.local` may give the unsigned-zone finding: the scanner treats a zone as
 unsigned only when the nameserver answers the DNSKEY query with NOERROR and no DNSKEY record. A
@@ -477,12 +483,10 @@ zone that answers SERVFAIL is a target that did not answer, not an unsigned zone
 "Informational protocol observation" error row (one scan error) when another zone answered, and the
 DNSSEC phase is skipped when none did.
 
-**Known lab defect:** BIND currently refuses to load the `weak`, `safe` and `broken` zone files
-(their placeholder key and signature records fail to parse), so those zones answer SERVFAIL and
-only `unsigned.chaos.local` loads. Until the zone files are fixed, a run against this lab shows
-the `DNSSEC: NONE` HIGH for `unsigned.chaos.local` plus one INFO error row per configured failing
-zone, and not the `RSASHA1` and `NSEC` findings listed above. That is the lab, not a scanner
-result; earlier scanner versions reported each failing zone as `DNSSEC: NONE` instead.
+The lab's single server hosts the parent zone `chaos.local` and every child, so it shows the DS findings
+but does not prove that the scanner reads DS from the parent; the unit tests with separate servers in
+`tests/test_dnssec_truth_276.py` do. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the
+other three zones to see `DNSSEC: DS MISMATCH`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-dnssec`
 
@@ -758,8 +762,11 @@ See: `labs/broker/expected_results.md`
 >   connection (Kafka) or any reply, even a TLS alert (AMQP), and produced those false rows.
 > - Redis's raw-TLS probe returns nothing (not an error row) when a speculative override-port
 >   probe fails, so foreign-family ports do not produce `REDIS-TLS` error rows.
-> - Kafka's `sslyze`-based TLS probe also runs on the other families' TLS ports (25671, 26380),
->   so it can report their weak ciphers under a `KAFKA-TLS` label.
+> - Kafka's `sslyze`-based TLS probe also runs on the other families' TLS ports (25671, 26380).
+>   Since Phase 277 the row is named after the family that answers its own greeting over TLS
+>   (Redis PING, Kafka ApiVersions, AMQP header), so 25671 reads `AMQPS` and 26380 reads
+>   `REDIS-TLS`; before, both read `KAFKA-TLS`. A port that answers none of the greetings keeps a
+>   best-guess label and the finding text says the type could not be confirmed.
 > - This lab's Kafka SSL listener (29093) is configured with `ssl.client.auth=none`, so the lab
 >   itself does not require a client certificate.
 >
@@ -770,9 +777,19 @@ See: `labs/broker/expected_results.md`
 > config (Compose mounted it at `/etc/kafka/server.properties`; `apache/kafka` reads a mounted
 > config only from `/mnt/shared/config/`), so nothing listened on 29092/29093 and the old
 > connect-only probe's 29092 row came from Docker's port proxy. With the mount fixed, a
-> `broker_targets` scan of this lab gives the six HIGH findings in the table, one per port. The
-> 25671 and 26380 weak-cipher rows carry the `KAFKA-TLS` label described above rather than
-> `AMQPS` / `REDIS-TLS`.
+> `broker_targets` scan of this lab gives the six HIGH findings in the table, one per port.
+>
+> **Measured 2026-12-28 (Phase 277, plan 07 and the review check).** With `scan.ports_tls` and
+> `broker_targets` both set to the eight ports of this profile and `redis-tls` (29092, 29093,
+> 25672, 25671, 26379, 26380, 39379, 39380) the stored labels are KAFKA-PLAIN, KAFKA-TLS,
+> AMQP-PLAIN, AMQPS, REDIS-PLAIN, REDIS-TLS, REDIS-PLAIN and REDIS-TLS, no TLS broker row has an
+> `sslyze_fallback` value, and each weak-cipher row carries `tls_suite_check = weak`. A real fix
+> closes one port: after `docker exec chaoslab-redis-tls-1 redis-cli CONFIG SET tls-ciphers
+> "ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256"` (run time only, no lab file edited),
+> a rescan with `scan.tls_enum_mode: deep` closes the finding on 39380 and leaves the three others
+> open. In the default fast mode the finding on 39380 stays `not_observed`, because the TLS scanner
+> also reports that port and its findings close only in deep mode. Enabling TLS 1.3 while the weak
+> TLS 1.2 suites stay (`CONFIG SET tls-protocols "TLSv1.2 TLSv1.3"`) does not close it.
 
 ---
 
@@ -823,7 +840,7 @@ alg-confusion acceptance). All weaknesses are intentional and isolated to this p
 | 20100 | fuzz-target  | `http_creds`                        | MEDIUM   |
 | 20100 | fuzz-target  | `alg_confusion`                     | not expected (see below) |
 
-The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. The `http_creds` finding title is "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". `ALG_CONFUSION` is not expected from this fixture as built: since the Phase 271 review the fuzzer records `alg_confusion` only when a control token with a bad signature is refused with 401 or 403 and the forged token is accepted, and `/probe` answers 200 to every token, so the control is accepted too and no row is written. History: before that change the oracle expected `alg_confusion` CRITICAL here, titled "JWT algorithm confusion: server accepted a forged HS256 token". `HSTS_MISSING` is no longer expected on 20100: since Phase 271 the fuzzer reports a missing HSTS header only for HTTPS responses (a browser ignores the header over plain HTTP, RFC 6797 section 8.1), so this plain-HTTP fixture gives no `hsts_missing` row. History: before Phase 271 the oracle expected `hsts_missing` HIGH here. Since Phase 271 fuzz rows are findings in the findings list on every surface (scoring v4.2). `cipher_weak` and `tls_downgrade_accepted` have no lab oracle because the fixture has no TLS listener. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
+The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. (Scoring 4.3: this fixture's spec names `http://localhost:20100`, a loopback server, so a full scan that also reads the spec with `--openapi-spec` shows the loopback server as an INFO row and neither the HIGH "API spec declares a plaintext HTTP server" nor the `http_creds` finding. The expectation below is for a direct fuzzer call without the spec scanner.) The `http_creds` finding title is "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". `ALG_CONFUSION` is not expected from this fixture as built: since the Phase 271 review the fuzzer records `alg_confusion` only when a control token with a bad signature is refused with 401 or 403 and the forged token is accepted, and `/probe` answers 200 to every token, so the control is accepted too and no row is written. History: before that change the oracle expected `alg_confusion` CRITICAL here, titled "JWT algorithm confusion: server accepted a forged HS256 token". `HSTS_MISSING` is no longer expected on 20100: since Phase 271 the fuzzer reports a missing HSTS header only for HTTPS responses (a browser ignores the header over plain HTTP, RFC 6797 section 8.1), so this plain-HTTP fixture gives no `hsts_missing` row. History: before Phase 271 the oracle expected `hsts_missing` HIGH here. Since Phase 271 fuzz rows are findings in the findings list on every surface (scoring v4.2). `cipher_weak` and `tls_downgrade_accepted` have no lab oracle because the fixture has no TLS listener. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
 
 **Start:**
 
@@ -1198,7 +1215,9 @@ The no-write and AST-gate guarantees are also exercised by `tests/test_adcs_no_w
 for the host and port, naming the four non-LDAP-observable classes (ESC4, ESC5, ESC7, ESC8). The scanner still
 records one LOW `coverage-gap` row per class; the finding counts in the Identity score. The endpoints
 (`protocol="ADCS"`) count toward the Identity scoring domain. These titles are derived from the scanner's
-source; the live profile was not re-run for Phase 256 (unverified-live).
+source and were confirmed by a live scan of this profile on 2026-12-27 (Phase 276).
+The lab returns the CA certificate as `cACertificate;binary` and its trimmed schema has no
+`msPKI-Minimal-Key-Size`; both are deliberate, and an `AD CS checks not completed` finding here would be a regression.
 Only the CA row carries a key, so only the CA's key algorithm (RSA) reaches the CBOM. No certificate enrollment, no CSR generation, no LDAP modify/add/delete
 operations (privacy invariant, enforced by ADCS-09). Idempotent — the seed sidecar uses
 `ldapadd -c` and swallows exit code 68.
@@ -1244,13 +1263,14 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
 ### 3.28 redis-tls Profile (first released in 5.0.0 — Phase 89 LAB-02)
 
 The `redis-tls` profile ships a standalone Redis 7.4.1 instance with a TLS listener forced to
-weak 3DES/RSA ciphers (`DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2 only) alongside a plaintext
+weak RSA key-exchange ciphers (`tls-ciphers` lists `DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2
+only; the pinned image negotiates only `AES128-SHA` and `AES256-SHA`, not 3DES) alongside a plaintext
 listener — a dedicated broker-scanner target separate from the `broker` profile's combined
 Kafka/RabbitMQ/Redis stack.
 
 | Port  | Service    | Image             | Expected Finding                                     | Severity |
 |-------|------------|-------------------|--------------------------------------------------------|----------|
-| 39380 | redis-tls  | redis:7.4.1-alpine | Weak cipher suite on broker TLS endpoint (3DES+RSA-KX) | HIGH     |
+| 39380 | redis-tls  | redis:7.4.1-alpine | Weak cipher suite on broker TLS endpoint (RSA key exchange) | HIGH     |
 | 39379 | redis-tls  | redis:7.4.1-alpine | Plaintext Redis listener (no auth)                     | HIGH     |
 
 **Start:**
@@ -1708,7 +1728,7 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 14443     | tls-rsa1024                | phaseA           | CERT_RSA_1024                                                                                 |
 | 15001     | tls-altport                | phaseA           | TLS_ON_ODD_PORT                                                                               |
 | 15353/tcp | bind9-dnssec               | dnssec           | none of its own: TCP only retries a truncated UDP reply (see §3.12)                           |
-| 15353/udp | bind9-dnssec               | dnssec           | `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: NONE` HIGH, `DNSSEC: NSEC` MEDIUM (needs `dnssec_resolver`) |
+| 15353/udp | bind9-dnssec               | dnssec           | `DNSSEC: RSASHA1` CRITICAL, `SHA1 DS`, `NONE` and `DS MISMATCH` HIGH, `NSEC` MEDIUM (needs `dnssec_resolver`) |
 | 15432     | postgres-plain             | phaseA           | DB_PLAINTEXT_POSTGRES                                                                         |
 | 15443     | tls-sha1                   | phaseA           | CERT_SHA1_SIG: HIGH "TLS certificate uses a weak signature hash" (CA-issued SHA-1 leaf, Phase 238) |
 | 15449     | keycloak-tls               | identity         | IDP_TLS                                                                                       |

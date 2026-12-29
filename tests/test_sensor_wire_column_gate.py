@@ -32,7 +32,7 @@ def test_every_column_is_pushed_or_console_assigned() -> None:
 
 def test_verbatim_columns_are_json_dn_and_service_detail() -> None:
     expected = {n for n in MODEL_COLUMNS if n.endswith("_json")} | {
-        "cert_subject", "cert_issuer", "service_detail",
+        "cert_subject", "cert_issuer", "service_detail", "tls_enum_notes",
     }
     assert set(w.VERBATIM_COLUMNS) == expected
 

@@ -25,6 +25,10 @@ Graceful degradation (Pitfall 4):
 from __future__ import annotations
 
 import logging
+import re
+import threading
+import time
+import zlib
 import os
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -39,11 +43,28 @@ except ImportError:
     OPENAPI_AVAILABLE = False
 
 from quirk.models import CryptoEndpoint
+from quirk.scanner.spec_base_path import PLACEHOLDER_HOST, spec_servers
 from quirk.scanner.target_outcome import (
     OUTCOME_ANSWERED,
     OUTCOME_UNREACHABLE,
     TargetOutcomeContractError,
     outcome_for_url_guard,
+)
+from quirk.util.openapi_rows import (
+    MAX_BEARER_FORMAT,
+    MAX_LISTED_OPERATIONS,
+    MAX_OPERATION_TEXT,
+    MAX_PLAINTEXT_SERVERS,
+    MAX_SCHEME_NAME,
+    MAX_SECURITY_SCHEMES,
+    SERVICE_PLAINTEXT_SERVER,
+    SERVICE_SECURITY_SCHEME_PREFIX,
+    SERVICE_UNAUTHENTICATED_OPERATIONS,
+    clean_text,
+    is_spec_loopback,
+    operations_note,
+    primary_server,
+    server_note,
 )
 from quirk.util.outbound_fetch import OutboundFetchRejected, fetch_validated
 from quirk.util.safe_exc import safe_str
@@ -51,8 +72,25 @@ from quirk.util.url_allowlist import _redact_url_preview, validate_external_url
 
 logger = logging.getLogger(__name__)
 
+# A validator keyword ("type", "required", ...) that is safe to log (D-53).
+_PLAIN_KEYWORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,30}")
+_REF_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,15}(?=:)")
+
 # Hard limit: reject specs over 10 MB before parse (SPEC-03 DoS guard, T-94-07).
 MAX_SPEC_BYTES = 10 * 1024 * 1024  # 10 MB
+# Longest time one spec download may take in total.
+SPEC_FETCH_SECONDS = 60.0
+
+# Hard limits on the document's size once YAML aliases are expanded, measured on the composed
+# node graph BEFORE any Python object is built from it. A document without aliases that passes
+# the 10 MB input limit has at most MAX_SPEC_BYTES / 2 nodes (two bytes per node at the least)
+# and at most MAX_SPEC_BYTES scalar characters, so neither limit can refuse it; a real
+# specification with aliases is far below both.
+MAX_SPEC_EXPANDED_NODES = 10_000_000
+MAX_SPEC_EXPANDED_CHARS = 50_000_000
+
+#: Stands for a ``$ref`` value that is not text. It never starts with ``#``, so it is external.
+_NON_TEXT_REF = "<not text>"
 
 
 class SpecParsingError(Exception):
@@ -90,7 +128,9 @@ def _collect_refs(obj: Any, refs: Optional[list] = None) -> list:
         if isinstance(cur, dict):
             ref = cur.get("$ref")
             if ref is not None:
-                refs.append(str(ref))
+                # Never convert a value to text: an alias can stand for a very large
+                # structure. A $ref that is not text is external (refused) like any other.
+                refs.append(ref if isinstance(ref, str) else _NON_TEXT_REF)
             stack.extend(reversed(list(cur.values())))
         else:
             stack.extend(reversed(cur))
@@ -111,14 +151,77 @@ def _assert_no_external_refs(spec_dict: dict) -> None:
     T-94-05: Messages use _redact_url_preview() — never the raw ref value.
     """
     refs = _collect_refs(spec_dict)
-    external = [r for r in refs if not str(r).startswith("#")]
+    external = [r for r in refs if not r.startswith("#")]
     if external:
-        first_safe = _redact_url_preview(str(external[0]))
+        # No text of the document goes into the message (D-53): only the kind.
+        scheme = _REF_SCHEME.match(external[0])
+        if external[0] == _NON_TEXT_REF:
+            kind = "value that is not text"
+        else:
+            kind = f"{scheme.group(0).lower()}: URL" if scheme else "relative path"
         raise SpecParsingError(
             f"Spec contains {len(external)} external $ref(s) — blocked to prevent SSRF. "
             f"Only intra-document refs (#/...) are permitted. "
-            f"First rejected: {first_safe!r}"
+            f"First rejected is a {kind}."
         )
+
+
+def _node_children(node: Any) -> list:
+    if isinstance(node, yaml.SequenceNode):
+        return list(node.value)
+    if isinstance(node, yaml.MappingNode):
+        return [part for pair in node.value for part in pair]
+    return []
+
+
+def _assert_node_graph_bounded(root: Any) -> None:
+    """Refuse a composed YAML document whose expanded size is too large, or that refers to itself.
+
+    ``root`` is a node of ``yaml.compose``: every alias is the same node object as its anchor,
+    so the graph is small even when its expansion is not. Each distinct node is measured once
+    (memoised by identity, iteratively, without building the expansion): the number of nodes
+    and the number of scalar characters (keys and values) it stands for, a merge key's value
+    counting like any other child. Stops as soon as either passes its limit. A node that
+    contains itself is refused: the OpenAPI way to recurse is ``$ref``. The messages hold no
+    text of the document.
+    """
+    if not isinstance(root, (yaml.SequenceNode, yaml.MappingNode)):
+        return
+    memo: dict = {}
+    active = {id(root)}
+    stack = [[root, _node_children(root), 0, 1, 0]]  # node, children, next index, nodes, chars
+    while stack:
+        frame = stack[-1]
+        node, children, index = frame[0], frame[1], frame[2]
+        if index < len(children):
+            frame[2] = index + 1
+            child = children[index]
+            if isinstance(child, yaml.ScalarNode):
+                frame[3] += 1
+                frame[4] += len(child.value)
+            elif id(child) in memo:
+                frame[3] += memo[id(child)][0]
+                frame[4] += memo[id(child)][1]
+            elif id(child) in active:
+                raise SpecParsingError("Spec has a YAML alias that refers to itself — refused to read.")
+            else:
+                active.add(id(child))
+                stack.append([child, _node_children(child), 0, 1, 0])
+                continue
+        else:
+            stack.pop()
+            active.discard(id(node))
+            memo[id(node)] = (frame[3], frame[4])
+            if stack:
+                stack[-1][3] += frame[3]
+                stack[-1][4] += frame[4]
+        top = stack[-1] if stack else frame
+        if top[3] > MAX_SPEC_EXPANDED_NODES or top[4] > MAX_SPEC_EXPANDED_CHARS:
+            raise SpecParsingError(
+                "Spec is too large once YAML aliases are expanded "
+                f"(limit {MAX_SPEC_EXPANDED_NODES} nodes or {MAX_SPEC_EXPANDED_CHARS} characters) "
+                "— refused to read."
+            )
 
 
 def _load_spec_bytes_from_file(path: str) -> bytes:
@@ -141,6 +244,75 @@ def _load_spec_bytes_from_file(path: str) -> bytes:
     return raw
 
 
+class _SpecTooLarge(Exception):
+    """Internal: the response body passed the size limit while it was being read."""
+
+
+def _read_bounded(url: str, headers: dict, deadline: float) -> Any:
+    """The transfer behind :func:`_get_bounded`. Counts what arrives and what it decodes to."""
+    import httpx
+
+    with httpx.stream("GET", url, timeout=15, follow_redirects=False, headers=headers) as resp:
+        body = bytearray()
+        if resp.is_success:
+            encoding = resp.headers.get("content-encoding", "").strip().lower()
+            if encoding not in ("", "identity", "gzip"):
+                raise httpx.DecodingError("unsupported content encoding")
+            gz = zlib.decompressobj(31) if encoding == "gzip" else None
+            received = 0
+            for data in resp.iter_raw():
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("the spec was not received in time")
+                received += len(data)
+                if received > MAX_SPEC_BYTES:
+                    raise _SpecTooLarge()
+                if gz is not None:
+                    try:  # one byte past the limit is enough to know
+                        data = gz.decompress(data, MAX_SPEC_BYTES + 1 - len(body))
+                    except zlib.error:
+                        raise httpx.DecodingError("invalid gzip body") from None
+                body += data
+                if len(body) > MAX_SPEC_BYTES:
+                    raise _SpecTooLarge()
+                if gz is not None and gz.unused_data:
+                    raise httpx.DecodingError("data after the end of the gzip body")
+            if gz is not None and not gz.eof:
+                raise httpx.DecodingError("incomplete gzip body")
+        kept = [(k, v) for k, v in resp.headers.items() if k.lower() == "location"]
+        return httpx.Response(resp.status_code, headers=kept, content=bytes(body), request=resp.request)
+
+
+def _get_bounded(url: str, headers: dict) -> Any:
+    """One GET without redirects, bounded in size and in total time.
+
+    The body is read only up to ``MAX_SPEC_BYTES``, both as received and as decoded; plain and
+    one gzip layer are supported. The transfer runs on a daemon thread that is waited for
+    ``SPEC_FETCH_SECONDS``, so a peer that sends slowly in any phase cannot hold the scan.
+    Only a 2xx body is read.
+    """
+    import httpx
+
+    sent = dict(headers)
+    sent["Accept-Encoding"] = "gzip, identity"
+    outcome: dict = {}
+    deadline = time.monotonic() + SPEC_FETCH_SECONDS
+
+    def _run() -> None:
+        try:
+            outcome["response"] = _read_bounded(url, sent, deadline)
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_run, name="quirk-spec-fetch", daemon=True)
+    worker.start()
+    worker.join(max(0.0, SPEC_FETCH_SECONDS))
+    if "error" in outcome:
+        raise outcome["error"]
+    if "response" not in outcome:
+        raise httpx.ReadTimeout("the spec was not received in time")
+    return outcome["response"]
+
+
 def _fetch_spec_bytes_from_url(
     url: str,
     cfg_targets: list,
@@ -159,7 +331,7 @@ def _fetch_spec_bytes_from_url(
     Then validate_external_url() (SSRF guard): blocks metadata IPs always,
     blocks private/loopback unless allow_internal. Raises SpecParsingError on not-ok.
 
-    Finally fetches with httpx and applies the 10 MB gate on response content.
+    Finally fetches with httpx, reading the response only up to the 10 MB gate.
 
     235.3 D-05: when ``outcomes`` is given, the outcome is recorded against
     ``outcome_target`` BEFORE the SpecParsingError is raised (guard refusal ->
@@ -213,11 +385,16 @@ def _fetch_spec_bytes_from_url(
     try:
         resp = fetch_validated(
             url,
-            fetch=lambda u, h: httpx.get(u, timeout=15, follow_redirects=False, headers=h),
+            fetch=_get_bounded,
             allow_internal=allow_internal,
             extra_check=_in_scope,
         )
         resp.raise_for_status()
+        if len(resp.content) > MAX_SPEC_BYTES:
+            raise _SpecTooLarge()
+    except _SpecTooLarge:
+        _rec(OUTCOME_UNREACHABLE, "fetched spec content exceeds 10 MB limit")
+        raise SpecParsingError("Fetched spec content exceeds 10 MB limit.") from None
     except (SpecParsingError, TargetOutcomeContractError):
         raise
     except OutboundFetchRejected as exc:
@@ -249,25 +426,44 @@ def _fetch_spec_bytes_from_url(
             f"Failed to fetch OpenAPI spec URL ({detail}): {_redact_url_preview(url)!r}"
         ) from exc
 
-    content = resp.content
-    if len(content) > MAX_SPEC_BYTES:
-        _rec(OUTCOME_UNREACHABLE, "fetched spec content exceeds 10 MB limit")
-        raise SpecParsingError("Fetched spec content exceeds 10 MB limit.")
-    return content
+    return resp.content
 
 
 def _parse_spec_dict(raw_bytes: bytes) -> dict:
     """Parse raw YAML/JSON bytes into a spec dict.
 
-    Wraps yaml.safe_load — JSON is valid YAML so both formats work.
-    Raises SpecParsingError on parse failure.
+    JSON is valid YAML so both formats work. The document is composed first (aliases
+    share one node, nothing is expanded), its expanded size is bounded, and only then
+    are Python objects built from it. Raises SpecParsingError on parse failure, an
+    oversized expansion, a self-referring alias or nesting too deep to read.
     """
+    loader = None
     try:
-        result = yaml.safe_load(raw_bytes)
+        loader = yaml.SafeLoader(raw_bytes)  # reads the first bytes: bad text fails here
+        node = loader.get_single_node()
+        if node is not None:
+            _assert_node_graph_bounded(node)
+            result = loader.construct_document(node)
+        else:
+            result = None
+    except SpecParsingError:
+        raise
+    except RecursionError:
+        raise SpecParsingError("Spec is nested too deeply to read.") from None
     except Exception as exc:
+        # The parser echoes the offending lines of the document: say only where (D-53).
+        mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
+        line, column = getattr(mark, "line", None), getattr(mark, "column", None)
+        where = (
+            f" at line {line + 1}, column {column + 1}"
+            if isinstance(line, int) and isinstance(column, int) else ""
+        )
         raise SpecParsingError(
-            f"Spec YAML/JSON parse error: {safe_str(exc)}"
-        ) from exc
+            f"Spec YAML/JSON parse error: {type(exc).__name__}{where}"
+        ) from None
+    finally:
+        if loader is not None:
+            loader.dispose()
     if not isinstance(result, dict):
         raise SpecParsingError(
             f"Spec did not parse as a dict (got {type(result).__name__!r})."
@@ -290,7 +486,15 @@ def _validate_spec_lenient(spec_dict: dict) -> None:
         _oas_validate(spec_dict)
     except Exception as exc:
         # Lenient: log warning but continue with raw spec dict
-        logger.warning("OpenAPI spec structural validation warning (continuing): %s", safe_str(exc))
+        # The validator echoes parts of the document (a server URL or host with
+        # user:pw@ in it): log no text taken from it, only the exception class and
+        # a short plain validator keyword (278-03 D-53).
+        keyword = getattr(exc, "validator", None)
+        keyword = keyword if isinstance(keyword, str) and _PLAIN_KEYWORD.fullmatch(keyword) else ""
+        logger.warning(
+            "OpenAPI spec structural validation warning (continuing): %s %s",
+            type(exc).__name__, keyword,
+        )
 
 
 def _scanned_at() -> datetime:
@@ -302,81 +506,113 @@ def _scanned_at() -> datetime:
 # ---------------------------------------------------------------------------
 
 def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
-    """Extract crypto-relevant findings from a parsed OpenAPI spec dict.
+    """Extract crypto-relevant findings from a parsed OpenAPI or Swagger 2 spec dict.
 
-    Returns CryptoEndpoint rows (protocol="OPENAPI"):
-      - Security scheme declarations → service_detail "security_scheme:<name>"
-        - bearerFormat JWT → cert_pubkey_alg set to the bearerFormat value
-      - Plaintext http:// servers → service_detail "plaintext_server", severity HIGH
-      - Unauthenticated paths → service_detail "unauthenticated_endpoint"
+    Returns CryptoEndpoint rows (protocol="OPENAPI"), in the format that
+    ``quirk.util.openapi_rows`` documents and reads:
+      - Security scheme declarations -> service_detail "security_scheme:<name>"
+        - bearerFormat JWT -> cert_pubkey_alg set to the bearerFormat value
+      - Plaintext http:// servers -> service_detail "plaintext_server", one row per
+        distinct (host, port), HIGH (INFO on loopback)
+      - Unauthenticated operations -> ONE row "unauthenticated_operations", MEDIUM,
+        with the total and a bounded list of operations in tls_enum_notes
+
+    Host and port come from ``spec_servers`` (278-02 D-01); userinfo is never stored.
     """
     endpoints: List[CryptoEndpoint] = []
     _now = _scanned_at()
 
-    # Extract the spec host for use as the CryptoEndpoint host field.
-    # Use the first server URL, or "unknown" if not present.
-    servers = spec_dict.get("servers", [])
-    primary_host = "unknown"
-    for srv in servers:
-        url = str(srv.get("url", ""))
-        if url:
-            from urllib.parse import urlparse
-            parsed = urlparse(url)
-            primary_host = parsed.netloc or url[:64]
-            break
+    servers = spec_servers(spec_dict)
+    primary = primary_server(servers)
+    primary_host = primary.host if primary is not None else PLACEHOLDER_HOST
+    primary_port = primary.port if primary is not None else 443
 
     # ---- Security scheme declarations ----
-    components = spec_dict.get("components", {}) or {}
-    security_schemes = components.get("securitySchemes", {}) or {}
+    components = spec_dict.get("components")
+    components = components if isinstance(components, dict) else {}
+    security_schemes = components.get("securitySchemes") or {}
     # Swagger 2.0 uses top-level securityDefinitions
     if not security_schemes:
-        security_schemes = spec_dict.get("securityDefinitions", {}) or {}
+        security_schemes = spec_dict.get("securityDefinitions") or {}
+    if not isinstance(security_schemes, dict):
+        security_schemes = {}
 
+    scheme_rows = 0
+    schemes_left_out = 0
     for scheme_name, scheme_def in security_schemes.items():
         if not isinstance(scheme_def, dict):
             continue
-        scheme_type = str(scheme_def.get("type", "")).lower()
-        bearer_format = scheme_def.get("bearerFormat") or ""
-        # For bearer JWT schemes, use bearerFormat as the declared algorithm hint
+        if scheme_rows >= MAX_SECURITY_SCHEMES:
+            schemes_left_out += 1
+            continue
+        scheme_rows += 1
+        raw_type = scheme_def.get("type")
+        scheme_type = raw_type.lower() if isinstance(raw_type, str) else ""
+        bearer_format = scheme_def.get("bearerFormat")
+        # For bearer JWT schemes, use bearerFormat as the declared algorithm hint,
+        # printable and cut to the column's length like every other spec text.
         cert_pubkey_alg: Optional[str] = None
-        if scheme_type == "http" and str(scheme_def.get("scheme", "")).lower() == "bearer":
-            if bearer_format:
-                cert_pubkey_alg = str(bearer_format)
+        raw_scheme = scheme_def.get("scheme")
+        if scheme_type == "http" and isinstance(raw_scheme, str) and raw_scheme.lower() == "bearer":
+            if isinstance(bearer_format, str):
+                cert_pubkey_alg = clean_text(bearer_format, MAX_BEARER_FORMAT) or None
 
         endpoints.append(CryptoEndpoint(
             host=primary_host,
-            port=443,
+            port=primary_port,
             protocol="OPENAPI",
             cert_pubkey_alg=cert_pubkey_alg,
-            service_detail=f"security_scheme:{scheme_name}",
+            service_detail=SERVICE_SECURITY_SCHEME_PREFIX + clean_text(scheme_name, MAX_SCHEME_NAME),
             severity="INFO",
             scanned_at=_now,
         ))
 
-    # ---- Server URL declarations ----
-    for srv in servers:
-        url = str(srv.get("url", ""))
-        if not url:
-            continue
-        from urllib.parse import urlparse
-        parsed = urlparse(url)
-        if parsed.scheme == "http":
-            # Plaintext server — HIGH severity (T-94-07 / SPEC-01)
-            endpoints.append(CryptoEndpoint(
-                host=parsed.netloc or url[:64],
-                port=80,
-                protocol="OPENAPI",
-                service_detail="plaintext_server",
-                severity="HIGH",
-                scanned_at=_now,
-            ))
+    if schemes_left_out:
+        logger.warning(
+            "OpenAPI spec declares more than %d security schemes: %d were left out of the inventory",
+            MAX_SECURITY_SCHEMES, schemes_left_out,
+        )
 
-    # ---- Unauthenticated path operations ----
+    # ---- Plaintext server declarations: one row per distinct (host, port) ----
+    plaintext: dict = {}
+    for server in servers:
+        if server.scheme != "http":
+            continue
+        flags = plaintext.setdefault((server.host, server.port), set())
+        flags.update(server.flags)
+    listed = list(plaintext.items())
+    left_out = max(0, len(listed) - MAX_PLAINTEXT_SERVERS)
+    if left_out:
+        # A development server on loopback raises no finding: keep those last.
+        listed.sort(key=lambda item: is_spec_loopback(item[0][0]))
+        listed = listed[:MAX_PLAINTEXT_SERVERS]
+        logger.warning(
+            "OpenAPI spec declares more than %d plain-HTTP servers: %d were left out of the rows",
+            MAX_PLAINTEXT_SERVERS, left_out,
+        )
+    for index, ((host, port), flags) in enumerate(listed):
+        # Plaintext server - HIGH severity (T-94-07 / SPEC-01); a development
+        # server on loopback is INFO (278 D-07).
+        endpoints.append(CryptoEndpoint(
+            host=host,
+            port=port,
+            protocol="OPENAPI",
+            service_detail=SERVICE_PLAINTEXT_SERVER,
+            severity="INFO" if is_spec_loopback(host) else "HIGH",
+            tls_enum_notes=server_note(flags, left_out if index == 0 else 0),
+            scanned_at=_now,
+        ))
+
+    # ---- Unauthenticated path operations (one row per API) ----
     # A path operation is unauthenticated if it has no security requirement
     # and the global security is also absent or empty.
     global_security = spec_dict.get("security", [])
     paths = spec_dict.get("paths", {}) or {}
+    if not isinstance(paths, dict):
+        paths = {}
     http_methods = {"get", "post", "put", "delete", "patch", "options", "head", "trace"}
+    unauthenticated: List[str] = []
+    unauthenticated_total = 0
 
     for path_str, path_item in paths.items():
         if not isinstance(path_item, dict):
@@ -384,28 +620,43 @@ def extract_crypto_posture(spec_dict: dict) -> List[CryptoEndpoint]:
         # Handle $ref-resolved path items (if any remain after guard)
         if "$ref" in path_item:
             continue
+        seen_methods: set = set()
         for method, operation in path_item.items():
-            if method.lower() not in http_methods:
+            if not isinstance(method, str) or method.lower() not in http_methods:
                 continue
             if not isinstance(operation, dict):
                 continue
             # Per-operation security overrides global. Empty list [] means "no auth required".
             op_security = operation.get("security")
             if op_security is None:
-                # Falls back to global; if global is empty/absent → unauthenticated
+                # Falls back to global; if global is empty/absent -> unauthenticated
                 effective_security = global_security
             else:
                 effective_security = op_security
 
             if not effective_security:  # empty list or no security at all
-                endpoints.append(CryptoEndpoint(
-                    host=primary_host,
-                    port=443,
-                    protocol="OPENAPI",
-                    service_detail=f"unauthenticated_endpoint:{method.upper()} {path_str}",
-                    severity="MEDIUM",
-                    scanned_at=_now,
-                ))
+                # "get" and "GET" in one path item are one operation (D-53): an
+                # unauthenticated variant counts once, and an authenticated one
+                # never hides it.
+                if method.lower() in seen_methods:
+                    continue
+                seen_methods.add(method.lower())
+                # Count as an integer; keep only the first few, each cut BEFORE it
+                # is formatted, so a huge path cannot multiply memory (D-53).
+                unauthenticated_total += 1
+                if len(unauthenticated) < MAX_LISTED_OPERATIONS:
+                    unauthenticated.append(f"{method.upper()} {str(path_str)[:MAX_OPERATION_TEXT]}")
+
+    if unauthenticated_total:
+        endpoints.append(CryptoEndpoint(
+            host=primary_host,
+            port=primary_port,
+            protocol="OPENAPI",
+            service_detail=SERVICE_UNAUTHENTICATED_OPERATIONS,
+            severity="MEDIUM",
+            tls_enum_notes=operations_note(unauthenticated_total, unauthenticated),
+            scanned_at=_now,
+        ))
 
     return endpoints
 

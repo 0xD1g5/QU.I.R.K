@@ -625,6 +625,106 @@ def test_phase246_sslyze_fallback_roundtrip(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Phase 277 review D-36 / Phase 278 D-20: tls_suite_check (renamed from the never-released
+# broker_suite_check) and tls_weak_suites on crypto_endpoints.
+# ---------------------------------------------------------------------------
+
+
+def test_phase277_tls_suite_check_columns_registered() -> None:
+    import quirk.db as qdb
+
+    assert qdb._PHASE277_COLUMNS == (
+        ("tls_suite_check", "VARCHAR(8)"),
+        ("tls_weak_suites", "VARCHAR(900)"),
+    )
+    assert ("crypto_endpoints", qdb._PHASE277_COLUMNS) in _ADDITIVE_MIGRATIONS
+
+
+def test_phase277_tls_suite_check_migration_idempotent_and_old_rows_read_null(
+    tmp_path: Path,
+) -> None:
+    """A database from before the columns keeps its rows; they read NULL (not enumerated)."""
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.models import CryptoEndpoint
+
+    db_path = tmp_path / "p277.db"
+    init_db(str(db_path))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO crypto_endpoints (host, port, protocol) VALUES ('old', 9093, 'KAFKA-TLS')"
+        )
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN tls_suite_check")
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN tls_weak_suites")
+        conn.commit()
+    finally:
+        conn.close()
+
+    engine = get_engine(str(db_path))
+    names = {c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")}
+    assert not ({"tls_suite_check", "tls_weak_suites"} & names)
+    run_additive_migration(engine, dry_run=False)
+    names = {c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")}
+    assert {"tls_suite_check", "tls_weak_suites"} <= names
+    again = run_additive_migration(engine, dry_run=False)
+    assert sorted(
+        r.status for r in again
+        if r.table == "crypto_endpoints" and r.column in ("tls_suite_check", "tls_weak_suites")
+    ) == ["already-present", "already-present"]
+
+    Session = sessionmaker(bind=engine)
+    with Session() as s:
+        old = s.query(CryptoEndpoint).filter_by(host="old").one()
+        assert old.tls_suite_check is None and old.tls_weak_suites is None
+        s.add(CryptoEndpoint(host="new", port=9093, protocol="KAFKA-TLS",
+                             tls_suite_check="weak", tls_weak_suites="TLS_RSA_WITH_NULL_SHA"))
+        s.commit()
+    with Session() as s:
+        new = s.query(CryptoEndpoint).filter_by(host="new").one()
+        assert (new.tls_suite_check, new.tls_weak_suites) == ("weak", "TLS_RSA_WITH_NULL_SHA")
+
+
+def test_phase278_a_development_database_keeps_the_old_column_unread(tmp_path: Path) -> None:
+    """D-20: a database made while the column was still called broker_suite_check opens on this
+    tree, gains both new columns, keeps the old one as an unread leftover and writes new rows."""
+    import sqlite3
+
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy.orm import sessionmaker
+
+    from quirk.models import CryptoEndpoint
+
+    db_path = tmp_path / "dev.db"
+    init_db(str(db_path))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN tls_suite_check")
+        conn.execute("ALTER TABLE crypto_endpoints DROP COLUMN tls_weak_suites")
+        conn.execute("ALTER TABLE crypto_endpoints ADD COLUMN broker_suite_check VARCHAR(8)")
+        conn.execute(
+            "INSERT INTO crypto_endpoints (host, port, protocol, broker_suite_check) "
+            "VALUES ('dev', 9093, 'KAFKA-TLS', 'weak')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    engine = get_engine(str(db_path))
+    run_additive_migration(engine, dry_run=False)
+    names = {c["name"] for c in sa_inspect(engine).get_columns("crypto_endpoints")}
+    assert {"tls_suite_check", "tls_weak_suites", "broker_suite_check"} <= names
+    Session = sessionmaker(bind=engine)
+    with Session() as s:
+        row = s.query(CryptoEndpoint).filter_by(host="dev").one()
+        assert row.tls_suite_check is None and row.tls_weak_suites is None  # nothing is copied
+        s.add(CryptoEndpoint(host="new", port=9093, protocol="KAFKA-TLS", tls_suite_check="clean"))
+        s.commit()
+
+
+# ---------------------------------------------------------------------------
 # Phase 258 CAL-01 D-01 / CAL-05 D-10 / D-04 / A-04: per-scan calibration and
 # closure-state tables, merge-run calibration columns, push schema_version.
 # The quirk.db names are imported inside each test so a missing name is a red

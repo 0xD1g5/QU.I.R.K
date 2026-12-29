@@ -323,8 +323,20 @@ def test_canonical_cli_title_is_identity_preserving_over_cli_vocabulary() -> Non
         "test_finding_title_bridge.py). Vacuous-pass guard; investigate "
         "before trusting this test."
     )
+    # Phase 277 D-06: one report finding with two titles. "Plaintext Redis
+    # listener" (-NOAUTH, -DENIED, reply not recorded) folds to "Plaintext Redis
+    # listener (no auth)" so Trends and Compare see one finding when the reply
+    # changes. This is the only CLI title the bridge rewrites on purpose; it
+    # maps to the other CLI title, never to a string that is not one.
+    deliberate_cli_aliases = {
+        "Plaintext Redis listener": "Plaintext Redis listener (no auth)",
+    }
+    assert set(deliberate_cli_aliases.values()) <= cli_vocab
     for title in cli_vocab:
         translated = canonical_cli_title(title)
+        if title in deliberate_cli_aliases:
+            assert translated == deliberate_cli_aliases[title]
+            continue
         assert translated in (None, title), (
             f"canonical_cli_title({title!r}) returned {translated!r} -- a "
             "THIRD string, neither None nor the input title back. This "

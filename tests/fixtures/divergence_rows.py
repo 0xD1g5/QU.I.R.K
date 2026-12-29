@@ -156,7 +156,22 @@ def _plaintext_amqp():
 
 
 def _plaintext_redis():
-    return [_ep(_fam_host(22), port=6379, protocol="REDIS-PLAIN")]
+    # Phase 277 DETECT-16: +PONG, the server answered without a password, which
+    # keeps the title "Plaintext Redis listener (no auth)".
+    return [_ep(_fam_host(22), port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:PONG")]
+
+
+def _plaintext_redis_noauth():
+    # Phase 277 DETECT-16: the server answered -NOAUTH (it asks for a password).
+    return [_ep(_fam_host(22) + "0", port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:NOAUTH")]
+
+
+def _plaintext_redis_unknown():
+    # Phase 277 DETECT-16: an unrecognised third part reads as "not recorded".
+    return [_ep(_fam_host(22) + "1", port=6379, protocol="REDIS-PLAIN",
+                service_detail="REDIS-PLAIN:6379:junk")]
 
 
 def _codesign():
@@ -307,6 +322,12 @@ def _rsa_size_0():
 def _rsa_pss_1024():
     # Phase 238 D-20: RSA-PSS below 2048 bits is undersized on both surfaces.
     return [_tls(_fam_host(47), cert_pubkey_alg="RSA-PSS", cert_pubkey_size=1024)]
+
+
+def _rsa_pss_2048():
+    # Phase 277 D-13/D-14: an id-RSASSA-PSS key at 2048 bits raises the same
+    # quantum-vulnerable RSA MEDIUM as an RSA key of that size, on both surfaces.
+    return [_tls(_fam_host(147), cert_pubkey_alg="RSA-PSS", cert_pubkey_size=2048)]
 
 
 # Phase 238 IDENT-05 (D-05): one family per JWKS key rule. Each is a single
@@ -566,14 +587,17 @@ def _dnssec_scan_error():
 
 # (d) S/MIME, smime_scanner.py:349-361 (one row per certificate attribute,
 # severity from _classify_severity :111-131) and :300-308 (error row).
-def _smime_row(host, attr, serial, alg, bits, sig, sev, reasons, expired=False):
-    detail = "CN=alice,OU=Users,DC=corp,DC=example|attr=%s|serial=%s" % (attr, serial)
+def _smime_row(host, attr, serial, alg, bits, sig, sev, reasons, expired=False,
+               fingerprint=None, dn="CN=alice,OU=Users,DC=corp,DC=example"):
+    detail = "%s|attr=%s|serial=%s" % (dn, attr, serial)
     if expired:
         detail += "|expired=true"
-    sj = json.dumps({"key_alg": alg, "key_bits": bits, "sig_hash": sig,
-                     "serial": serial, "expired": expired, "reasons": reasons,
-                     "attr": attr,
-                     "user_dn": "CN=alice,OU=Users,DC=corp,DC=example"})
+    body = {"key_alg": alg, "key_bits": bits, "sig_hash": sig,
+            "serial": serial, "expired": expired, "reasons": reasons,
+            "attr": attr, "user_dn": dn}
+    if fingerprint is not None:  # Phase 278 D-58: the scanner now writes it; the older families lack it
+        body["fingerprint_sha256"] = fingerprint
+    sj = json.dumps(body)
     return _ep(host, port=389, protocol="SMIME", cert_pubkey_alg=alg,
                cert_pubkey_size=bits, cert_sig_alg=sig, service_detail=detail,
                severity=sev, smime_scan_json=sj)
@@ -774,6 +798,14 @@ def _email_hosts_not_probed():
                 scan_error=("2 target host(s) were not probed for mail: "
                             "10.0.0.5, 10.0.0.6."),
                 scan_error_category="email_hosts_not_probed")]
+
+
+# Phase 277 D-02: the broker twin of the notice above, same shape, same rule.
+def _broker_hosts_not_probed():
+    return [_ep(_fam_host(802), port=0, protocol="ADVISORY",
+                scan_error=("2 target host(s) were not probed for message "
+                            "brokers: 10.0.0.5, 10.0.0.6."),
+                scan_error_category="broker_hosts_not_probed")]
 
 
 # (k) 256 review WR-02: several rows at one host:port that yield the same
@@ -998,6 +1030,242 @@ def _rest_fuzz_with_scan_error():
                   scan_error="TIMEOUT: timed out")]
 
 
+# (v) Phase 276 (ADCS-12, DNSSEC-10): AD CS and DNSSEC checks that did not
+# complete. The structured key (adcs_scan_json["not_assessed"],
+# dnssec_scan_json["not_checked"]) is the row contract plans 06 and 07 emit.
+def _adcs_na_row(host, na, scan_error, sd, **extra):
+    body = {"not_assessed": na}
+    body.update(extra)
+    return _ep(host, port=389, protocol="ADCS", service_detail=sd,
+               severity="LOW", scan_error=scan_error,
+               scan_error_category="exception",
+               adcs_scan_json=json.dumps(body))
+
+
+def _adcs_ca_not_assessed():
+    return [_adcs_na_row(
+        _fam_host(140), "ca-certificate",
+        "CA certificate for Corp-Issuing-CA could not be read",
+        "ca|cn=Corp-Issuing-CA|not-assessed",
+        ca_cn="Corp-Issuing-CA", cause="unreadable")]
+
+
+def _adcs_two_cas_not_assessed():
+    return [_adcs_na_row(
+        _fam_host(141), "ca-certificate",
+        "CA certificate for %s could not be read" % cn,
+        "ca|cn=%s|not-assessed" % cn, ca_cn=cn, cause="absent")
+        for cn in ("Corp-Issuing-CA", "Corp-Root-CA")]
+
+
+def _adcs_schema_gap():
+    return [_adcs_na_row(
+        _fam_host(142), "template-attributes",
+        "Template attributes missing from the schema: msPKI-RA-Signature",
+        "adcs-schema-gap|template",
+        missing_attributes=["msPKI-RA-Signature"],
+        lost_checks=["ESC3"], partial_checks=["ESC2"])]
+
+
+def _adcs_ca_named_esc1_not_assessed():
+    # A hostile CA name must not tick the weak-template counter (D-30).
+    return [_adcs_na_row(
+        _fam_host(143), "ca-certificate",
+        "CA certificate for ESC1-CA could not be read",
+        "ca|cn=ESC1-CA|not-assessed", ca_cn="ESC1-CA", cause="unreadable")]
+
+
+def _adcs_container_not_found():
+    return [_adcs_na_row(
+        _fam_host(144), "all",
+        "LDAPOperationResult: noSuchObject",
+        "adcs-unreachable|base=CN=Configuration,DC=corp,DC=example",
+        cause="container-not-found",
+        bases=["CN=Enrollment Services,CN=Public Key Services,CN=Services,"
+               "CN=Configuration,DC=corp,DC=example",
+               "CN=Certificate Templates,CN=Public Key Services,CN=Services,"
+               "CN=Configuration,DC=corp,DC=example"])]
+
+
+def _adcs_template_container_not_found():
+    base = ("CN=Certificate Templates,CN=Public Key Services,CN=Services,"
+            "CN=Configuration,DC=corp,DC=example")
+    return [_adcs_na_row(
+        _fam_host(145), "template-enumeration",
+        "LDAPOperationResult: noSuchObject",
+        "adcs-unreachable|base=" + base,
+        cause="container-not-found", bases=[base])]
+
+
+def _dnssec_not_checked():
+    err = _ep(_fam_host(146), port=53, protocol="DNSSEC",
+              cert_pubkey_alg=None, severity="LOW",
+              service_detail="dnssec-checks-not-completed",
+              scan_error="TIMEOUT: The DNS operation timed out",
+              scan_error_category="timeout",
+              dnssec_scan_json=json.dumps({
+                  "domain": "zone.example", "not_checked": [
+                      {"check": "DS", "reason": "parent zone did not answer"},
+                      {"check": "NSEC", "reason": "NSEC query timed out"}]}))
+    return [err] + _dnskey_rows(146, "ECDSAP256SHA256", 13)
+
+
+# (w) Phase 278 SPEC-04: OpenAPI document rows (the spec's own statements).
+_OA_OPS3 = ('openapi_operations:{"total":3,"operations":["GET /pets","POST /pets",'
+            '"DELETE /pets/{id}"],"omitted":0}')
+
+
+def _oa(host, port, detail, severity, notes=None, **kw):
+    return _ep(host, port=port, protocol="OPENAPI", service_detail=detail,
+               severity=severity, tls_enum_notes=notes, **kw)
+
+
+def _openapi_plaintext_server():
+    return [_oa(_fam_host(148), 8080, "plaintext_server", "HIGH")]
+
+
+def _openapi_unauth_operations():
+    return [_oa(_fam_host(149), 443, "unauthenticated_operations", "MEDIUM", _OA_OPS3)]
+
+
+def _openapi_both():
+    host = _fam_host(150)
+    return [_oa(host, 80, "plaintext_server", "HIGH"),
+            _oa(host, 80, "unauthenticated_operations", "MEDIUM", _OA_OPS3)]
+
+
+def _openapi_loopback_server():
+    return [_oa("127.0.0.1", 3000, "plaintext_server", "INFO")]
+
+
+def _openapi_old_rows():
+    """Rows of an older version: ``host:port`` in the host column (Phase 278 D-03)."""
+    host = "%s:8080" % _fam_host(151)
+    return [_oa(host, 80, "plaintext_server", "HIGH"),
+            _oa(host, 443, "unauthenticated_endpoint:GET /pets", "MEDIUM"),
+            _oa(host, 443, "unauthenticated_endpoint:POST /pets", "MEDIUM")]
+
+
+def _openapi_scan_error():
+    return [_oa(_fam_host(152), 80, "plaintext_server", "HIGH",
+                scan_error="TIMEOUT: timed out")]
+
+
+# D-25: the fuzzer's http_creds row and the spec's plaintext row of one scan are one finding.
+def _openapi_with_fuzz_http_creds():
+    run = "2026-12-28T10:00:00"
+    return [_oa(_fam_host(153), 80, "plaintext_server", "HIGH", scan_run_id=run),
+            _fuzz(_fam_host(154), "http_creds", "MEDIUM", scan_run_id=run)]
+
+
+# (x) Phase 278 plan 05 (D-18, D-35, D-40): weak suites a broker accepts, with the weak verdict and
+# its names stored beside a stored suite that is better (or none), and stored weak suites the
+# finding used to miss (NULL, anonymous, ECDHE with 3DES).
+def _broker_weak_suite_not_stored():
+    return [_ep(_fam_host(160), port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _broker_weak_null():
+    return [_ep(_fam_host(161), port=9093, protocol="KAFKA-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_NULL_SHA")]
+
+
+def _broker_weak_anon():
+    return [_ep(_fam_host(162), port=5671, protocol="AMQPS", tls_version="TLSv1.2",
+                cipher_suite="TLS_DH_anon_WITH_AES_128_CBC_SHA")]
+
+
+def _broker_weak_ecdhe_3des():
+    return [_ep(_fam_host(163), port=6380, protocol="REDIS-TLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA")]
+
+
+def _broker_weak_no_version():
+    # A TLS 1.0 only server: the verdict and names are stored, no version and no suite.
+    return [_ep(_fam_host(164), port=9093, protocol="KAFKA-TLS", tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_NULL_SHA")]
+
+
+# (y) Phase 278 plan 06 (D-19, D-35, D-40): the same for email TLS rows. The stored suite is the first of
+# the highest version; the weak verdict and its names travel beside it.
+def _email_weak_suite_not_stored():
+    return [_ep(_fam_host(170), port=25, protocol="SMTP-STARTTLS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_pfs_supported=True, tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _email_implicit_weak_suite_not_stored():
+    return [_ep(_fam_host(171), port=465, protocol="SMTPS", tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_256_GCM_SHA384", tls_pfs_supported=True, tls_suite_check="weak",
+                tls_weak_suites="TLS_RSA_WITH_AES_128_CBC_SHA")]
+
+
+def _email_weak_null():
+    # Before 278 a NULL suite fell into the MEDIUM "advertises ECDHE"; now it is the HIGH.
+    return [_ep(_fam_host(172), port=587, protocol="SMTP-STARTTLS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_NULL_SHA", tls_pfs_supported=False)]
+
+
+def _email_weak_ecdhe_3des():
+    return [_ep(_fam_host(173), port=993, protocol="IMAPS", tls_version="TLSv1.2",
+                cipher_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", tls_pfs_supported=True)]
+
+
+# (z) Phase 278 plan 08 D-12, D-13, D-33, D-36: identity counters equal their findings.
+def _smime_same_cert_two_attributes():
+    """One certificate (RSA-1024 and expired) published in both attributes: ONE finding, one weak key."""
+    host = _fam_host(174)
+    return [_smime_row(host, attr, "5a06", "RSA", 1024, "sha256", "HIGH",
+                       ["weak-rsa-key", "expired"], expired=True)
+            for attr in ("userCertificate", "userSMIMECertificate")]
+
+
+def _smime_two_issuers_same_serial():
+    """Two users' certificates from two issuers (self-signed, serial 1 each): TWO findings (D-58)."""
+    host = _fam_host(178)
+    return [_smime_row(host, "userCertificate", "1", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"],
+                       fingerprint=fp, dn="uid=%s,ou=people,dc=corp" % who)
+            for who, fp in (("alice", "a" * 64), ("bob", "b" * 64))]
+
+
+def _smime_same_certificate_two_users():
+    """One certificate published for two users: ONE finding (D-58), whatever the DN."""
+    host = _fam_host(179)
+    return [_smime_row(host, "userCertificate", "1", "RSA", 1024, "sha256", "HIGH", ["weak-rsa-key"],
+                       fingerprint="c" * 64, dn="uid=%s,ou=people,dc=corp" % who)
+            for who in ("alice", "bob")]
+
+
+def _smime_hostile_dn_tokens():
+    """A row written before D-58 whose DN carries separator tokens: the serial and expiry are the scanner's."""
+    return [_smime_row(_fam_host(180), "userCertificate", "5a0a", "RSA", 1024, "sha256", "HIGH",
+                       ["weak-rsa-key"], dn="uid=x|serial=beef|attr=y|expired=true,ou=people")]
+
+
+def _smime_ec256_healthy():
+    """An EC-256 certificate: not a weak key, no finding."""
+    return [_smime_row(_fam_host(175), "userCertificate", "5a07", "EC", 256, "sha256", "INFO", [])]
+
+
+def _adcs_ca_name_looks_weak():
+    """A CA whose NAME reads like a hash reason; its real reason is the undersized key."""
+    return [_ep(_fam_host(176), port=389, protocol="ADCS", cert_pubkey_alg="RSA",
+                cert_pubkey_size=1024, cert_sig_alg="sha256",
+                service_detail="ca|cn=weak-signing-alg|reason=weak-rsa-key", severity="HIGH",
+                adcs_scan_json=json.dumps({"key_alg": "RSA", "key_bits": 1024, "sig_hash": "sha256",
+                                           "reasons": ["weak-rsa-key"], "ca_cn": "weak-signing-alg"}))]
+
+
+def _adcs_template_name_looks_esc2():
+    """A template whose NAME reads like ESC2; its real finding is the ESC6 partial signal."""
+    return [_ep(_fam_host(177), port=389, protocol="ADCS",
+                service_detail="template|cn=esc2-web|esc6-subca-eku", severity="MEDIUM",
+                adcs_scan_json=json.dumps({"template_cn": "esc2-web", "esc": "ESC6",
+                                           "reasons": ["subca-eku"]}))]
+
+
 FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "legacy_max_tls10": _legacy_max_tls10,
     "legacy_max_sslv3": _legacy_max_sslv3,
@@ -1021,6 +1289,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "broker_tls_weak": _broker_tls_weak,
     "plaintext_amqp": _plaintext_amqp,
     "plaintext_redis": _plaintext_redis,
+    "plaintext_redis_noauth": _plaintext_redis_noauth,
+    "plaintext_redis_unknown": _plaintext_redis_unknown,
     "codesign": _codesign,
     "codesign_weak_alg": _codesign_weak_alg,
     "saml": _saml,
@@ -1046,6 +1316,7 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "cert_sha1_self_signed": _cert_sha1_self_signed,
     "rsa_size_0": _rsa_size_0,
     "rsa_pss_1024": _rsa_pss_1024,
+    "rsa_pss_2048": _rsa_pss_2048,
     "jwks_alg_none": _jwks_alg_none,
     "jwks_secret_material": _jwks_secret_material,
     "jwks_hmac_no_material": _jwks_hmac_no_material,
@@ -1142,6 +1413,8 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "starttls_not_offered": _starttls_not_offered,
     # (t) Phase 265 D-09: INFO coverage_gap notice on both surfaces.
     "email_hosts_not_probed": _email_hosts_not_probed,
+    # (t2) Phase 277 D-02: the broker twin, INFO coverage_gap on both surfaces.
+    "broker_hosts_not_probed": _broker_hosts_not_probed,
     # (u) Phase 271 D-09(2): REST fuzz families.
     "rest_fuzz_alg_confusion": _rest_fuzz_alg_confusion,
     "rest_fuzz_alg_confusion_unmarked": _rest_fuzz_alg_confusion_unmarked,
@@ -1154,6 +1427,41 @@ FAMILY_ROWS: Dict[str, Callable[[], List[CryptoEndpoint]]] = {
     "rest_fuzz_cipher_weak_with_tls_twin": _rest_fuzz_cipher_weak_with_tls_twin,
     "rest_fuzz_downgrade_with_tls_twin": _rest_fuzz_downgrade_with_tls_twin,
     "rest_fuzz_with_scan_error": _rest_fuzz_with_scan_error,
+    # (v) Phase 276 ADCS-12 / DNSSEC-10: checks that did not complete.
+    "adcs_ca_not_assessed": _adcs_ca_not_assessed,
+    "adcs_two_cas_not_assessed": _adcs_two_cas_not_assessed,
+    "adcs_schema_gap": _adcs_schema_gap,
+    "adcs_ca_named_esc1_not_assessed": _adcs_ca_named_esc1_not_assessed,
+    "adcs_container_not_found": _adcs_container_not_found,
+    "adcs_template_container_not_found": _adcs_template_container_not_found,
+    "dnssec_not_checked": _dnssec_not_checked,
+    # (w) Phase 278 SPEC-04: the two OpenAPI findings.
+    "openapi_plaintext_server": _openapi_plaintext_server,
+    "openapi_unauth_operations": _openapi_unauth_operations,
+    "openapi_both": _openapi_both,
+    "openapi_loopback_server": _openapi_loopback_server,
+    "openapi_old_rows": _openapi_old_rows,
+    "openapi_scan_error": _openapi_scan_error,
+    "openapi_with_fuzz_http_creds": _openapi_with_fuzz_http_creds,
+    # (x) Phase 278 plan 05 D-18/D-35/D-40: weak broker suites, stored or only named.
+    "broker_weak_suite_not_stored": _broker_weak_suite_not_stored,
+    "broker_weak_null": _broker_weak_null,
+    "broker_weak_anon": _broker_weak_anon,
+    "broker_weak_ecdhe_3des": _broker_weak_ecdhe_3des,
+    "broker_weak_no_version": _broker_weak_no_version,
+    # (y) Phase 278 plan 06 D-19/D-35/D-40: weak email suites, stored or only named.
+    "email_weak_suite_not_stored": _email_weak_suite_not_stored,
+    "email_implicit_weak_suite_not_stored": _email_implicit_weak_suite_not_stored,
+    "email_weak_null": _email_weak_null,
+    "email_weak_ecdhe_3des": _email_weak_ecdhe_3des,
+    # (z) Phase 278 plan 08: identity counters equal their findings.
+    "smime_same_cert_two_attributes": _smime_same_cert_two_attributes,
+    "smime_ec256_healthy": _smime_ec256_healthy,
+    "smime_two_issuers_same_serial": _smime_two_issuers_same_serial,
+    "smime_same_certificate_two_users": _smime_same_certificate_two_users,
+    "smime_hostile_dn_tokens": _smime_hostile_dn_tokens,
+    "adcs_ca_name_looks_weak": _adcs_ca_name_looks_weak,
+    "adcs_template_name_looks_esc2": _adcs_template_name_looks_esc2,
 }
 
 

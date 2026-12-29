@@ -10,7 +10,8 @@ import scoreStrings from "@/lib/score-strings.json"
  * Renders ENTIRELY from the existing /api/scan/latest payload — no new
  * endpoints, no fabricated numbers:
  *   - headline verdict  ← score.score + ratingToTone(score.rating)
- *   - exposure framing   ← count of findings[].quantum_risk
+ *   - exposure framing   ← count of findings[].quantum_risk_class (Phase 279 D-18: the class
+ *                          the server sets, never the quantum_risk sentence)
  *   - "costing you most"  ← score.drivers[] (each carries {impact, description})
  *   - "start here"        ← roadmap.nodes filtered to phase === "NOW" (title + why)
  *
@@ -86,6 +87,67 @@ const TONE_HSL: Record<VerdictTone, string> = {
   unavailable: "var(--ds-medium)",
 }
 
+const WEAK_TODAY = "a hash, cipher or key exchange that is already weak today."
+
+function Num({ n }: { n: number }) {
+  return <span className="font-semibold text-foreground">{n}</span>
+}
+
+function HarvestNow() {
+  return <span className="font-semibold text-foreground">harvest-now</span>
+}
+
+/** S4 of the 279 UI-SPEC: says only what the classes say (h = Vulnerable, a = At Risk, t = all). */
+function ExposureSentence({
+  harvestNow: h,
+  atRisk: a,
+  total: t,
+  classed,
+}: {
+  harvestNow: number
+  atRisk: number
+  total: number
+  /** False when no finding carries the class field at all (an older payload): nothing was classed by anyone. */
+  classed: boolean
+}) {
+  const noun = t === 1 ? "finding" : "findings"
+  if (h > 0) {
+    return (
+      <>
+        <Num n={h} /> of your <Num n={t} /> {noun} {h === 1 ? "is a" : "are"} <HarvestNow /> {h === 1 ? "risk" : "risks"}, protected by
+        classical crypto that a quantum computer could break later.
+        {a > 0 && (
+          <>
+            {" "}
+            Another <Num n={a} /> {a === 1 ? "is" : "are"} at risk: {a === 1 ? "it uses" : "they use"} {WEAK_TODAY}
+          </>
+        )}
+      </>
+    )
+  }
+  if (a > 0) {
+    return (
+      <>
+        <Num n={a} /> of your <Num n={t} /> {noun} {a === 1 ? "is" : "are"} at risk: {a === 1 ? "it uses" : "they use"} {WEAK_TODAY} No
+        finding is classed as a <HarvestNow /> risk.
+      </>
+    )
+  }
+  if (!classed) {
+    // Review IN-01: an older payload has no class field, so only the total is known.
+    return (
+      <>
+        <Num n={t} /> {noun} across the inventory.
+      </>
+    )
+  }
+  return (
+    <>
+      <Num n={t} /> {noun} across the inventory. No finding is classed as a <HarvestNow /> risk.
+    </>
+  )
+}
+
 export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
   const verdict = useMemo(() => {
     const score = data.score.score
@@ -94,13 +156,14 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
     const tone = ratingToTone(rating)
 
     const findings = data.findings ?? []
-    // quantum_risk values in the payload look like "Vulnerable" / "At Risk".
-    const harvestNow = findings.filter((f) =>
-      (f.quantum_risk ?? "").toLowerCase().includes("vuln"),
-    ).length
-    const atRisk = findings.filter((f) =>
-      (f.quantum_risk ?? "").toLowerCase().includes("risk"),
-    ).length
+    // Phase 279 D-08/D-18: counts come from the class the server sets beside the sentence.
+    // A finding whose sentence says it is not a quantum risk has no class and is in the total only.
+    // A payload from an older server has no class field: h = 0 and a = 0, never the sentence, and the
+    // page then says only the total (review IN-01).
+    const harvestNow = findings.filter((f) => f.quantum_risk_class === "Vulnerable").length
+    const atRisk = findings.filter((f) => f.quantum_risk_class === "At Risk").length
+    // Review IN-01: a payload where no finding has the key at all is an older server's.
+    const classed = findings.length === 0 || findings.some((f) => "quantum_risk_class" in f)
 
     // Top score penalties (most negative impact first) — these are the
     // points you'd recover by fixing each item. Real numbers from the payload.
@@ -115,10 +178,10 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
       .filter((n) => (n.phase ?? "").toUpperCase() === "NOW")
       .slice(0, 3)
 
-    return { score, tone, capReason, harvestNow, atRisk, total: findings.length, drivers, nowActions }
+    return { score, tone, capReason, harvestNow, atRisk, classed, total: findings.length, drivers, nowActions }
   }, [data])
 
-  const { score, tone, capReason, harvestNow, atRisk, total, drivers, nowActions } = verdict
+  const { score, tone, capReason, harvestNow, atRisk, classed, total, drivers, nowActions } = verdict
   const accent = TONE_HSL[tone]
   const label = TONE_LABEL[tone]
 
@@ -137,7 +200,13 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
         aria-label="Quantum readiness verdict"
       >
         <div style={{ fontSize: 14, color: accent, fontWeight: 600 }}>
-          {data.score.rating === "NOT_ASSESSED"
+          {data.score.not_computed_reason ? (
+            // Phase 278 D-16/D-17: a server failure, in the API's own words.
+            <>
+              <div>Not computed</div>
+              <div style={{ fontWeight: 400, marginTop: 4 }}>{data.score.not_computed_reason}</div>
+            </>
+          ) : data.score.rating === "NOT_ASSESSED"
             ? scoreStrings.not_computed_statement
             : "Verdict not available: no recognised rating was stored with this scan."}
         </div>
@@ -206,29 +275,7 @@ export function ExecutiveVerdict({ data }: { data: ScanLatestResponse }) {
         <div className="flex-1">
           <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.25 }}>{lead}</div>
           <p className="text-muted-foreground" style={{ fontSize: 14, marginTop: 8, lineHeight: 1.5 }}>
-            {harvestNow > 0 ? (
-              <>
-                <span className="font-semibold text-foreground">{harvestNow}</span> of your{" "}
-                <span className="font-semibold text-foreground">{total}</span> findings are{" "}
-                <span className="font-semibold" style={{ color: accent }}>
-                  harvest-now
-                </span>{" "}
-                risks — protected by classical crypto a quantum adversary could break
-                retroactively.
-                {atRisk > 0 && (
-                  <>
-                    {" "}
-                    Another <span className="font-semibold text-foreground">{atRisk}</span> are
-                    at-risk.
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <span className="font-semibold text-foreground">{total}</span> findings across the
-                inventory. No immediate harvest-now exposure detected.
-              </>
-            )}
+            <ExposureSentence harvestNow={harvestNow} atRisk={atRisk} total={total} classed={classed} />
           </p>
         </div>
       </div>
