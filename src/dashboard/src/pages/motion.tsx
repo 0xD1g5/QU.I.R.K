@@ -19,6 +19,11 @@ const SEVERITY_STYLES: Record<string, string> = {
   INFO:     "bg-[hsl(var(--status-neutral))] text-white",
 }
 
+// A pushed row can carry any severity string; only the five known ones select a style.
+function severityStyle(sev: string): string {
+  return Object.prototype.hasOwnProperty.call(SEVERITY_STYLES, sev) ? SEVERITY_STYLES[sev] : ""
+}
+
 const EMAIL_PROTOS = new Set([
   "SMTP-STARTTLS", "SMTPS", "IMAP-STARTTLS", "IMAPS", "POP3-STARTTLS", "POP3S",
 ])
@@ -37,6 +42,18 @@ function getBrokerFamily(protocol: string): "Kafka" | "AMQP" | "Redis" | "Cloud"
 
 const SEV_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 } as const
 
+// Phase 279 D-13: the pill beside a family title states the worst severity on its rows (a fact on the rows, not a
+// verdict). A severity the page does not know gives no pill.
+function worstSeverity(rows: MotionFinding[]): keyof typeof SEV_ORDER | null {
+  let best: keyof typeof SEV_ORDER | null = null
+  for (const r of rows) {
+    const sev = r.severity as keyof typeof SEV_ORDER
+    if (!Object.prototype.hasOwnProperty.call(SEV_ORDER, sev)) continue
+    if (best === null || SEV_ORDER[sev] < SEV_ORDER[best]) best = sev
+  }
+  return best
+}
+
 function EmailTable({ findings }: { findings: MotionFinding[] }) {
   const rows = [...findings].sort(
     (a, b) =>
@@ -53,6 +70,7 @@ function EmailTable({ findings }: { findings: MotionFinding[] }) {
             <TableRow>
               <TableHead scope="col" className="text-xs font-semibold">Port</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">Protocol</TableHead>
+              <TableHead scope="col" className="text-xs font-semibold">Finding</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">TLS Version</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">Cipher Suite</TableHead>
               <TableHead scope="col" className="text-xs font-semibold">Cert Expiry</TableHead>
@@ -67,13 +85,14 @@ function EmailTable({ findings }: { findings: MotionFinding[] }) {
                 <TableCell className="text-sm">
                   <div className="flex items-center gap-2">
                     {f.severity && (
-                      <Badge className={`${SEVERITY_STYLES[f.severity] ?? ""} font-semibold text-xs`}>
+                      <Badge className={`${severityStyle(f.severity)} font-semibold text-xs`}>
                         {f.severity}
                       </Badge>
                     )}
                     <span>{f.protocol}</span>
                   </div>
                 </TableCell>
+                <TableCell className="text-sm min-w-48">{f.title}</TableCell>
                 <TableCell className="text-sm font-mono">
                   {f.plaintext_exposed ? "" : (f.tls_version ?? "")}
                 </TableCell>
@@ -108,6 +127,14 @@ function BrokerGroupedSections({ findings }: { findings: MotionFinding[] }) {
       const fam = getBrokerFamily(f.protocol ?? "")
       if (fam) m[fam].push(f)
     }
+    // Phase 279 D-13: within a family, severity first, then the order received (the sort is stable).
+    for (const fam of FAMILIES) {
+      m[fam] = [...m[fam]].sort(
+        (a, b) =>
+          (SEV_ORDER[a.severity as keyof typeof SEV_ORDER] ?? 99) -
+          (SEV_ORDER[b.severity as keyof typeof SEV_ORDER] ?? 99),
+      )
+    }
     return m
   }, [findings])
 
@@ -116,17 +143,17 @@ function BrokerGroupedSections({ findings }: { findings: MotionFinding[] }) {
       {FAMILIES.filter(fam => grouped[fam].length > 0).map(fam => {
         const rows = grouped[fam]
         const plaintextCount = rows.filter(r => r.plaintext_exposed).length
-        const pillClass = plaintextCount > 0
-          ? "bg-[hsl(var(--risk-badge-high))] text-[hsl(var(--risk-badge-high-foreground))]"
-          : "bg-[hsl(var(--chart-tls))] text-[hsl(var(--chart-tls-foreground))]"
+        const worst = worstSeverity(rows)
         return (
           <Card key={fam}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 {fam} · {rows.length} endpoint(s) · {plaintextCount} plaintext
-                <Badge className={`${pillClass} text-xs`}>
-                  {plaintextCount > 0 ? "AT RISK" : "OK"}
-                </Badge>
+                {worst && (
+                  <Badge className={`${SEVERITY_STYLES[worst]} text-xs`}>
+                    Worst: {worst}
+                  </Badge>
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -136,6 +163,7 @@ function BrokerGroupedSections({ findings }: { findings: MotionFinding[] }) {
                     <TableHead scope="col" className="text-xs font-semibold">Host</TableHead>
                     <TableHead scope="col" className="text-xs font-semibold">Port</TableHead>
                     <TableHead scope="col" className="text-xs font-semibold">Protocol</TableHead>
+                    <TableHead scope="col" className="text-xs font-semibold">Finding</TableHead>
                     <TableHead scope="col" className="text-xs font-semibold">TLS Version</TableHead>
                     <TableHead scope="col" className="text-xs font-semibold">Cipher Suite</TableHead>
                     <TableHead scope="col" className="text-xs font-semibold">Status</TableHead>
@@ -149,7 +177,17 @@ function BrokerGroupedSections({ findings }: { findings: MotionFinding[] }) {
                       <TableRow key={`${r.host}-${r.port}-${i}`} className="hover:bg-accent/5">
                         <TableCell className="text-sm">{r.host}</TableCell>
                         <TableCell className="text-sm">{r.port}</TableCell>
-                        <TableCell className="text-sm">{proto}</TableCell>
+                        <TableCell className="text-sm">
+                          <div className="flex items-center gap-2">
+                            {r.severity && (
+                              <Badge className={`${severityStyle(r.severity)} font-semibold text-xs`}>
+                                {r.severity}
+                              </Badge>
+                            )}
+                            <span>{proto}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm min-w-48">{r.title}</TableCell>
                         <TableCell className="text-sm font-mono">
                           {r.plaintext_exposed ? "" : (r.tls_version ?? "")}
                         </TableCell>
