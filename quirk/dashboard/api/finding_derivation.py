@@ -52,6 +52,7 @@ from quirk.engine.findings_evaluator import (
     unknown_service_findings,
 )
 from quirk.dashboard.api._timestamp_utils import SESSION_BRACKET
+from quirk.dashboard.api.finding_source import source_for_row
 from quirk.dashboard.api.finding_title_bridge import canonical_cli_title
 from quirk.util.ports import WELL_KNOWN_TLS_PORTS
 # Phase 238 WR-07: the TLS-row predicates shared with the evaluator and closure.
@@ -154,12 +155,13 @@ def assign_finding_keys(items: list[FindingItem]) -> list[FindingItem]:
     return items
 
 
-def _evaluator_item(
-    ep: CryptoEndpoint, d: dict, source: str = "tls"
-) -> FindingItem:
+def _evaluator_item(ep: CryptoEndpoint, d: dict) -> FindingItem:
     """Adapt one shared-evaluator finding dict to a FindingItem for ``ep``
     (Phase 256 D-12/D-14). The one place the dashboard takes ``title`` from an
-    evaluator dict; the bridge extractor allows it here only."""
+    evaluator dict; the bridge extractor allows it here only.
+
+    Phase 279 D-09/D-19/D-32: a source the builder set wins; otherwise it is the scanner of
+    ``ep`` (``source_for_row``), never a blanket ``tls``."""
     return FindingItem(
         id=ep.id,
         host=ep.host,
@@ -173,8 +175,8 @@ def _evaluator_item(
         quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
         category=d.get("category"),
         # Phase 276 D-24: the builder's source and instance reach the item
-        # (a dict without them keeps the caller's source and no instance).
-        source=d.get("source") or source,
+        # (a dict without them takes the row's scanner and no instance).
+        source=d.get("source") or source_for_row(ep),
         instance=d.get("instance"),
         sensor_id=ep.sensor_id,
         segment=ep.segment,
@@ -273,7 +275,7 @@ def findings_for_endpoint(
     if (ep.protocol or "") == "REST_FUZZ":
         # Phase 278 D-25: the list-level caller says the OPENAPI finding covers it.
         for _d in ([] if suppress_http_creds else rest_fuzz_findings(ep)):
-            findings.append(_evaluator_item(ep, _d, source="rest_fuzz"))
+            findings.append(_evaluator_item(ep, _d))
         return findings
 
     # Unencrypted HTTP
@@ -288,7 +290,7 @@ def findings_for_endpoint(
             description="Service is accessible over plaintext HTTP without TLS.",
             remediation="Enable TLS and redirect HTTP to HTTPS.",
             quantum_risk=None,
-            source="tls",
+            source="service",  # Phase 279 D-19: found by service detection, not by the TLS scanner
             sensor_id=ep.sensor_id,
             segment=ep.segment,
         ))
@@ -802,7 +804,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
             quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
-            source=d.get("source"),
+            source=d.get("source") or source_for_row(row),  # Phase 279 D-19
         ))
     for d in evaluate_container_endpoints(eps):
         findings.append(FindingItem(
@@ -815,7 +817,7 @@ def derive_dashboard_finding_items(endpoints) -> list[FindingItem]:
             remediation=d.get("recommendation"),
             quantum_risk=d.get("quantum_risk"),
             quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
-            source=d.get("source"),
+            source=d.get("source") or "container",  # Phase 279 D-19
         ))
     return assign_finding_keys(findings)
 
@@ -936,7 +938,7 @@ def _derive_identity_findings(endpoints: list[CryptoEndpoint]) -> list[IdentityF
             remediation=d.get("recommendation"),  # key name differs at the boundary
             quantum_risk=d.get("quantum_risk"),
             quantum_risk_class=d.get("quantum_risk_class"),  # Phase 279 D-18
-            source=d.get("source"),
+            source=d.get("source") or source_for_row(d),  # Phase 279 D-19
             algorithm=d.get("algorithm") or "",  # required field, no default
             instance=d.get("instance"),  # Phase 245 COUNT-08 D-01
             category=d.get("category"),  # Phase 256 AGREE-02
