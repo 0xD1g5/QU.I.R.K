@@ -907,13 +907,13 @@ alert names both calibrations and the like-for-like delta, and the server log re
 
 **Identity page.** The Identity page now shows six protocol cards in this order: Kerberos,
 SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS (one column on a narrow window, a grid at medium widths,
-a wider grid on a wide window). The Findings page protocol filter now also offers SMIME, ADCS and BROKER.
+a wider grid on a wide window). Since Phase 279 the Findings page protocol filter lists 28 options in six groups (§3.1.9a).
 S/MIME and AD CS findings, and the Kerberos and DNSSEC findings, now appear on both the report and the
 dashboard: "Kerberos weak etype: *name*", "DNSSEC: *condition*", "S/MIME certificate uses a weak
 signature hash", "S/MIME certificate uses undersized RSA key", "S/MIME certificate expired", the AD CS
 CA, template and escalation titles, and the INFO "AD CS escalation checks not observable over LDAP"
 (see report-interpretation.md for each title and severity). The JWT/JWKS card counts the JWT findings of the scan and reads the
-`jwt_scanning` coverage record, so it shows Ran, Skipped or Failed even when no key was weak. A
+`jwt_scanning` coverage record, so it shows a label (Ran, Skipped, Failed, Incomplete or Not Scanned, see §3.1.9a) even when no key was weak. A
 scan recorded before the card existed reads Not Scanned. When the page has no identity findings,
 the empty state lists the Kerberos, SAML, JWT and DNSSEC phases; with no coverage data it reads "No
 identity protocol findings in this scan — enable Kerberos, SAML, JWT, or DNSSEC scanners in
@@ -939,6 +939,43 @@ chip shows it in orange, the detail names each target and what it returned, the 
 reads "a target answered with something other than the expected document", and the skip counts toward
 the confidence rating's probe-error ceiling, not the readiness score. Fix the configured URL. Dashboard sentences show the reason in words, never the internal
 outcome code; the raw reason slug appears only in the Scan Coverage detail table.
+
+### 3.1.9a Identity cards, Findings filter, risk class, Data in Motion tab and Executive counts (Phase 279, DASH-17..19)
+
+**Upgrade note.** After the upgrade the Executive counts, the badges and the Data in Motion severities can
+change with no change in the estate. No score moved: scores, subscores, finding keys, ticket fingerprints,
+closure keys and the findings JSON file are identical. The Executive sentence now counts findings by their
+`quantum_risk_class`; on the 171 fixture families harvest-now findings went from 61 to 64 and at-risk findings
+from 5 to 18, with 191 findings before and after (the table and the reasons are in `docs/report-interpretation.md`
+§32.6).
+
+**Identity cards.** The word "Clean" is gone. A card reads Critical, At Risk (HIGH), Needs Review (MEDIUM),
+Low Risk (LOW) or, with only INFO findings, Info only. With no finding above INFO it reads Incomplete when a check
+did not finish (a failed SAML or JWT target, a failed AD CS enumeration, a Kerberos check with no usable answer)
+or when the phase tried and got no result, Failed when the scanner stopped with an error, Skipped when the
+phase was not run for a configuration reason, Ran, or Not Scanned. Under the label a note says "1 check was not
+completed" or "{n} checks were not completed" whenever a check did not finish, also beside a severity label.
+A directory with AD CS and no other finding still reads Info only with one finding, the INFO "AD CS escalation
+checks not observable over LDAP". With `?segment=` the findings and the unfinished-check counts follow the segment,
+but the phase record (Ran, Skipped, Failed) is scan-wide.
+
+**Findings page.** The protocol filter lists, in groups, TLS, SSH, HTTP, Unknown service; Kerberos, SAML/OIDC,
+JWT/JWKS, Bearer tokens, DNSSEC, S/MIME, AD CS; Email, Brokers; API specification, REST fuzzing, Containers,
+Source code, Code signing; AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage; and Scan notices and
+Other. Failed SAML and JWT targets, and the finding "JWKS fetched with TLS certificate verification disabled", are
+listed under **Scan notices**, not under their protocol. Other catches any finding whose protocol the list does
+not know. The Quantum Risk column shows the class the server sets (Vulnerable, At Risk, or a dash for no class); the
+Source column names the scanner that wrote the row, or "Not recorded" for a blank source. `/print` and the HTML
+report still show the sentence, so an At Risk finding with an empty sentence shows a dash there.
+
+**Data in Motion tab.** A broker or mail row with a weak-suite verdict is HIGH on the tab as in Findings, non-PFS mail
+is MEDIUM, and a row with no TLS version reads INFO "TLS not confirmed". Broker tables carry a Finding column and a
+severity badge instead of OK, and a "Worst: {severity}" pill sits beside each family. The tab still lists clean TLS
+endpoints (LOW) and a broker on TLS 1.0 or 1.1 (HIGH) that Findings does not list, and a mail server on TLS 1.0
+or 1.1 with sound suites is LOW on the tab and has no finding.
+
+**Colours.** Label badges keep their colour on hover. The `/print` HIGH label and Safe chip, and the HTML and PDF
+report's CRITICAL, HIGH, LOW and INFO badges, were changed to meet 4.5:1 contrast; only those colour values moved.
 
 ### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
@@ -2199,7 +2236,7 @@ one warning names the host:port values. A mail server that accepts the connectio
 `sslyze_fallback = not_conclusive`. None of these rows is charged, raises a finding or closes one (see
 Report Interpretation §5.3). An SMTP 4xx after EHLO, or a refusal in the middle of the dialogue, is still a
 scan error and still costs points (ledger row 261228-mail-mid-dialogue-refusals-charge-scan-error).
-Known limit: a `clean` mail verdict is an observation, not a proof. A server that refuses connections at random can, rarely, answer both confirmations like a refusal and read `clean` while it accepts a weak suite (ledger row 261228-mail-suite-check-random-refusals-can-read-clean).
+Known limit: a `clean` mail verdict is an observation, not a proof. A server that refuses connections at random can, rarely, answer both confirmations like a refusal and read `clean` while it accepts a weak suite (ledger row 261228-mail-suite-check-random-refusals-can-read-clean). The same limit holds for message brokers: the broker scanner uses the same suite check and the same double confirmation, so a broker that refuses connections at random can, rarely, read `clean` while it accepts a weak suite.
 
 From Phase 265 a mail server that answers on port 25, 587, 143 or 110 without offering
 STARTTLS raises HIGH "Mail service does not offer STARTTLS". The endpoint counts as assessed.
@@ -5493,7 +5530,7 @@ The dashboard's QRAMM Assessment page (`/qramm/assessment`; **QRAMM Assessment**
 |-------|---------|
 | **Scanner-measured** | CVI with at least one answered question. Scored with QUIRK scanner evidence, capped by the scanner coverage ceiling. |
 | **Self-assessed** | SGRM, DPE or ITR with at least one answered question. Scored from the answers entered by hand, at full weight (static weight x dimension score / 4) with no scanner ceiling. No scanner evidence backs these scores. |
-| **Not assessed** | Any dimension, CVI included, with no answered question. The tabs show no score and no maturity level for it, instead of a 0.0 that reads as level 1. |
+| **Not assessed** | Any dimension, CVI included, with no answered question, and (Phase 279) any practice area with no answered question, also when other areas of its dimension have answers. The tabs show no score and no maturity level for it, instead of a 0.0 that reads as level 1. |
 | **Stale — recalculate** | An answered dimension whose answered-question count, or any of whose answer values, has changed since the score was saved (Phase 234; answer values are compared for scores saved by this version, counts only for older ones). Its saved score no longer describes its answers, so it shows no score, is never shown as Self-assessed and never counts toward a maturity level. It clears when you run **Calculate Score** again. |
 
 A dimension counts as assessed as soon as one of its questions is answered. A score of 0.0 does not make it Not assessed, and a partly answered dimension is assessed. Since Phase 234 the overall QRAMM score averages the assessed dimensions only: a Not assessed dimension is left out instead of counting as 0, and the overall states how many dimensions it rests on, "N of 4 dimensions assessed". With no dimension assessed the overall is pending ("Indeterminate"), never 0.
@@ -5505,11 +5542,12 @@ A dimension counts as assessed as soon as one of its questions is answered. A sc
 - **Coverage Tiers legend** lists the three badges with a one-line description of each.
 - **Footnote.** The table ends with the same sentence the print/PDF page uses:
 
-> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".
+> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".
 
 ### Scorecard tab
 
 - A dimension with no answered question shows a **Not assessed** badge in the Maturity Level column of the Dimension Summary table, and "—" for its Raw and Weighted Score. The stored 0.0 is a placeholder, not a measurement.
+- Phase 279: state is also decided per practice area. An area with no answered question reads **Not assessed** on the Compliance Map and `/print` although other areas of its dimension are answered, and it is left out of the framework counts. An unanswered area counts as 0 in its dimension's score (a dimension scores as its weakest area), so a dimension score of 0.0 can sit beside answered areas. When that happens a line names the areas: "Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3." It appears on the Scorecard, the Compliance Map and `/print`, and not when the zero comes from the answers or every area is answered. No QRAMM score, overall or maturity changed. No report file (HTML, PDF, DOCX, markdown, JSON findings) shows QRAMM; only the dashboard and its Export PDF do.
 - Not assessed dimensions are left out of the Maturity Distribution buckets, and a line under the buckets reads "1 dimension not assessed" or "N dimensions not assessed".
 - An assessed dimension that scores below 1.0 reads **Below Basic** in the Dimension Summary and is counted in the Maturity Distribution's Below Basic row, the same floor the Overall Maturity card uses.
 - The Dimension Radar still plots an unanswered dimension at 0. That is unchanged in Phase 231.

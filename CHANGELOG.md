@@ -54,6 +54,11 @@ and only the Executive page shows the scoring version.
   still come only from the configured target. The consent prompt now shows a `Base URL:` line, and a
   `Base path note:` line when the spec's path was refused. An API under a prefix that used to answer 404 can now show an
   `hsts_missing` finding.
+- Dashboard labels: an Identity card never reads "Clean". It reads Critical, At Risk, Needs Review, Low Risk or Info only by its worst finding, and with no finding above INFO it reads Incomplete when a check did not finish (a failed SAML or JWT target, a failed AD CS enumeration, a Kerberos check with no usable answer, a phase that tried and got no result), Failed, Skipped, Ran or Not Scanned. A note says "1 check was not completed" or "{n} checks were not completed" beside any label. The API has an additive `identity_checks` field.
+- Findings page: the protocol filter lists 28 options in six groups, from one file the page and a test both read, so JWT/JWKS, Email, Containers, Code signing, Cloud and data protocols, Scan notices and an Other catch-all are filterable. Failed SAML and JWT targets and the JWKS verification finding are under Scan notices. Every finding has `quantum_risk_class` (Vulnerable, At Risk or none), set by the server beside the sentence, and the badge colours by it; the drawer shows the class and the sentence. The Source column names the scanner of the row, also for email, broker, code-signing, bearer-token and container findings, which used to read TLS or nothing. The findings JSON file is unchanged.
+- Executive page: the exposure sentence counts findings by `quantum_risk_class`. **The counts change and no score moved:** on the 171 fixture families harvest-now findings go from 61 to 64 and at-risk findings from 5 to 18, with 191 findings before and after. DSA is now harvest-now, weak hashes, broken ciphers and Kerberos weak encryption types are at risk, and NULL or anonymous suites and code-signing expiry are no longer counted as at risk. Executive counts, badges and Data in Motion severities can change after the upgrade with no change in the estate. Scores, subscores, finding keys, ticket fingerprints, closure keys and the findings JSON file are identical.
+- Data in Motion tab: a broker or mail row with a weak-suite verdict is HIGH as in Findings (it read LOW "is using TLS" or OK), non-PFS mail is MEDIUM (it read LOW), and a broker or mail row with no TLS version reads INFO "TLS not confirmed". Tables have a Finding column, broker rows a severity badge and each broker family a "Worst" pill instead of OK and AT RISK. The tab still lists rows Findings does not have: clean TLS endpoints, and a broker on TLS 1.0 or 1.1 as HIGH.
+- QRAMM: a practice area with no answered question reads Not assessed on the Compliance Map and `/print` although other areas of its dimension have answers, and is left out of the framework counts. An unanswered area still counts as 0 in its dimension's score, and a sentence on the Scorecard, the Compliance Map and `/print` says which areas. No QRAMM score, overall or maturity changed. No report file shows QRAMM.
 
 ### Fixed
 
@@ -128,6 +133,8 @@ and only the Executive page shows the scoring version.
   not run, and a check lost to a missing schema attribute is named even when the search then failed.
 - Kerberos and DNSSEC: a realm ending in a newline is refused, the realms-tried list says "no_preauth" for a parent-domain
   guess that answered without pre-authentication, and a stored AD CS row with a damaged `cause` no longer raises.
+- Contrast: dashboard label badges keep their colour on hover, the `/print` HIGH label and Safe chip use dark text (2.8:1 and 2.3:1 before, 7.5:1 and 9.2:1 now), and the HTML and PDF report's CRITICAL, HIGH, LOW and INFO badges use four new colour values (4.98, 6.98, 6.88 and 5.50:1). Report text, structure and data are unchanged.
+- Data in Motion tab: the email table fits a 1280 px window again; the new Finding column had pushed the Warning column behind a sideways scroll bar.
 
 ## [5.34.1] - 2026-12-27
 

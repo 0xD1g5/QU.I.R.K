@@ -149,6 +149,9 @@ apply the same rules to each email row:
   described as using TLS, and its description does not claim the server answered: a scan stored
   before Phase 265 can hold a no-route or DNS-failure row here, which never got an answer.
 
+Since Phase 279 the tab also raises weak-suite rows to HIGH and non-PFS mail to MEDIUM, as the Findings list
+does, and shows a Finding column and a severity badge on every broker row (§32.4).
+
 **Hosts the email scanner did not probe (Phase 265).** The email scanner probes every host where
 the port scan found a TLS listener or any other open port. A target host with no scanned port that
 answered is not probed, and the scan names it in INFO
@@ -738,8 +741,8 @@ dashboard-only findings. Both surfaces now build their findings from one shared 
 they list the same findings for one scan: the same titles at the same severities for TLS, SSH,
 HTTP, email, broker, code-signing, Kerberos, DNSSEC, SAML, JWT, S/MIME and AD CS rows, for a row
 whose scan errored, and for the container crypto-library findings (end-of-life OpenSSL, outdated
-Python `cryptography`; one row per package, mostly LOW or MEDIUM; the protocol filter has no CONTAINER
-option yet). A repository test compares the two surfaces on every severity, not only HIGH and
+Python `cryptography`; one row per package, mostly LOW or MEDIUM; since Phase 279 the Findings protocol
+filter has a Containers option). A repository test compares the two surfaces on every severity, not only HIGH and
 CRITICAL, across a fixture set covering every finding title, and checks that neither surface
 depends on the order rows were stored in. Several rows at one host and port that yield the
 same finding are one finding on both surfaces: the dashboard uses the report's rule (same title and same report
@@ -839,7 +842,7 @@ This keeps the PDF structure consistent across all engagements and signals that 
 
 ### Coverage caveat
 
-CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibility from real findings. Answered SGRM, DPE and ITR dimensions are the operator's self-assessment from the dashboard's QRAMM questionnaire. They are scored at full weight, but no scanner evidence backs them, so read them as the client's own account of its governance. Any dimension with no answered question, CVI included, is Not assessed: the scorecard shows no score for it instead of a 0.0 that reads as maturity level 1. Since Phase 234 the overall QRAMM score is the mean of the **assessed** dimensions only. A Not assessed dimension is left out of the average instead of counting as 0, and every surface that shows the overall (the dashboard Scorecard tab, this print section and the API's `dimensions_assessed` field) states how many dimensions it rests on: "N of 4 dimensions assessed". With no dimension assessed the overall is pending (shown as "Indeterminate"), never 0.
+CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibility from real findings. Answered SGRM, DPE and ITR dimensions are the operator's self-assessment from the dashboard's QRAMM questionnaire. They are scored at full weight, but no scanner evidence backs them, so read them as the client's own account of its governance. Any dimension with no answered question, CVI included, is Not assessed: the scorecard shows no score for it instead of a 0.0 that reads as maturity level 1. Since Phase 279 the same rule is applied to each practice area (see §32.5): a practice area with no answered question is Not assessed even when other areas of its dimension have answers. Since Phase 234 the overall QRAMM score is the mean of the **assessed** dimensions only. A Not assessed dimension is left out of the average instead of counting as 0, and every surface that shows the overall (the dashboard Scorecard tab, this print section and the API's `dimensions_assessed` field) states how many dimensions it rests on: "N of 4 dimensions assessed". With no dimension assessed the overall is pending (shown as "Indeterminate"), never 0.
 
 **Maturity label below 1.0.** The overall's label comes from the QRAMM maturity levels: Basic from 1.0, Developing from 1.5, Established from 2.5, Advanced from 3.5 and Optimizing from 3.95. An overall below 1.0 reads **Below Basic**, because it sits under Basic's own floor. This is common for a partly answered assessment: a dimension's score is the weakest of its practice areas, and an unanswered practice inside an answered dimension scores 0, so a dimension with a few answers can score 0.0. Before the Phase 234 code review such an overall read "Basic".
 
@@ -849,7 +852,7 @@ CVI is scanner-measured: QUIRK's scanner informs it with cryptographic visibilit
 
 The footnote in the PDF states which dimensions are measured and which are self-assessed:
 
-> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any dimension with no answered question reads "Not assessed".
+> CVI rows are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice area with no answered question reads "Not assessed".
 
 > **Client Conversation — QRAMM Governance Assessment:**
 > "The QRAMM section of the PDF gives you the governance layer — how your organization's policies, processes, and readiness posture map to the cryptographic risks we found in the technical scan. The radar chart shows maturity across four dimensions. CVI — Cryptographic Visibility — is the only dimension informed directly by the scanner findings. The other three dimensions reflect your answers in the assessment questionnaire. If you haven't completed an assessment yet, that section will show a placeholder — we can walk through it together after the technical findings review."
@@ -2398,6 +2401,10 @@ the score/band headline elsewhere in this document (§19). It exists to answer, 
 "is this environment quantum-ready" without asking a reader to interpret a 0-100 number
 themselves.
 
+Since Phase 279 the panel's exposure sentence counts findings by their `quantum_risk_class`, not by words in
+the sentence. The counts can change after the upgrade with no change in the estate, and the score does not
+move; the numbers before and after are in §32.6.
+
 ### The band mapping
 
 The verdict maps the API's six-value `rating` enum to three plain-language outcomes:
@@ -2968,9 +2975,8 @@ tuple, and a Jira label or ServiceNow `correlation_id` equals the key without an
 
 Email, broker, code-signing and bearer-token findings now carry the id, segment and sensor of the
 endpoint row that produced them, along with their compliance mappings, so the Findings page's
-segment filter includes them. Broker findings match the `BROKER` protocol filter. Email findings (SMTPS,
-IMAP-STARTTLS and the other mail protocols) and code-signing findings have no filter option of their
-own and appear only under All Protocols.
+segment filter includes them. Since Phase 279 every one of these has its own protocol filter option
+(Brokers, Email, Code signing, Bearer tokens): see §32.
 
 ### The theme framing — read this before trusting the number
 
@@ -3511,3 +3517,194 @@ and the skip counts toward the confidence rating, not the readiness score (§22)
 served from a `.well-known` URL, still reads answered. The dashboard and the Export PDF show the reason
 in words; they do not show the internal outcome code. Scans of SAML or JWT targets that used to read
 `ran` with no results can therefore read skipped from 5.29.
+
+## 32. Identity cards, Findings filter, risk class, Data in Motion and QRAMM areas (Phase 279)
+
+Phase 279 changed what several dashboard pages say. It changed no score: the scoring weights, rules,
+curve and `SCORING_VERSION` (4.3) are untouched, and so are finding titles, severities, descriptions,
+recommendations, finding keys, ticket fingerprints, closure keys and the findings JSON file. Labels,
+counts and filter choices can change after the upgrade although the estate did not (see §32.6).
+
+### 32.1 Identity cards: what each label means
+
+The Identity page shows one card per protocol: Kerberos, SAML/OIDC, JWT/JWKS, DNSSEC, S/MIME and AD CS.
+The card's number is its count of findings. The old label "Clean" is gone, because a card that holds
+findings is never clean. The label comes from the worst finding on the card, then from what is known
+about its checks:
+
+| Label | When |
+|-------|------|
+| Critical | at least one CRITICAL finding |
+| At Risk | at least one HIGH finding, none CRITICAL |
+| Needs Review | at least one MEDIUM finding (and none worse), or a finding whose severity the page does not know |
+| Low Risk | at least one LOW finding and none worse |
+| Failed | no finding above INFO and the protocol's scanner stopped with an error |
+| Incomplete | no finding above INFO and at least one check did not finish, or the phase tried and has no result |
+| Info only | findings, all of them INFO, and every check finished |
+| Ran | no findings and the phase ran |
+| Skipped | no findings and the phase was not run for a configuration or input reason (for example a missing extra, a missing binary, no eligible targets, missing credentials, an internal target refused, or an entry refused as invalid configuration), with the reason beside the label |
+| Not Scanned | the phase was off, or the scan holds no record of it |
+
+A check that did not finish is shown whatever the findings say. With a worse finding the label stays the
+severity label, and the note under it reads "1 check was not completed" or "{n} checks were not
+completed". The note also appears under Incomplete. Notes for a phase that tried and got no result
+read "no target answered", "credentials rejected", "a target answered with something other than the
+expected document", "a target could not be assessed (scanner error)" or the recorded reason; "reason not
+recorded" appears when the record has none (a phase restored from a resumed scan reads this although the
+earlier run may have been fine). A crashed scanner reads "the scanner stopped with an error".
+
+What counts as a check that did not finish: a failed SAML or JWT target of a phase that ran; a Kerberos
+check that got no usable answer (no reply, an unreadable reply, no encryption types listed, an unknown realm
+or principal); a failed AD CS
+enumeration area or a CA that could not be assessed; a DNSSEC or S/MIME target that could not be checked;
+and a protocol row stored with a scan error. One failed target is one check, however many rows it left.
+The AD CS coverage-gap rows and ADVISORY rows never count. A card whose phase was refused for its
+configuration stays Skipped with its reason, even if refused entries were stored.
+
+A healthy AD CS card reads Info only with one finding: the scanner records the INFO finding "AD CS
+escalation checks not observable over LDAP" (see §5) for classes LDAP cannot show, so the card counts one
+finding and none above INFO.
+
+**What a segment filter does to the cards.** With `?segment=` the findings and the counts of checks that did
+not finish follow the segment, but the phase record ("Ran", "Skipped", "Failed") describes the whole scan.
+A segment card can therefore combine the two scopes: it can read Incomplete from a scan-wide phase that
+failed although the segment's own rows are complete. A pushed sensor scan has no phase record, so there
+only the count of failed checks is known.
+
+**The API field.** `GET /api/scan/latest` has an additive, optional `identity_checks` list. Each item is
+`{protocol, incomplete_count}` for one of KERBEROS, SAML, JWT, DNSSEC, SMIME and ADCS, and a protocol
+with no unfinished check is left out. It holds fixed protocol names and integers only, never row text.
+`quantum_risk_class` (§32.3) is the other additive field, on `findings` and `identity_findings`.
+`docs/api-reference.md` does not exist yet, so these fields are described here only.
+
+### 32.2 Findings page: protocol filter and scan notices
+
+The protocol filter has one definition, `src/dashboard/src/lib/finding-protocols.json`, which the page and
+a repository test both read. The test derives every protocol the scanners can store and the derivers can
+emit from the code and fails when one has no option. The options are always listed, in this order:
+
+- All Protocols
+- Network: TLS, SSH, HTTP, Unknown service
+- Identity: Kerberos, SAML/OIDC, JWT/JWKS, Bearer tokens, DNSSEC, S/MIME, AD CS
+- Messaging: Email, Brokers
+- Applications: API specification, REST fuzzing, Containers, Source code, Code signing
+- Cloud and data: AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage
+- Scan: Scan notices, Other
+
+Other catches a finding whose protocol is blank, missing or not in the list, so no finding is reachable
+only under All Protocols. An option with no rows gives the normal empty state: "No findings match the
+filters. A protocol with no findings may not have been scanned." A screen reader hears "{n} findings match
+the filters." (or "1 finding matches the filters.") when a filter, severity or search is set.
+
+**Scan notices** holds the rows whose protocol is ADVISORY or ERROR. That includes the failed SAML and JWT
+targets, and the finding "JWKS fetched with TLS certificate verification disabled" (stored as an ADVISORY
+row). A failed identity target therefore does not show under the SAML/OIDC or JWT/JWKS options.
+The KUBERNETES option and source word is shared by two connectors; the row does not say which wrote it
+(tracked in the ledger).
+
+### 32.3 Quantum Risk class, drawer and Source column
+
+Every finding has `quantum_risk_class`: Vulnerable, At Risk, or null. The server sets it in the same
+statement as the `quantum_risk` sentence, so the badge never depends on matching text. Vulnerable is an RSA,
+elliptic-curve, Diffie-Hellman or DSA finding. At Risk is a broken or weak primitive that is a risk today:
+a weak signature hash (MD5, SHA-1), broken or export-grade ciphers (RC4, DES, 3DES) and weak key exchange.
+A finding has no class when its text says it is not a quantum risk (a NULL or anonymous cipher suite, an
+expiring code-signing certificate), for a finding about checks that were not completed, and for findings
+that use the fallback sentence. The Quantum Risk column then shows a dash with the hidden words "No class".
+The page can show a Safe class if a server sends one; no finding carries it today. The column sorts
+Vulnerable, At Risk, Safe, none.
+
+The drawer shows the class word and, under it, the long sentence (the line "Algorithm classified as" is gone).
+`/print` and the HTML report keep showing the sentence as text, so an At Risk finding whose sentence is empty
+shows a dash there although the dashboard badge reads At Risk (tracked in the ledger).
+
+The Source column names the scanner that produced the row, for every finding including rows with a scan error
+and email, broker, code-signing, bearer-token and container findings, which used to show TLS or nothing.
+Labels come from the same file as the filter: TLS, SSH, Service detection, Kerberos, SAML/OIDC, JWT/JWKS,
+DNSSEC, S/MIME, AD CS, Bearer tokens, Email, Brokers, API specification, REST fuzzing, Containers, Source code,
+Code signing, AWS, Azure, Google Cloud, Kubernetes, Vault, Databases, Object storage and Scan run. A blank
+source reads "Not recorded". An ADVISORY or ERROR row takes the source of the scanner it names, else
+Scan run. A finding titled "TLS handshake blocked assessment" can sit on an HTTP row; it then shows Service
+detection as its source beside the TLS protocol option. The Findings search also matches the class word and the source label.
+The findings JSON file does not contain `quantum_risk_class`, and `source` for these rows is set in the
+dashboard adapter only, so the file and every key stay byte-identical.
+
+### 32.4 Data in Motion tab
+
+The tab agrees with the Findings list for the rows it shares. Each table has a Finding column (the title)
+after Protocol. A broker row's last column is a severity badge, where it used to read OK for anything that
+was not plaintext. Beside each broker family title a pill reads "Worst: HIGH" (or the worst severity of its
+rows), and rows are sorted by severity. The old pills "OK" and "AT RISK" are gone.
+
+- A weak-suite verdict is HIGH on the tab as in Findings, for a broker row and for a mail row, also on port
+  25, with the evaluator's own text. It is tested before every exclusion, also when a fallback marker is set.
+- Non-PFS mail is MEDIUM (it used to be LOW), as in Findings.
+- A broker or mail row with no TLS version and no weak suite reads INFO "{protocol} TLS not confirmed" with
+  "No TLS session was recorded on the {protocol} probe of port {port}." and, when the row has a scan error, "The
+  scan recorded an error for this endpoint; see the scan log." It never reads "is using TLS".
+- Rows Findings does not have: the tab still lists every clean TLS endpoint it saw (LOW), a TLS-not-confirmed
+  row without a scan error, and a broker on TLS 1.0 or 1.1, which is HIGH on the tab while no finding exists for
+  it. A mail server on TLS 1.0 or 1.1 with sound suites has no finding and is LOW on the tab. These gaps are
+  ledger rows, not changes.
+- Rows left out, as before: a mail probe nobody answered and a broker row marked as a failed sslyze call
+  with no TLS version, unless a weak verdict is stored.
+- The Cipher Suite column shows the suite the server negotiated, which can be a strong one on a weak-suite
+  row; the weak suites are named in the row's description.
+
+### 32.5 QRAMM: state per practice area
+
+A practice area with no answered question is Not assessed even when other areas of its dimension have
+answers, on the Compliance Map, in the API's compliance-map rows and on `/print`. An area with an answer
+keeps the earlier rules, including Stale. The server decides it before staleness, so the three surfaces
+agree. A Not assessed row shows "—" for its scores and is left out of the framework counts, so a framework
+row's four counts (Scanner-measured, Self-assessed, Not assessed, Stale) add up to the 12 practice areas.
+`/print` reads a dimension's state from all of its rows, not the first. The footnote now reads: "CVI rows
+are measured from QUIRK scanner evidence; SGRM, DPE and ITR rows show self-assessed answers; any practice
+area with no answered question reads "Not assessed"."
+
+**An unanswered area counts as 0 in its dimension's score.** This is the existing rule (a dimension scores
+as its weakest practice area), kept on purpose; no QRAMM score, overall or maturity moved. Where a score is
+shown while an area is unanswered, one sentence says so on the Scorecard, the Compliance Map and `/print`:
+"Unanswered practice areas count as 0 and set their dimension's score to 0: 1.2, 1.3, 3.2, 3.3." It names
+the areas of dimensions that have a score, leaves out stale dimensions and wholly unanswered ones, and is
+not shown when every area is answered or the zero comes from the answers. A fully answered area can
+therefore print relevance 0.00 beside an unanswered area of its dimension.
+
+**No report file shows QRAMM.** The HTML, PDF, DOCX and markdown reports and the JSON findings file contain
+no QRAMM assessment (`quirk qramm status` prints only the freshness of the QRAMM model). The change covers
+the API, the Compliance Map, the Scorecard and `/print`.
+
+### 32.6 Executive counts, and what did not move
+
+The Executive page's exposure sentence now counts findings by `quantum_risk_class` instead of searching
+the sentence for the words "vuln" and "risk". The counts change; the score does not. On the project's 171
+fixture families (191 findings on the dashboard):
+
+| | harvest-now | at risk | findings |
+|---|---|---|---|
+| before | 61 | 5 | 191 |
+| after | 64 | 18 | 191 |
+
+25 of the 171 families change a count. DSA findings are now counted as harvest-now (+3). NULL and anonymous
+suites and code-signing expiry, whose text contains the word "risk" but which are not a quantum risk, are no
+longer counted as at risk, and weak hashes, broken ciphers and Kerberos weak encryption types (SHA-1, MD5,
+RC4, DES, 3DES) are counted as at risk, which the old word match missed. The sentence reads, for example,
+"2 of your 4 findings are harvest-now risks, protected by classical crypto that a quantum computer could
+break later. Another 1 is at risk: it uses a hash, cipher or key exchange that is already weak today." and,
+with no harvest-now finding, "2 of your 3 findings are at risk: ... No finding is classed as a harvest-now
+risk."
+
+**After the upgrade, the Executive counts, the badges and the Data in Motion severities can change with no
+change in the estate. No score moved:** every readiness score, subscore, driver, finding key, ticket
+fingerprint, closure key and the findings JSON bytes are identical before and after, measured on the 171
+families and three estates (2259 equality checks, none outside the listed label differences).
+
+### 32.7 Colours
+
+The dashboard's label badges (identity card labels, the risk class badge, severity badges) keep their colour
+on hover; before, hover drew the badge at 80 percent opacity over the card, which dropped the contrast of
+its text below 4.5:1 for some labels. On `/print` the HIGH label and the Safe chip use dark text on their orange and green (contrast 2.8:1
+and 2.3:1 before, 7.5:1 and 9.2:1 now). In the HTML and PDF report four colour values changed and
+nothing else: the CRITICAL badge background `#d32f2f`, HIGH and LOW badge text `#111` and INFO badge text `#fff`
+(contrast measured in a browser: CRITICAL 4.23 to 4.98, HIGH 2.70 to 6.98, LOW 2.74 to 6.88, INFO 4.05 to 5.50).
+Report text, structure and data are unchanged.
