@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
@@ -60,12 +62,14 @@ def _pairs(lab: Path) -> list[tuple[Path, Path, str]]:
     ]
 
 
-def _run_certs(lab: Path) -> subprocess.CompletedProcess:
+def _run_certs(lab: Path, *, path_prefix: Path | None = None) -> subprocess.CompletedProcess:
     env = {
         k: v
         for k, v in os.environ.items()
         if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
     }
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
     return run_fork_safe([str(lab / "lab.sh"), "certs"], env=env, timeout=120)
 
 
@@ -173,3 +177,112 @@ def test_certs_replaces_docker_stub_directory(tmp_path, rel_dir, stem, mode):
         f"{stem}.chaos.local"
     )
     assert key.stat().st_mode & 0o777 == mode
+
+
+# --- 281 review WR-03: stub recovery on Linux, where Docker creates missing paths as root ---
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git binary not available")
+    return run_fork_safe([git, "-C", str(REPO_ROOT), *args])
+
+
+def _untracked_cert_mounts() -> list[tuple[str, str]]:
+    """(source, directory that must exist) for each generated cert bind mount, repo-relative."""
+    tracked = set(_git("ls-files").stdout.splitlines())
+    assert tracked
+    lab = REPO_ROOT / "quantum-chaos-enterprise-lab"
+    services = yaml.safe_load((lab / "docker-compose.yml").read_text())["services"]
+    found = set()
+    for svc in services.values():
+        for vol in svc.get("volumes") or []:
+            src = str(vol).split(":")[0]
+            if not src.startswith("."):
+                continue
+            rel = os.path.relpath(os.path.normpath(lab / src), REPO_ROOT)
+            if rel in tracked or "cert" not in rel or rel.endswith(".conf"):
+                continue
+            is_file = rel.endswith((".key", ".crt", ".pem"))
+            found.add((rel, os.path.dirname(rel) if is_file else rel))
+    return sorted(found)
+
+
+def test_every_cert_mount_has_a_tracked_parent_directory():
+    """Otherwise a raw `docker compose up` on a fresh Linux clone makes the parent root-owned."""
+    mounts = _untracked_cert_mounts()
+    assert len(mounts) > 10, mounts
+    tracked_dirs = {os.path.dirname(f) for f in _git("ls-files").stdout.splitlines()}
+    assert [m for m in mounts if m[1] not in tracked_dirs] == []
+
+
+def test_generated_keys_and_certs_stay_gitignored():
+    tracked = _git("ls-files").stdout.splitlines()
+    placeholders = {".gitkeep", ".gitignore"}
+    # adcs/certs and smime/certs hold committed fixtures; only generated directories count.
+    generated = {
+        d
+        for _, d in _untracked_cert_mounts()
+        if {os.path.basename(f) for f in tracked if os.path.dirname(f) == d} <= placeholders
+    }
+    assert {"labs/broker/certs", "labs/email/certs"} <= generated
+    for directory in sorted(generated):
+        for name in ("x.key", "x.crt"):
+            if directory.endswith("simplesamlphp/cert"):
+                name = name.replace("x.", "server.")
+            path = f"{directory}/{name}"
+            assert _git("check-ignore", "--no-index", "-q", path).returncode == 0, path
+
+
+def _stub(tmp_path: Path, rel: str) -> tuple[Path, Path]:
+    tmp_lab = copy_lab(tmp_path)
+    stub = tmp_path / rel
+    stub.mkdir(parents=True)
+    return tmp_lab, stub
+
+
+STUBS = [
+    "labs/email/certs/postfix.key",
+    "labs/email/certs/dovecot.crt",
+    "labs/grpc-tls/certs/grpc-tls.key",
+    "labs/broker/certs/redis.key",
+    "quantum-chaos-enterprise-lab/simplesamlphp/cert/server.key",
+]
+
+
+@pytest.mark.parametrize("rel", STUBS)
+def test_denied_rmdir_says_what_to_do(tmp_path, rel):
+    tmp_lab, stub = _stub(tmp_path, rel)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    # Stands in for a root-owned parent directory.
+    (bindir / "rmdir").write_text("#!/bin/sh\necho 'rmdir: Permission denied' >&2\nexit 1\n")
+    (bindir / "rmdir").chmod(0o755)
+    result = _run_certs(tmp_lab, path_prefix=bindir)
+    assert result.returncode == 1
+    assert "sudo chown -R" in result.stderr
+    assert str(stub.name) in result.stderr
+    assert stub.is_dir()
+
+
+@pytest.mark.parametrize("rel", STUBS)
+def test_non_empty_directory_at_a_cert_path_is_never_deleted(tmp_path, rel):
+    tmp_lab, stub = _stub(tmp_path, rel)
+    (stub / "keep").write_text("operator data")
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 1
+    assert "not empty" in result.stderr
+    assert (stub / "keep").read_text() == "operator data"
+    assert sorted(p.name for p in stub.iterdir()) == ["keep"]
+
+
+def test_saml_stub_directories_are_replaced(tmp_path):
+    tmp_lab, key = _stub(tmp_path, STUBS[-1])
+    crt = key.with_name("server.crt")
+    crt.mkdir()
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert key.is_file() and crt.is_file()

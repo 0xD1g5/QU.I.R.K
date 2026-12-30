@@ -119,6 +119,25 @@ compose() {
   docker compose -p "${PROJECT_NAME}" -f "${COMPOSE_FILE}" ${PROFILE_ARGS} "$@"
 }
 
+# Docker turns a missing bind-mount source into an empty directory, so a raw `docker
+# compose up` before the certs exist leaves directories at file paths. Remove an empty one;
+# never delete a non-empty one. On native Linux the leftovers can be root-owned, and lab.sh
+# does not use sudo, so a denied rmdir ends the run with the command to type.
+_clear_stub_dir() {
+  [[ -d "$1" ]] || return 0
+  if [[ -n "$(ls -A "$1" 2>/dev/null)" ]]; then
+    echo "❌ $1 must be a file, but it is a directory and it is not empty." >&2
+    echo "   lab.sh will not delete it. Move it away, then run the command again." >&2
+    exit 1
+  fi
+  if ! rmdir "$1"; then
+    echo "❌ Could not remove $1, an empty directory Docker left where a key or cert belongs." >&2
+    echo "   Docker probably created it as root. Take the directory back, then run the command again:" >&2
+    echo "     sudo chown -R \"$(id -un)\" \"$(cd "$(dirname "$1")" && pwd)\"" >&2
+    exit 1
+  fi
+}
+
 # Idempotently materialize EVERY key and certificate the compose services
 # bind-mount from certs/ and simplesamlphp/cert/: the lab root CA
 # (CN=ChaosLab-RootCA), the modern/legacy/keycloak/mtls leaves, the mTLS client,
@@ -132,6 +151,10 @@ compose() {
 # Idempotent: a second run over an intact set changes no file.
 # Re-entrant: callable from `up`, `all`, `certs` and `reset` without side effects.
 ensure_lab_certs() {
+  local _saml
+  _saml="$(cd "$(dirname "$0")" && pwd)/simplesamlphp/cert"
+  _clear_stub_dir "${_saml}/server.key"
+  _clear_stub_dir "${_saml}/server.crt"
   bash "$(cd "$(dirname "$0")" && pwd)/scripts/gen_lab_certs.sh"
 }
 
@@ -158,8 +181,8 @@ ensure_profile_certs() {
   if [[ ! -f "${EMAIL_CERT_DIR}/postfix.key" || ! -f "${EMAIL_CERT_DIR}/postfix.crt" ]]; then
     echo "🔐 Generating labs/email/certs/postfix.{key,crt} — first-run regen"
     # A previous failed `up` leaves Docker-created empty directories here.
-    if [[ -d "${EMAIL_CERT_DIR}/postfix.key" ]]; then rmdir "${EMAIL_CERT_DIR}/postfix.key"; fi
-    if [[ -d "${EMAIL_CERT_DIR}/postfix.crt" ]]; then rmdir "${EMAIL_CERT_DIR}/postfix.crt"; fi
+    _clear_stub_dir "${EMAIL_CERT_DIR}/postfix.key"
+    _clear_stub_dir "${EMAIL_CERT_DIR}/postfix.crt"
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/postfix.key" \
       -out "${EMAIL_CERT_DIR}/postfix.crt" -days 3650 -nodes \
@@ -172,8 +195,8 @@ ensure_profile_certs() {
   if [[ ! -f "${EMAIL_CERT_DIR}/dovecot.key" || ! -f "${EMAIL_CERT_DIR}/dovecot.crt" ]]; then
     echo "🔐 Generating labs/email/certs/dovecot.{key,crt} — first-run regen"
     # A previous failed `up` leaves Docker-created empty directories here.
-    if [[ -d "${EMAIL_CERT_DIR}/dovecot.key" ]]; then rmdir "${EMAIL_CERT_DIR}/dovecot.key"; fi
-    if [[ -d "${EMAIL_CERT_DIR}/dovecot.crt" ]]; then rmdir "${EMAIL_CERT_DIR}/dovecot.crt"; fi
+    _clear_stub_dir "${EMAIL_CERT_DIR}/dovecot.key"
+    _clear_stub_dir "${EMAIL_CERT_DIR}/dovecot.crt"
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/dovecot.key" \
       -out "${EMAIL_CERT_DIR}/dovecot.crt" -days 3650 -nodes \
@@ -187,8 +210,8 @@ ensure_profile_certs() {
   if [[ ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.key" || ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" ]]; then
     echo "🔐 Generating labs/grpc-tls/certs/grpc-tls.{key,crt} — first-run regen"
     # A previous failed `up` leaves Docker-created empty directories here.
-    if [[ -d "${GRPC_TLS_CERT_DIR}/grpc-tls.key" ]]; then rmdir "${GRPC_TLS_CERT_DIR}/grpc-tls.key"; fi
-    if [[ -d "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" ]]; then rmdir "${GRPC_TLS_CERT_DIR}/grpc-tls.crt"; fi
+    _clear_stub_dir "${GRPC_TLS_CERT_DIR}/grpc-tls.key"
+    _clear_stub_dir "${GRPC_TLS_CERT_DIR}/grpc-tls.crt"
     mkdir -p "${GRPC_TLS_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${GRPC_TLS_CERT_DIR}/grpc-tls.key" \
       -out "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" -days 3650 -nodes \
@@ -209,7 +232,7 @@ ensure_profile_certs() {
       echo "🔐 Generating labs/${_spec%%:*}/certs/${_name}.{key,crt} — first-run regen"
       # A previous failed `up` leaves Docker-created empty directories here.
       for _file in "${_dir}/${_name}.key" "${_dir}/${_name}.crt"; do
-        [[ -d "${_file}" ]] && rmdir "${_file}"
+        _clear_stub_dir "${_file}"
       done
       mkdir -p "${_dir}"
       openssl req -x509 -newkey rsa:2048 -keyout "${_dir}/${_name}.key" \
