@@ -783,7 +783,7 @@ services:
       ldaps:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors. Idempotency contract:
-    # re-running `./lab.sh up --profile ldaps` must not error. Exit 68 is
+    # re-running `PROFILE_ARGS="--profile ldaps" ./lab.sh up` must not error. Exit 68 is
     # LDAP_ALREADY_EXISTS — swallow explicitly so sidecar exits 0 on re-run
     # (mirrors smime-seed Phase 79-01 deviation Rule 1, 2026-05-16).
     entrypoint: ["/bin/sh", "-c"]
@@ -824,7 +824,7 @@ services:
       smime-openldap:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors. Idempotency contract
-    # per D-79-R2 — re-running `./lab.sh up --profile smime` must not error.
+    # per D-79-R2 — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not error.
     # ldapadd's exit code is the LAST per-entry error, so on re-run it returns
     # 68 (LDAP_ALREADY_EXISTS) even with -c. We swallow exit 68 explicitly so
     # the seed sidecar exits 0 on both first and subsequent runs (Phase 79-01
@@ -898,7 +898,7 @@ services:
       adcs-openldap:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors (idempotency contract
-    # mirrors smime D-79-R2 — re-running `./lab.sh up --profile adcs` must
+    # mirrors smime D-79-R2 — re-running `PROFILE_ARGS="--profile adcs" ./lab.sh up` must
     # not error). Schema add is best-effort (`|| true`) so a runtime cn=config
     # rejection (RESEARCH Pitfall 1) does not block the data adds; flip to the
     # Dockerfile fallback per D-80-R7 + adcs/README.md if rejection persists.
