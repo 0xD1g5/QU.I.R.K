@@ -1852,6 +1852,52 @@ Phase 275 (5 more requirements, verified 5/5), and shipped them as 5.34.1.
 ### Cost Observations
 - Not measured for this milestone.
 
+## Milestone: v5.35 — Detection Truth
+
+**Shipped:** 5.35.0 on 2026-12-29 and 5.35.1 on 2026-12-30. Opened 2026-12-27, closed 2026-12-30.
+**Phases:** 6 (276–280.1) | **Plans:** 41, plus 280 and 280.1 inline
+**Audit:** Audit `tech_debt`, no blockers: requirements 30/30, phases 6/6, integration 7/7 seams wired (one warning,
+W1, ledgered), no broken flow, Nyquist 6/6.
+
+### What Was Built
+- **Identity scanner truth (276).** AD CS reads certificates under `;binary` and names a CA it could not assess; DNSSEC
+  reads DS at the parent, gives one verdict in any nameserver order, and records a failed query as not checked; Kerberos
+  follows the KDC's real realm and reads a silent IP target as unreachable; the lab's DNSSEC zones load.
+- **Broker, certificate key and API target truth (277).** Broker-only hosts are probed or named as not probed; Redis says
+  "no auth" only when it had none, and Redis over TLS is `REDIS-TLS`; RSA-PSS keys are named and raise every RSA finding;
+  the REST fuzzer keeps the spec's base path.
+- **OpenAPI findings and scoring 4.3 (278).** A plaintext OpenAPI server (HIGH) and unauthenticated operations (MEDIUM)
+  are findings on every surface; each OpenAPI or fuzz fact is charged once; a score that could not be computed reads
+  "not computed", never 0. `SCORING_VERSION` 4.3, movement measured both ways (172 estates: 6 rose, 12 fell).
+- **Identity cards, Findings filters and QRAMM print (279).** No card reads "Clean" over a MEDIUM or a failed check; the
+  Findings filter offers every protocol that can carry a finding, pinned by a parity test; evaluator findings show their
+  risk badge and true source; QRAMM state is labelled per practice area.
+- **Releases (280, 280.1).** 5.35.0 with `hw_cve` re-verified and the four umbrella ledger rows recounted; 5.35.1 makes
+  the AD CS, S/MIME and code-signing connectors use TLS for `ldaps://` and read a certificate under any attribute option.
+
+### What Worked
+- **Verifiers probed base and HEAD with their own scripts.** That is how 276's first pass found a wrong Kerberos closure
+  and 280's first pass found that the 999.134 recount had missed a member.
+- **One scoring change, measured once.** Only Phase 278 moved scores, so the 4.3 movement was measured over the final
+  rows and named in the release notes in both directions.
+- **A security defect went from report to published fix and advisory within the milestone** (280.1), with a wire check
+  against both published wheels.
+
+### What Was Inefficient
+- **Three phases needed a second verification** (276, 278, 280); each first pass found a real gap.
+- **SUMMARY metadata is inconsistent.** 277 and 279 SUMMARYs have no frontmatter, so the audit's three-source check had
+  to read body text.
+- **The `ldaps://` defect predates this milestone by seven minor versions** and was found by a lab run, not by a test.
+
+### Key Lessons
+- Count an umbrella's members from the ledger, not from todo files: a member can have no todo, and the gates do not
+  check membership.
+- A connector must take its transport from the target as written, proven on the wire with a marker credential.
+- Closure history should clear per matched row, not per scan.
+
+### Cost Observations
+- Not measured for this milestone.
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
