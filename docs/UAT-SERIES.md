@@ -10579,7 +10579,7 @@ three DEF-999.83 fixes plus the pin-policy CI gate.
 - Step 1 exits 0 (`1 passed`).
 - Step 3 exits NON-zero with stderr containing `CHAOS-05 violation — chaos-lab images must be pinned` and the offending `<service>: <image>` line.
 - After step 4 (revert), `./lab.sh up` proceeds normally.
-- (If executed) Step 5 collects 21 tests; `kerberos` skips on macOS without `LAB_INCLUDE_KERBEROS=1`; remaining 19 profile tests pass on a properly-provisioned Docker host.
+- (If executed) Step 5 runs one test per compose profile plus one discovery test; `kerberos` runs on macOS too (since Phase 281 its KDC publishes on host port 10088 there); the profile tests pass on a properly-provisioned Docker host.
 
 **Result:** - [x] PASS  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-05-16  **Tester:** automated (pytest) + manual negative-case verification
@@ -11040,9 +11040,9 @@ These five items require live infrastructure that a CI runner / subagent worktre
 **Title:** `identity_weak_etype_count` > 0 against a live KDC
 **Maps to:** LAB-06 (deferred)
 
-**Description:** Kerberos etype evidence requires the `identity` extra (`impacket`) installed AND a live KDC. On macOS the `kerberos` profile collides with the system KDC on port 88 (needs `LAB_INCLUDE_KERBEROS=1` + system KDC stopped). The wiring is confirmed correct (graceful degradation when impacket is absent — no crash); this step verifies the non-zero path in an environment that supports it (Linux/CI).
+**Description:** Kerberos etype evidence requires the `identity` extra (`impacket`) installed AND a live KDC. On macOS `lab.sh` publishes the `kerberos` profile's KDC on host port 10088, because the system KDC holds 88 (leave the system KDC running); the scanner always asks port 88, so a scan from a macOS host cannot reach it. The wiring is confirmed correct (graceful degradation when impacket is absent — no crash); this step verifies the non-zero path in an environment that supports it (Linux/CI).
 
-**Prerequisites:** `pip install -e '.[identity]'` (impacket); kerberos profile reachable (Linux/CI or macOS with the port-88 workaround).
+**Prerequisites:** `pip install -e '.[identity]'` (impacket); kerberos profile reachable on port 88 (Linux/CI).
 
 **Steps:**
 1. Install the identity extra and bring up the kerberos profile.

@@ -459,15 +459,15 @@ case "${cmd}" in
       echo "❌ Could not derive profiles from ${COMPOSE_FILE}" >&2
       exit 1
     fi
-    # macOS ships its own KDC bound to *:88 — the `kerberos` profile collides.
-    # Skip it on Darwin unless the user explicitly opts in; the opt-in publishes the
-    # KDC on host port 10088 (KDC_HOST_PORT remap, ledger
+    # macOS ships its own KDC bound to *:88, so the `kerberos` profile publishes its KDC
+    # on host port 10088 there. `all` still skips it on Darwin unless the user explicitly
+    # opts in (KDC_HOST_PORT remap, ledger
     # 261023-chaos-lab-kerberos-profile-healthcheck-and-port-88). The skip is kept so a
     # default `all` does not start a KDC the operator did not ask for.
     #
     # NOTE (2026-09-17): this skip applies to the standalone `kerberos` profile only,
-    # because that profile PUBLISHES 88:88. The `multihost` profile's mh-kdc runs the
-    # same image with no published ports, so it is unaffected by the collision and is
+    # because that profile publishes a KDC host port (88, or 10088 on macOS). The
+    # `multihost` profile's mh-kdc runs the same image with no published ports, so it is
     # NOT filtered here — multihost Kerberos works on macOS. Three provisioning bugs
     # were fixed in samba/ to make either profile start at all (packaged smb.conf role
     # mismatch, missing samba-ad-provision, and overlayfs NT-ACL xattr); before that
