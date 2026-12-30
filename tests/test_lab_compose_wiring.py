@@ -56,3 +56,10 @@ def test_postgres_tls_installs_key_before_start() -> None:
     assert ssl_key_lines == [KEY_DEST]
     install_dest = EXPECTED_COMMAND[2].split("&&")[0].split()[-1]
     assert install_dest == ssl_key_lines[0]
+
+
+def test_pki_profile_starts_whoami_before_gateway() -> None:
+    services = _services()
+    assert "pki" in services["whoami"]["profiles"]
+    depends = services["mtls-stepca-gateway"]["depends_on"]
+    assert depends["whoami"]["condition"] == "service_started"

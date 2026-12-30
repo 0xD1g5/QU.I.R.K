@@ -474,7 +474,7 @@ services:
 
   whoami:
     image: traefik/whoami:v1.10.1
-    profiles: ["identity", "phaseA"]
+    profiles: ["identity", "phaseA", "pki"]
     expose:
       - "80"
 
@@ -497,6 +497,13 @@ services:
   mtls-stepca-gateway:
     image: nginx:1.28.0
     profiles: ["pki"]
+    # The upstream must exist before nginx resolves it; restart: true re-reads it if
+    # whoami is recreated. Ledger rows 261202-lab-mtls-stepca-gateway-whoami-dns-race
+    # and 261105-chaos-lab-full-bringup-defects (defect 4).
+    depends_on:
+      whoami:
+        condition: service_started
+        restart: true
     volumes:
       - ./certs/stepca:/etc/nginx/stepca:ro
     ports:

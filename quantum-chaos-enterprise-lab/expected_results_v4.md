@@ -139,17 +139,17 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 
 ## Profile: pki
 
-*step-ca-issued mTLS gateway. Requires `identity` profile to be up first (shared services).*
+*step-ca-issued mTLS gateway. The `pki` profile starts `whoami` itself and needs no other profile.*
 
 ```bash
-PROFILE_ARGS="--profile identity --profile pki" ./lab.sh up
+PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
-> **Dependency:** The `pki` profile's `mtls-stepca-gateway` service depends on `whoami` and `step-ca` from the `identity` profile. Always bring up `identity` alongside `pki`.
+> **Dependency:** The gateway depends only on `whoami` (included in the `pki` profile). It never calls step-ca at runtime; it serves the generated placeholder certs under `certs/stepca`.
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
-| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | step-ca-issued mTLS gateway; depends on identity profile services (whoami, step-ca). |
+| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | step-ca-issued mTLS gateway; proxies to whoami (started by the pki profile). |
 
 ---
 
