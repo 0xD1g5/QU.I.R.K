@@ -52,6 +52,7 @@
 - ✅ **v5.33 Evidence Truth** — Phases 262–267, 52 plans (**SHIPPED 2026-12-23 — tag `v5.33.0` on `3a7d710e`, published to PyPI + GitHub Releases**; audit `tech_debt`, 29/29 requirements, phases 6/6, integration 6/6, flows 7/8, Nyquist 6/6; merged to main via PRs #134–#136) → `.planning/milestones/v5.33-ROADMAP.md`
 - ✅ **v5.34 Operator Surfaces Truth** — Phases 268–275, 48 plans (**SHIPPED 2026-12-27 — tags `v5.34.0` on `d09eee41` and `v5.34.1` on `9367d9e3`, published to PyPI + GitHub Releases**; audit `tech_debt`, 46/46 requirements, phases 8/8, integration 12/14 with both defects fixed in 275, flows 8/9, Nyquist 8/8; merged to main via PRs #140–#142) → `.planning/milestones/v5.34-ROADMAP.md`
 - ✅ **v5.35 Detection Truth** — Phases 276–280.1, 41 plans (**SHIPPED 2026-12-29 → 2026-12-30 — tags `v5.35.0` on `af03b7ab` and `v5.35.1` on `a48cb6ab`, published to PyPI + GitHub Releases**; audit `tech_debt`, 30/30 requirements, phases 6/6, integration 7/7, no broken flow, Nyquist 6/6; merged to main via PRs #144–#146) → `.planning/milestones/v5.35-ROADMAP.md`
+- 🚧 **v5.36 Lab Truth** — Phases 281–285 (opened 2026-12-30; in progress — 32 requirements, 5.36.0 only if a wheel-shipped file changes) → see § Current Milestone below
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -107,6 +108,101 @@ broadened to `v[0-9]*` so a malformed tag can no longer silently no-op — this
 is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
+
+## Current Milestone: v5.36 Lab Truth (opened 2026-12-30, Phases 281–285)
+
+**Goal:** every chaos-lab profile comes up clean on a fresh checkout and produces what its oracle promises, measured
+live, so lab evidence can back the scanner's claims. Cut 5.36.0 only if a file that ships in the wheel changes;
+re-verify `hw_cve` (stale after 2027-01-28) either way.
+Requirements are in `.planning/REQUIREMENTS.md` (32, all mapped). Scope: `.planning/research/v5.36-PM-REVIEW.md`.
+
+**Order:** 281 comes first because every later phase needs a lab that comes up as documented. 282 and 283 both depend
+on 281 and are independent of each other. 284 depends on 281; its `999.119` recount (CIH-03) runs after 282 and 283 so
+their closures count. 285 depends on all of them.
+
+**Run mode:** one stacked branch, `v536-open`. Run order 281 → 285. Each phase's close commit sits directly on the
+commit whose CI was observed (CLAUDE.md § Phase Verification Is Branch-CI-Aware), and one PR carries the milestone to
+`main` at the end.
+
+**Fixture rule (every fixture-touching phase):** a compose change lands with `quantum-chaos-enterprise-lab/lab.sh`, the
+lab README and the matching `expected_results_*.md` oracle in the same change (CLAUDE.md § Chaos Lab Maintenance), and
+a fixture counts as fixed only when a live run shows its oracle row. When `docs/chaos-lab.md` changes, its vault copy
+`20_Dev-Work/QUIRK/Guides/Chaos-Lab.md` is re-synced in the same phase.
+
+- [ ] **Phase 281: Lab Bring-up Truth** - `./lab.sh all` and plain `./lab.sh up` come up healthy and as documented on a fresh checkout, on macOS and on a Linux Docker host
+- [ ] **Phase 282: Fixture–Oracle Truth** - Every fixture serves what its oracle claims, sits where the scanner looks, and agrees with the docs, measured live
+- [ ] **Phase 283: Multihost & Distributed Truth** - The multihost oracle is re-measured live over every target, and the distributed path runs on UUID sensor ids and per-sensor tokens
+- [ ] **Phase 284: CI & Lab Hygiene** - Lab CI steps leave a trace when they recover or drift, the `999.119` umbrella can close, and one private P2 item is fixed
+- [ ] **Phase 285: Close** - `hw_cve` is re-verified, fixed ledger rows are closed with evidence, and 5.36.0 ships only if a wheel-shipped file changed
+
+## Phase Details
+
+### Phase 281: Lab Bring-up Truth
+**Goal**: An operator on a fresh checkout brings the chaos lab up the documented way, on macOS or a Linux Docker host, and every service it starts reports healthy; the test suite and UAT steps drive the lab the way `lab.sh` supports.
+**Depends on**: Nothing in this milestone (first phase).
+**Requirements**: LAB-09, LAB-10, LAB-11, LAB-12, LAB-13, LAB-14, LAB-15
+**Success Criteria** (what must be TRUE):
+  1. On a fresh checkout, a live `./lab.sh all` shows postgres-tls healthy (its healthcheck names a database that exists) and the pki `mtls-stepca-gateway` running with its upstream reachable; the gateway also starts under the pki profile alone, with no DNS start race.
+  2. postgres-tls starts on a Linux Docker host as well as Docker Desktop, with its key readable by the container's postgres user; on macOS the kerberos profile comes up with samba-dc healthy under a check its image can run and no host-port-88 collision.
+  3. Plain `./lab.sh up` starts the documented core and nothing more, and the lab README, oracle and tracked `.env` name the same set; `./lab.sh up <profile>` either starts that profile or refuses with a message naming the supported form, and every UAT step in `docs/UAT-SERIES.md` uses the supported form.
+  4. Running the test suite on a fresh checkout leaves no Docker-created certificate stub directories in the working tree.
+  5. Every compose change in the phase landed with `lab.sh`, the lab README and the matching `expected_results_*.md` oracle in the same change, proven by a live run; `docs/chaos-lab.md` and `docs/UAT-SERIES.md` edits are synced to the vault, with `docs/uat-coverage-gaps.md` regenerated if a disposition changed.
+**Plans**: TBD
+
+### Phase 282: Fixture–Oracle Truth
+**Goal**: Every chaos-lab fixture serves what its `expected_results_*.md` oracle claims and sits where the scanner looks, measured live, so an oracle row can back a scanner claim.
+**Depends on**: Phase 281 (independent of 283).
+**Requirements**: ORACLE-01, ORACLE-02, ORACLE-03, ORACLE-04, ORACLE-05, ORACLE-06, ORACLE-07, ORACLE-08, ORACLE-09, ORACLE-10, ORACLE-11
+**Success Criteria** (what must be TRUE):
+  1. A live scan shows kafka-tls serving TLS on the ports its oracle names and tls-modern refusing RSA-CBC suites with its `MODERN_TLS` tag holding; the Redis lab configs list only cipher suites the pinned image offers; step-ca is re-measured on a fresh checkout and after `down -v`, and the 17443 `MTLS_STEPCA` row holds or is corrected.
+  2. hwcompat-http, email, fuzz-target and DNSSEC are each reached by a documented scan, or their oracle states the exact config that reaches them; fuzz-target rejects bad bearer tokens so the alg_confusion probe runs, and serves a TLS listener with oracle rows for `cipher_weak` and `tls_downgrade_accepted`; the DNSSEC parent and child zones are served by separate servers and a live scan shows DS read from the parent.
+  3. Oracle, lab README, compose comments and `docs/chaos-lab.md` agree with the code; the S/MIME profile is re-run live; the LDAPS/code-signing config example loads; the S3 services carry S3 names, hostnames and credentials across compose, `lab.sh`, oracles and docs, with no MinIO-era name left.
+  4. The gRPC TLS lab module's Go dependencies are current and its Dependabot alerts are closed.
+  5. Every member of `261111-chaos-lab-fixtures-diverge-from-oracles` is re-measured live and recorded member by member as matching or oracle-corrected; each fixture change landed with `lab.sh`, the lab README and the oracle together, and `docs/chaos-lab.md` is synced to the vault.
+**Plans**: TBD
+
+### Phase 283: Multihost & Distributed Truth
+**Goal**: The multihost topology and the distributed sensor path are measured live against their oracles and run on the auth model as built.
+**Depends on**: Phase 281 (independent of 282).
+**Requirements**: DIST-01, DIST-02, DIST-03, DIST-04, DIST-05, DIST-06, DIST-07
+**Success Criteria** (what must be TRUE):
+  1. The multihost oracle is re-measured live over every target and its tables are regenerated with `gen_multihost_oracle_table.py`, not hand-edited; the `ports_tls` count is correct, the mh-jwt targets have rows, and the mh-kdc UDP 88 listener is re-measured live.
+  2. During a sweep the segnet-dead gateway answers with no host-published ports and the discovery comparison treats the gateway correctly; the multihost verifier's footer counts endpoint and finding severity separately; `lab.sh` warns about a stale segnet-prober image as it does for mh-prober.
+  3. `scripts/distributed-e2e.sh` passes end to end with UUID sensor ids and per-sensor enrollment tokens, the compose comments describe per-sensor auth as built, and the 8 auto-merge acceptance tests run as real passing tests with no xfail left.
+  4. DIST-07 is an operator HUMAN-UAT walkthrough, not auto-verified: the operator walks the live segment filter on the Findings and CBOM pages against a weak-crypto distributed target and confirms what they see.
+  5. Every compose or `lab.sh` change landed with the lab README and the multihost oracle together, proven by a live run, and `docs/chaos-lab.md` edits are synced to the vault.
+**Plans**: TBD
+
+### Phase 284: CI & Lab Hygiene
+**Goal**: CI's lab and lint steps leave evidence when they recover or drift, the `999.119` umbrella can close, and one private P2 item is fixed.
+**Depends on**: Phase 281; CIH-03's recount runs after 282 and 283.
+**Requirements**: CIH-01, CIH-02, CIH-03, SECI-01
+**Success Criteria** (what must be TRUE):
+  1. A chaos-lab port bind that recovers on retry leaves a trace in the CI log, and the idempotency port-bind flake has a recorded root cause or fix.
+  2. The CI semgrep step pins its transitive dependencies, and its `--test` step and the pytest gate exercise the same fixture path, so a broken fixture fails both.
+  3. Every remaining `999.119` member is closed with evidence on main or re-homed with a recorded reason, and the umbrella row can close.
+  4. One P2 item from the private security ledger is fixed; its evidence lives only in `.planning/security-embargo/` and untracked phase files, and no tracked file names it.
+**Plans**: TBD
+
+### Phase 285: Close
+**Goal**: v5.36 closes with `hw_cve` checked against its source, the ledger telling the truth, and a release only if the wheel changed.
+**Depends on**: Phases 281–284
+**Requirements**: REL-33, REL-34, REL-35
+**Success Criteria** (what must be TRUE):
+  1. `hw_cve` is re-verified against its source before 2027-01-28 in a standalone `chore:` commit, the staleness gates are green, and the CBOM minimum-elements watch re-check is recorded.
+  2. The diff of wheel-shipped files since `v5.35.1` is recorded with the release decision it drove: if any changed, `v5.36.0` is on PyPI with both attestations and on GitHub Releases and UAT-1-02 passes on the published wheel in a fresh venv; if none changed, the milestone closes untagged.
+  3. Every ledger row this milestone fixed is closed in `.planning/LEDGER.md` with evidence on main, and the `999.119`, `261105` and `261111` umbrellas are recounted, each closed or listing its remaining members by id.
+**Plans**: TBD
+
+### Progress
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 281. Lab Bring-up Truth | 0/TBD | Not started | - |
+| 282. Fixture–Oracle Truth | 0/TBD | Not started | - |
+| 283. Multihost & Distributed Truth | 0/TBD | Not started | - |
+| 284. CI & Lab Hygiene | 0/TBD | Not started | - |
+| 285. Close | 0/TBD | Not started | - |
 
 ## Previous Milestone: v5.35 Detection Truth — SHIPPED 2026-12-29 → 2026-12-30 (tags `v5.35.0`, `v5.35.1`)
 

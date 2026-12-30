@@ -123,3 +123,35 @@ measured live, so lab evidence can back the scanner's claims.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| LAB-09 | Phase 281 | Pending |
+| LAB-10 | Phase 281 | Pending |
+| LAB-11 | Phase 281 | Pending |
+| LAB-12 | Phase 281 | Pending |
+| LAB-13 | Phase 281 | Pending |
+| LAB-14 | Phase 281 | Pending |
+| LAB-15 | Phase 281 | Pending |
+| ORACLE-01 | Phase 282 | Pending |
+| ORACLE-02 | Phase 282 | Pending |
+| ORACLE-03 | Phase 282 | Pending |
+| ORACLE-04 | Phase 282 | Pending |
+| ORACLE-05 | Phase 282 | Pending |
+| ORACLE-06 | Phase 282 | Pending |
+| ORACLE-07 | Phase 282 | Pending |
+| ORACLE-08 | Phase 282 | Pending |
+| ORACLE-09 | Phase 282 | Pending |
+| ORACLE-10 | Phase 282 | Pending |
+| ORACLE-11 | Phase 282 | Pending |
+| DIST-01 | Phase 283 | Pending |
+| DIST-02 | Phase 283 | Pending |
+| DIST-03 | Phase 283 | Pending |
+| DIST-04 | Phase 283 | Pending |
+| DIST-05 | Phase 283 | Pending |
+| DIST-06 | Phase 283 | Pending |
+| DIST-07 | Phase 283 | Pending |
+| CIH-01 | Phase 284 | Pending |
+| CIH-02 | Phase 284 | Pending |
+| CIH-03 | Phase 284 | Pending |
+| SECI-01 | Phase 284 | Pending |
+| REL-33 | Phase 285 | Pending |
+| REL-34 | Phase 285 | Pending |
+| REL-35 | Phase 285 | Pending |
