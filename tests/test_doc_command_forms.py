@@ -22,11 +22,13 @@ lab.sh), not just `.py` files under one directory.
 """
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.cli_helpers import run_fork_safe
 
@@ -245,3 +247,130 @@ def test_findings_empty_state_command_is_real() -> None:
     assert "quirk scan" not in text, (
         "findings.tsx must not regress to the nonexistent quirk scan form"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 281 LAB-13 / D-10..D-12: unsupported profile forms of `lab.sh up`.
+#
+# `lab.sh up` forwards its arguments to `docker compose up`, which takes
+# services, never profiles, and has no --profile flag. The supported form is
+# PROFILE_ARGS="--profile <x>" ./lab.sh up (plain ./lab.sh up for core).
+# Profile and service sets are derived from the compose file at test time.
+# ---------------------------------------------------------------------------
+COMPOSE_PATH = REPO_ROOT / "quantum-chaos-enterprise-lab" / "docker-compose.yml"
+
+# Files that exercise the refused form on purpose (this one, and the lab.sh
+# refusal test). Kept separate from EXEMPT_FILES so the `quirk scan` rule
+# still sweeps test_lab_up_positional.py.
+LAB_UP_EXEMPT_FILES = {"test_doc_command_forms.py", "test_lab_up_positional.py"}
+
+# `lab.sh up` (optionally path-prefixed), then the rest of that command: the
+# tail stops at a backtick, quote, &, ;, |, # or end of line.
+LAB_UP_RE = re.compile(r"lab\.sh[ \t]+up(?![\w-])(?P<tail>[^`\"'&;|#\n]*)")
+_PROFILE_FLAG_RE = re.compile(r"(?:^|\s)--profile(?:=|\s|$)")
+
+
+@functools.lru_cache(maxsize=1)
+def _compose_profiles_and_services() -> tuple[frozenset[str], frozenset[str]]:
+    data = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
+    services = frozenset(data["services"])
+    profiles: set[str] = set()
+    for svc in data["services"].values():
+        profiles.update((svc or {}).get("profiles") or [])
+    assert services and profiles, "compose file yielded no services/profiles"
+    return frozenset(profiles), services
+
+
+def unsupported_lab_up_words(
+    line: str, profiles: frozenset[str], services: frozenset[str]
+) -> list[str]:
+    """Return the unsupported profile forms `lab.sh up` takes on this line."""
+    found: list[str] = []
+    for match in LAB_UP_RE.finditer(line):
+        tail = match.group("tail")
+        if _PROFILE_FLAG_RE.search(tail):
+            found.append("--profile")
+        skip_next = False
+        for raw in tail.split():
+            word = raw.rstrip(".,:)")
+            if skip_next:  # the value of --profile is already reported once
+                skip_next = False
+                continue
+            if word.startswith("-"):
+                skip_next = word == "--profile"
+                continue
+            if word == "core" or (word in profiles and word not in services):
+                found.append(word)
+            elif word in profiles or word in services:
+                continue
+            else:
+                break
+    return found
+
+
+def test_no_positional_profile_lab_up_forms() -> None:
+    """No tracked file tells a reader to run `lab.sh up <profile>` or `--profile`."""
+    git = shutil.which("git")
+    if not git:
+        pytest.skip("git binary not available")
+    result = run_fork_safe([git, "-C", str(REPO_ROOT), "ls-files", "-z"], timeout=30)
+    assert result.returncode == 0, f"git ls-files failed: {result.stderr!r}"
+    files = [p for p in result.stdout.split("\0") if p]
+    assert files, "git ls-files returned nothing; refusing to pass vacuously"
+    profiles, services = _compose_profiles_and_services()
+
+    violations: list[str] = []
+    for rel_path in files:
+        if (
+            rel_path.endswith(".jsonl")
+            or _is_allowed_prefix(rel_path)
+            or Path(rel_path).name in LAB_UP_EXEMPT_FILES
+        ):
+            continue
+        try:
+            text = (REPO_ROOT / rel_path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for lineno, line in enumerate(text.split("\n"), start=1):
+            if "lab.sh" not in line or _is_allowed_line(rel_path, line.strip()):
+                continue
+            words = unsupported_lab_up_words(line, profiles, services)
+            if words:
+                violations.append(f"  {rel_path}:{lineno}: {', '.join(words)}")
+
+    if violations:
+        pytest.fail(
+            "Tracked file(s) use an unsupported profile form of `lab.sh up`:\n"
+            + "\n".join(violations)
+            + '\n\nUse PROFILE_ARGS="--profile <x>" ./lab.sh up '
+            "(plain ./lab.sh up for core). Services such as "
+            "`./lab.sh up tls-modern` stay allowed."
+        )
+
+
+def test_lab_up_matcher_negative_control() -> None:
+    """Every form in the 281-04 behaviour list is classified correctly."""
+    profiles, services = _compose_profiles_and_services()
+
+    def m(line: str) -> list[str]:
+        return unsupported_lab_up_words(line, profiles, services)
+
+    assert m("cd quantum-chaos-enterprise-lab && ./lab.sh up identity") == ["identity"]
+    assert m("`./lab.sh up kerberos saml`") == ["kerberos", "saml"]
+    assert m("`./lab.sh up core` running") == ["core"]
+    assert m("./lab.sh up tls-modern") == []
+    assert m("./lab.sh up postgres-tls") == []
+    assert m("./lab.sh up --build") == []
+    assert m("./lab.sh up --pull always") == []
+    assert m('PROFILE_ARGS="--profile identity" ./lab.sh up') == []
+    assert m("lab.sh up --profile tls") == ["--profile"]
+    assert m("./lab.sh up --profile <name>") == ["--profile"]
+    assert m("./lab.sh up --profile=email") == ["--profile"]
+    assert m("./lab.sh up --build --profile email") == ["--profile"]
+    assert m("./lab.sh down && ./lab.sh up --profile broker") == ["--profile"]
+    assert m("lab.sh up identity") == ["identity"]
+    assert m("quantum-chaos-enterprise-lab/lab.sh up identity") == ["identity"]
+    assert m('`./lab.sh up` with `PROFILE_ARGS="--profile saml"`') == []
+    assert m('./lab.sh up && PROFILE_ARGS="--profile pki" ./lab.sh up') == []
+    assert m("./lab.sh up starts the 10 core services") == []
+    assert m("./lab.sh up <profile>") == []
