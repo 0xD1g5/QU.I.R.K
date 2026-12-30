@@ -216,6 +216,9 @@ ensure_profile_certs() {
         -out "${_dir}/${_name}.crt" -days 3650 -nodes \
         -subj "/CN=${_name}.chaos.local" >/dev/null 2>&1
       chmod 644 "${_dir}/${_name}.crt"
+      # redis-tls and redis-broker install their own redis-owned copy, so the host uid
+      # does not matter. kafka and rabbitmq still read this file directly (ledger
+      # 261230-lab-kafka-rabbitmq-key-linux-uid).
       # The postgres-tls container installs its own copy as postgres 0600; the host
       # key stays 0600 so it is never group-readable (PostgreSQL refuses a key with
       # group access when the mount appears owned by its own user, Docker Desktop).

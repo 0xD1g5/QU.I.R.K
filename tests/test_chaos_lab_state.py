@@ -62,4 +62,11 @@ def test_state_ok_rejects_bad_states():
 
 
 def test_expected_state_covers_phase_profiles():
-    assert set(EXPECTED_STATE) == {"postgres-tls", "kerberos", "multihost", "pki"}
+    assert set(EXPECTED_STATE) == {
+        "postgres-tls",
+        "kerberos",
+        "multihost",
+        "pki",
+        "redis-tls",
+        "broker",
+    }

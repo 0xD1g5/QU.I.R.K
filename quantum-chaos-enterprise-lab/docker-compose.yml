@@ -1151,14 +1151,16 @@ services:
     image: redis:7.4.1-alpine
     profiles: ["broker"]
     hostname: redis-broker
-    command: ["redis-server", "/etc/redis/redis.conf"]
+    # The entrypoint drops to the redis user, which cannot read a key owned by the host
+    # user on native Linux. Container root installs a redis-owned copy first, as postgres-tls does.
+    command: ["sh", "-c", "install -o redis -g redis -m 0600 /staging/redis.key /etc/redis/certs/redis.key && exec docker-entrypoint.sh redis-server /etc/redis/redis.conf"]
     ports:
       - "26379:6379"
       - "26380:6380"
     volumes:
       - ../labs/broker/redis/redis.conf:/etc/redis/redis.conf:ro
       - ../labs/broker/certs/redis.crt:/etc/redis/certs/redis.crt:ro
-      - ../labs/broker/certs/redis.key:/etc/redis/certs/redis.key:ro
+      - ../labs/broker/certs/redis.key:/staging/redis.key:ro
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 15s
@@ -1251,14 +1253,16 @@ services:
     image: redis:7.4.1-alpine
     profiles: ["redis-tls"]
     hostname: redis-tls
-    command: ["redis-server", "/etc/redis/redis.conf"]
+    # The entrypoint drops to the redis user, which cannot read a key owned by the host
+    # user on native Linux. Container root installs a redis-owned copy first, as postgres-tls does.
+    command: ["sh", "-c", "install -o redis -g redis -m 0600 /staging/redis-tls.key /etc/redis/certs/redis-tls.key && exec docker-entrypoint.sh redis-server /etc/redis/redis.conf"]
     ports:
       - "39380:6380"
       - "39379:6379"
     volumes:
       - ../labs/redis-tls/redis.conf:/etc/redis/redis.conf:ro
       - ../labs/redis-tls/certs/redis-tls.crt:/etc/redis/certs/redis-tls.crt:ro
-      - ../labs/redis-tls/certs/redis-tls.key:/etc/redis/certs/redis-tls.key:ro
+      - ../labs/redis-tls/certs/redis-tls.key:/staging/redis-tls.key:ro
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 15s

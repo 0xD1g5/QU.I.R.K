@@ -738,6 +738,11 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 
 Allow ~30 seconds for all three healthchecks to pass.
 
+On a native Linux Docker host, `kafka-broker` and `rabbitmq-broker` exit at start when their container users (uid 1000
+and 999) cannot read the key files your user owns. Run
+`chmod 644 labs/broker/certs/kafka.key labs/broker/certs/rabbitmq.key` from the repository root (these are throwaway lab
+keys), then start the profile again. `redis-broker` installs its own copy of the key and needs nothing.
+
 **Expected scanner findings (with `connectors.broker_targets` set as shown above):**
 
 - `Plaintext Kafka listener detected` — port 29092 — HIGH (KAFKA-02)
@@ -1290,6 +1295,7 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 ```
 
 `lab.sh` generates this profile's certificate on first run; `make -C labs/redis-tls certs` regenerates it by hand.
+The key is installed inside the container as `redis` with mode 0600, so Linux hosts work without matching host UIDs.
 
 **Expected scanner findings:** `broker_scanner.py`'s Redis-TLS probe returns 1 HIGH weak-cipher
 finding on port 39380 and 1 HIGH plaintext-listener finding on port 39379. These ports are not the Redis

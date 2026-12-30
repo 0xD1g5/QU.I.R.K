@@ -6,12 +6,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Cites LAB-09/10/11/14. Deliberately narrow: only the fixtures Phase 281
-# repaired. Phase 282 owns the remaining fixtures.
+# Cites LAB-09/10/11/14 and 281 review WR-04 (the redis pair). Deliberately
+# narrow: only the fixtures Phase 281 repaired. Phase 282 owns the remaining fixtures.
 EXPECTED_STATE: dict[str, dict[str, str]] = {
     "postgres-tls": {"postgres-tls": "healthy"},
     "kerberos": {"samba-dc": "healthy"},
     "multihost": {"mh-kdc": "healthy"},
+    "redis-tls": {"redis-tls": "healthy"},
+    "broker": {"redis-broker": "healthy"},
     "pki": {"mtls-stepca-gateway": "running", "whoami": "running"},
 }
 

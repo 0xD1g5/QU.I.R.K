@@ -7,12 +7,15 @@ Phase 281 / LAB-09, LAB-10, LAB-14 (decisions D-01, D-07, D-13):
   missing the database).
 * postgres-tls installs its TLS key as postgres:postgres 0600 before the
   server starts, so the host file owner uid does not matter.
+* redis-tls and redis-broker do the same as redis:redis (281 review WR-04): the
+  image entrypoint drops to ``redis``, which cannot read a key owned by the host user.
 * the ``pki`` profile starts ``whoami`` itself and the gateway waits for it.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
@@ -63,3 +66,30 @@ def test_pki_profile_starts_whoami_before_gateway() -> None:
     assert "pki" in services["whoami"]["profiles"]
     depends = services["mtls-stepca-gateway"]["depends_on"]
     assert depends["whoami"]["condition"] == "service_started"
+
+
+@pytest.mark.parametrize(
+    ("service", "key", "conf"),
+    [
+        ("redis-tls", "redis-tls.key", REPO / "labs" / "redis-tls" / "redis.conf"),
+        ("redis-broker", "redis.key", REPO / "labs" / "broker" / "redis" / "redis.conf"),
+    ],
+)
+def test_redis_installs_key_before_start(service: str, key: str, conf: Path) -> None:
+    svc = _services()[service]
+    dest = f"/etc/redis/certs/{key}"
+    assert svc["command"] == [
+        "sh",
+        "-c",
+        f"install -o redis -g redis -m 0600 /staging/{key} {dest} "
+        "&& exec docker-entrypoint.sh redis-server /etc/redis/redis.conf",
+    ]
+    volumes = [str(v) for v in svc["volumes"]]
+    assert any(v.endswith(f"/{key}:/staging/{key}:ro") for v in volumes)
+    assert not any(f":{dest}" in v for v in volumes)
+    key_lines = [
+        ln.split()[1]
+        for ln in conf.read_text(encoding="utf-8").splitlines()
+        if ln.startswith("tls-key-file")
+    ]
+    assert key_lines == [dest]
