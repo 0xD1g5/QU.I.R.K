@@ -1,6 +1,10 @@
 """No-Docker tests for tests/chaos_lab_state.py (Phase 281 D-14 / D-16)."""
 from __future__ import annotations
 
+from pathlib import Path
+
+import yaml
+
 from tests.chaos_lab_state import (
     EXPECTED_STATE,
     cert_bind_sources,
@@ -70,3 +74,23 @@ def test_expected_state_covers_phase_profiles():
         "redis-tls",
         "broker",
     }
+
+
+def test_expected_state_matches_compose():
+    """281 review IN-03: a renamed profile or service must not silently drop its state check."""
+    compose = (
+        Path(__file__).resolve().parent.parent
+        / "quantum-chaos-enterprise-lab"
+        / "docker-compose.yml"
+    )
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    for profile, expected in EXPECTED_STATE.items():
+        assert expected, f"{profile} expects nothing"
+        for name, want in expected.items():
+            assert name in services, f"{profile}: no compose service {name}"
+            assert profile in (services[name].get("profiles") or []), (
+                f"{name} is not in compose profile {profile}"
+            )
+            assert want in ("healthy", "running"), want
+            if want == "healthy":
+                assert services[name].get("healthcheck"), f"{name} has no healthcheck"
