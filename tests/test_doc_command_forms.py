@@ -270,8 +270,15 @@ COMPOSE_PATH = REPO_ROOT / "quantum-chaos-enterprise-lab" / "docker-compose.yml"
 LAB_UP_EXEMPT_FILES = {"test_doc_command_forms.py", "test_lab_up_positional.py"}
 
 # `lab.sh up` (optionally path-prefixed), then the rest of that command: the
-# tail stops at a backtick, quote, &, ;, |, # or end of line.
-LAB_UP_RE = re.compile(r"lab\.sh[ \t]+up(?![\w-])(?P<tail>[^`\"'&;|#\n]*)")
+# tail stops at a backtick, &, ;, |, #, end of line, or a quote that does not
+# open a quoted argument (so `up "identity"` is read, `"lab.sh up" x` is not).
+LAB_UP_RE = re.compile(
+    r"""lab\.sh[ \t]+up(?![\w-])(?P<tail>(?:[^`"'&;|#\n]|(?<=\s)"[\w.-]+"|(?<=\s)'[\w.-]+')*)"""
+)
+# `docker compose up` flags whose value is the next word.
+_VALUE_FLAGS = frozenset(
+    {"--profile", "--pull", "--scale", "--timeout", "-t", "--wait-timeout"}
+)
 _PROFILE_FLAG_RE = re.compile(r"(?:^|\s)--profile(?:=|\s|$)")
 
 
@@ -297,12 +304,12 @@ def unsupported_lab_up_words(
             found.append("--profile")
         skip_next = False
         for raw in tail.split():
-            word = raw.rstrip(".,:)")
-            if skip_next:  # the value of --profile is already reported once
+            word = raw.rstrip(".,:)").strip("\"'")
+            if skip_next:  # a flag's value; --profile is already reported once
                 skip_next = False
                 continue
             if word.startswith("-"):
-                skip_next = word == "--profile"
+                skip_next = word in _VALUE_FLAGS
                 continue
             if word == "core" or (word in profiles and word not in services):
                 found.append(word)
@@ -379,3 +386,14 @@ def test_lab_up_matcher_negative_control() -> None:
     assert m('./lab.sh up && PROFILE_ARGS="--profile pki" ./lab.sh up') == []
     assert m("./lab.sh up starts the 10 core services") == []
     assert m("./lab.sh up <profile>") == []
+    # 281 review IN-01: flag values and quoted words.
+    assert m("./lab.sh up --pull always identity") == ["identity"]
+    assert m("./lab.sh up --pull=always identity") == ["identity"]
+    assert m("./lab.sh up --build --scale tls-modern=2 --timeout 5 -t 5 identity") == ["identity"]
+    assert m("./lab.sh up --wait --wait-timeout 60 core") == ["core"]
+    assert m('./lab.sh up "identity"') == ["identity"]
+    assert m("./lab.sh up 'kerberos' \"saml\"") == ["kerberos", "saml"]
+    assert m("./lab.sh up \"tls-modern\"") == []
+    assert m("subprocess.run(['./lab.sh up', 'identity'])") == []
+    assert m('"./lab.sh up" starts identity') == []
+    assert m('echo "run ./lab.sh up" identity') == []
