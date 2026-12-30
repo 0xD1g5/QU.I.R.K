@@ -139,6 +139,9 @@ ensure_profile_certs() {
   local EMAIL_CERT_DIR="${LABS_ROOT}/email/certs"
   if [[ ! -f "${EMAIL_CERT_DIR}/postfix.key" || ! -f "${EMAIL_CERT_DIR}/postfix.crt" ]]; then
     echo "🔐 Generating labs/email/certs/postfix.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    if [[ -d "${EMAIL_CERT_DIR}/postfix.key" ]]; then rmdir "${EMAIL_CERT_DIR}/postfix.key"; fi
+    if [[ -d "${EMAIL_CERT_DIR}/postfix.crt" ]]; then rmdir "${EMAIL_CERT_DIR}/postfix.crt"; fi
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/postfix.key" \
       -out "${EMAIL_CERT_DIR}/postfix.crt" -days 3650 -nodes \
@@ -150,6 +153,9 @@ ensure_profile_certs() {
   # labs/email/certs/dovecot.{key,crt}
   if [[ ! -f "${EMAIL_CERT_DIR}/dovecot.key" || ! -f "${EMAIL_CERT_DIR}/dovecot.crt" ]]; then
     echo "🔐 Generating labs/email/certs/dovecot.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    if [[ -d "${EMAIL_CERT_DIR}/dovecot.key" ]]; then rmdir "${EMAIL_CERT_DIR}/dovecot.key"; fi
+    if [[ -d "${EMAIL_CERT_DIR}/dovecot.crt" ]]; then rmdir "${EMAIL_CERT_DIR}/dovecot.crt"; fi
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/dovecot.key" \
       -out "${EMAIL_CERT_DIR}/dovecot.crt" -days 3650 -nodes \
@@ -162,6 +168,9 @@ ensure_profile_certs() {
   local GRPC_TLS_CERT_DIR="${LABS_ROOT}/grpc-tls/certs"
   if [[ ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.key" || ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" ]]; then
     echo "🔐 Generating labs/grpc-tls/certs/grpc-tls.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    if [[ -d "${GRPC_TLS_CERT_DIR}/grpc-tls.key" ]]; then rmdir "${GRPC_TLS_CERT_DIR}/grpc-tls.key"; fi
+    if [[ -d "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" ]]; then rmdir "${GRPC_TLS_CERT_DIR}/grpc-tls.crt"; fi
     mkdir -p "${GRPC_TLS_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${GRPC_TLS_CERT_DIR}/grpc-tls.key" \
       -out "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" -days 3650 -nodes \

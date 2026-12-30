@@ -17,6 +17,8 @@ certs` must not touch Docker at all.
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -160,3 +162,44 @@ def test_lab_sh_certs_succeeds_without_touching_docker():
     assert "starting lab" not in combined_output
     assert "starting all profiles" not in combined_output
     assert "pin policy" not in combined_output
+
+
+@pytest.mark.parametrize(
+    ("rel_dir", "stem", "mode"),
+    [
+        ("email", "postfix", 0o600),
+        ("email", "dovecot", 0o600),
+        ("grpc-tls", "grpc-tls", 0o640),
+    ],
+)
+def test_certs_replaces_docker_stub_directory(tmp_path, rel_dir, stem, mode):
+    """LAB-15 / D-16: an empty directory Docker left at a cert path must not kill lab.sh.
+
+    Runs on a throwaway copy of the lab under tmp_path; the real labs/*/certs
+    directories are never read or written.
+    """
+    tmp_lab = tmp_path / "quantum-chaos-enterprise-lab"
+    (tmp_lab / "scripts").mkdir(parents=True)
+    shutil.copy2(LAB_DIR / "lab.sh", tmp_lab / "lab.sh")
+    shutil.copy2(
+        LAB_DIR / "scripts" / "gen_lab_certs.sh", tmp_lab / "scripts" / "gen_lab_certs.sh"
+    )
+    cert_dir = tmp_path / "labs" / rel_dir / "certs"
+    cert_dir.mkdir(parents=True)
+    (cert_dir / f"{stem}.key").mkdir()  # Docker's stub for a missing bind-mount source
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
+    }
+    result = run_fork_safe([str(tmp_lab / "lab.sh"), "certs"], env=env, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    key, crt = cert_dir / f"{stem}.key", cert_dir / f"{stem}.crt"
+    assert key.is_file() and crt.is_file()
+    cert = x509.load_pem_x509_certificate(crt.read_bytes())
+    assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == (
+        f"{stem}.chaos.local"
+    )
+    assert key.stat().st_mode & 0o777 == mode
