@@ -100,6 +100,11 @@ ALLOWED_LINES: tuple[tuple[str, str], ...] = (
         "CHANGELOG.md",
         "- Five legacy `quirk scan` CLI references in `docs/UAT-SERIES.md` (lines 1526, 3866, 4772,",
     ),
+    # UAT-281-05 exercises the refusal, so it must quote the refused forms.
+    (
+        "docs/UAT-SERIES.md",
+        "1. From `quantum-chaos-enterprise-lab/`, run `./lab.sh up identity; echo rc=$?` and `./lab.sh up core; echo rc=$?`; both forms are refused.",
+    ),
 )
 
 
