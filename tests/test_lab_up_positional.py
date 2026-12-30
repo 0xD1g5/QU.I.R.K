@@ -15,6 +15,7 @@ lab under ``tmp_path``, so no certificate is generated in the checkout.
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -204,3 +205,31 @@ def test_core_services_match_readme_core_row():
 
 def test_lab_sh_does_not_offer_profile_core():
     assert "--profile core" not in LAB_SH.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("shell", "expected"),
+    [
+        ({}, "compose -p chaoslab -f docker-compose.yml"),
+        ({"PROJECT_NAME": "otherlab"}, "compose -p otherlab -f docker-compose.yml"),
+        ({"COMPOSE_FILE": "other.yml"}, "compose -p chaoslab -f other.yml"),
+        ({"PROJECT_NAME": ""}, "compose -p chaoslab -f docker-compose.yml"),
+    ],
+)
+def test_shell_project_and_compose_file_beat_env_file(tmp_path, shell, expected):
+    """281 review WR-07: `reset` deletes volumes, so it must act on the project asked for."""
+    lab = copy_lab(tmp_path)
+    (lab / ".env").write_text("PROJECT_NAME=chaoslab\nCOMPOSE_FILE=docker-compose.yml\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "docker.log"
+    (bindir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
+    (bindir / "docker").chmod(0o755)
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(tmp_path), **shell}
+    result = run_fork_safe(
+        ["/bin/bash", "-c", f"cd {shlex.quote(str(lab))} && exec ./lab.sh down"], env=env, timeout=60
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = log.read_text().splitlines()
+    assert calls and all(c.startswith(expected) for c in calls if c.startswith("compose")), calls
+    assert any(c.startswith("compose") for c in calls), calls

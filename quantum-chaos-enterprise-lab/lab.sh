@@ -9,6 +9,8 @@ _KDC_SET="${KDC_HOST_PORT+1}"
 _KDC_SHELL="${KDC_HOST_PORT:-}"
 _KDC_LDAP_SET="${KDC_LDAP_HOST_PORT+1}"
 _KDC_LDAP_SHELL="${KDC_LDAP_HOST_PORT:-}"
+_PROJECT_NAME_SHELL="${PROJECT_NAME:-}"
+_COMPOSE_FILE_SHELL="${COMPOSE_FILE:-}"
 
 if [[ -f ".env" ]]; then
   set -a
@@ -18,8 +20,9 @@ if [[ -f ".env" ]]; then
 fi
 
 # ---- Config ----
-PROJECT_NAME="${PROJECT_NAME:-chaoslab}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
+# A non-empty shell value wins over .env here too: down and reset act on this project.
+PROJECT_NAME="${_PROJECT_NAME_SHELL:-${PROJECT_NAME:-chaoslab}}"
+COMPOSE_FILE="${_COMPOSE_FILE_SHELL:-${COMPOSE_FILE:-docker-compose.yml}}"
 # Shell wins over .env (Phase 52 DEBT-02); `PROFILE_ARGS= ./lab.sh up` is the bare core.
 if [[ -n "${_PROFILE_ARGS_SET}" ]]; then
   PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-}"
@@ -256,7 +259,9 @@ ensure_profile_certs() {
     case "${_name}" in
       kafka|rabbitmq|kafka-tls)
         if [[ -z "$(find "${_dir}/${_name}.key" -perm 644)" ]]; then
-          chmod 644 "${_dir}/${_name}.key"
+          # A key owned by another user must not stop profiles that never read it.
+          chmod 644 "${_dir}/${_name}.key" \
+            || echo "⚠️  Could not make ${_dir}/${_name}.key readable by its container; run: sudo chown \"\$(id -u)\" \"${_dir}/${_name}.key\" and retry" >&2
         fi ;;
     esac
   done

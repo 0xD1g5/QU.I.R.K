@@ -26,8 +26,8 @@ running `identity` profile and makes it step-ca-issued.
 
 Keys committed before Phase 246 remain in git history by decision (no history
 rewrite). They are retired: no freshly generated lab trusts any of them. To
-re-roll, delete the contents of `certs/` (keep `.gitignore`) and run
-`./lab.sh certs`.
+re-roll, run `git clean -fdX certs/` in the lab directory (it removes only the
+gitignored files and keeps the tracked placeholders), then `./lab.sh certs`.
 
 The `email` and `grpc-tls` profiles have the same gitignored-certs shape:
 `labs/email/certs/{postfix,dovecot}.{key,crt}` and

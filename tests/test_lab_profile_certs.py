@@ -319,3 +319,23 @@ def test_keys_read_by_non_root_container_users_are_0644(tmp_path):
     assert _mode(tmp_lab, "postgres-tls", "postgres-tls") == 0o600
     assert _mode(tmp_lab, "redis-tls", "redis-tls") == 0o640
     assert _mode(tmp_lab, "broker", "redis") == 0o640
+
+
+def test_failed_mode_fix_warns_and_does_not_stop_the_lab(tmp_path):
+    """281 review WR-06: a key owned by another user must not block every bring-up."""
+    tmp_lab = copy_lab(tmp_path)
+    assert _run_certs(tmp_lab).returncode == 0
+    key = tmp_lab.parent / "labs" / "broker" / "certs" / "kafka.key"
+    key.chmod(0o640)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    # Stands in for a key owned by root: only the kafka key's chmod is refused.
+    (bindir / "chmod").write_text(
+        '#!/bin/sh\ncase "$*" in */kafka.key) echo "chmod: Operation not permitted" >&2; exit 1;; esac\n'
+        'exec /bin/chmod "$@"\n'
+    )
+    (bindir / "chmod").chmod(0o755)
+    result = _run_certs(tmp_lab, path_prefix=bindir)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "sudo chown" in result.stderr and "kafka.key" in result.stderr
+    assert _mode(tmp_lab, "broker", "kafka") == 0o640
