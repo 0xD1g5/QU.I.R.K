@@ -1112,10 +1112,11 @@ check: 29093 and 26380 `tls_suite_check=weak` with `TLS_RSA_WITH_AES_128_CBC_SHA
 is `clean` and the HIGH closes, while 25671 and 29093 stay open. Broker phase 230.1 s (base tree 230.1 s). Details:
 `labs/broker/expected_results.md`.
 
-**Key ownership on native Linux (measured 2026-12-30 with keys owned 1001:1001, mode 0640):** `redis-broker` installs
-its own `redis:redis` 0600 copy of the key and is healthy. `kafka-broker` and `rabbitmq-broker` still read the host key directly as uid
-1000 and uid 999, and exit at start. `chmod 644 labs/broker/certs/kafka.key labs/broker/certs/rabbitmq.key` after `./lab.sh certs` (throwaway lab
-keys) makes both healthy on the next `up`. Ledger row `261230-lab-kafka-rabbitmq-key-linux-uid`.
+**Key ownership on native Linux:** `redis-broker` installs its own `redis:redis` 0600 copy of the key. `kafka-broker`
+(uid 1000) and `rabbitmq-broker` (uid 999) read the host key directly, so `lab.sh` keeps `labs/broker/certs/kafka.key`
+and `rabbitmq.key` at 0644 (throwaway, gitignored lab keys) and corrects an older 0640 or 0600 key on every run. Measured
+2026-12-30 with keys owned 1001:1001: both exit at start with the key at 0640; both are healthy and complete a TLS
+handshake at 0644.
 
 **Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && PROFILE_ARGS="--profile broker" ./lab.sh up` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
 

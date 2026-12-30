@@ -19,7 +19,8 @@ certs:
 	    -out $(CERTS_DIR)/redis.crt -days 3650 -nodes \
 	    -subj "/CN=redis.chaos.local" 2>/dev/null
 	chmod 644 $(CERTS_DIR)/*.crt
-	chmod 600 $(CERTS_DIR)/*.key
+	chmod 600 $(CERTS_DIR)/redis.key
+	chmod 644 $(CERTS_DIR)/kafka.key $(CERTS_DIR)/rabbitmq.key
 	@echo "Generated $(CERTS_DIR)/{kafka,rabbitmq,redis}.{crt,key}"
 
 clean:

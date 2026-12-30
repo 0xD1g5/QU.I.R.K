@@ -286,3 +286,36 @@ def test_saml_stub_directories_are_replaced(tmp_path):
     result = _run_certs(tmp_lab)
     assert result.returncode == 0, result.stdout + result.stderr
     assert key.is_file() and crt.is_file()
+
+
+# --- 281 review WR-04 follow-up: keys a non-root container user reads straight from the host ---
+
+HOST_READ_KEYS = [("broker", "kafka"), ("broker", "rabbitmq"), ("kafka-tls", "kafka-tls")]
+
+
+def _mode(lab: Path, rel: str, stem: str) -> int:
+    return (lab.parent / "labs" / rel / "certs" / f"{stem}.key").stat().st_mode & 0o777
+
+
+def test_keys_read_by_non_root_container_users_are_0644(tmp_path):
+    """Fresh generation, then a rerun over the 0640 keys existing checkouts hold."""
+    tmp_lab = copy_lab(tmp_path)
+    fresh = _run_certs(tmp_lab)
+    assert fresh.returncode == 0, fresh.stdout + fresh.stderr
+    fresh_modes = {stem: oct(_mode(tmp_lab, rel, stem)) for rel, stem in HOST_READ_KEYS}
+
+    keys = [tmp_lab.parent / "labs" / r / "certs" / f"{s}.key" for r, s in HOST_READ_KEYS]
+    before = [k.read_bytes() for k in keys]
+    for key in keys:
+        key.chmod(0o640)
+    rerun = _run_certs(tmp_lab)
+    assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+    rerun_modes = {stem: oct(_mode(tmp_lab, rel, stem)) for rel, stem in HOST_READ_KEYS}
+
+    want = {stem: "0o644" for _, stem in HOST_READ_KEYS}
+    assert (fresh_modes, rerun_modes) == (want, want)
+    assert [k.read_bytes() for k in keys] == before, "a mode fix must not regenerate the key"
+    # These are installed by container root, so the host copy stays private.
+    assert _mode(tmp_lab, "postgres-tls", "postgres-tls") == 0o600
+    assert _mode(tmp_lab, "redis-tls", "redis-tls") == 0o640
+    assert _mode(tmp_lab, "broker", "redis") == 0o640

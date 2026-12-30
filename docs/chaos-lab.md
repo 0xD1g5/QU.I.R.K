@@ -738,10 +738,9 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 
 Allow ~30 seconds for all three healthchecks to pass.
 
-On a native Linux Docker host, `kafka-broker` and `rabbitmq-broker` exit at start when their container users (uid 1000
-and 999) cannot read the key files your user owns. Run
-`chmod 644 labs/broker/certs/kafka.key labs/broker/certs/rabbitmq.key` from the repository root (these are throwaway lab
-keys), then start the profile again. `redis-broker` installs its own copy of the key and needs nothing.
+On a native Linux Docker host this works whatever user owns the checkout: `redis-broker` installs its own copy of its
+key, and `lab.sh` keeps the Kafka and RabbitMQ keys readable by their container users (mode 0644, throwaway lab keys),
+correcting an older key on every run.
 
 **Expected scanner findings (with `connectors.broker_targets` set as shown above):**
 

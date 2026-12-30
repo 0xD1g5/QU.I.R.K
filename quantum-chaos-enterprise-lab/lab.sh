@@ -240,8 +240,7 @@ ensure_profile_certs() {
         -subj "/CN=${_name}.chaos.local" >/dev/null 2>&1
       chmod 644 "${_dir}/${_name}.crt"
       # redis-tls and redis-broker install their own redis-owned copy, so the host uid
-      # does not matter. kafka and rabbitmq still read this file directly (ledger
-      # 261230-lab-kafka-rabbitmq-key-linux-uid).
+      # does not matter. The kafka and rabbitmq keys get their mode below.
       # The postgres-tls container installs its own copy as postgres 0600; the host
       # key stays 0600 so it is never group-readable (PostgreSQL refuses a key with
       # group access when the mount appears owned by its own user, Docker Desktop).
@@ -251,6 +250,15 @@ ensure_profile_certs() {
         chmod 640 "${_dir}/${_name}.key"
       fi
     fi
+    # Kafka (uid 1000) and RabbitMQ (uid 999) read the mounted host file directly, so on
+    # native Linux it must be world-readable, like the certs/ keys (throwaway, gitignored).
+    # Checked on every run, because older checkouts hold 0640 or 0600 keys.
+    case "${_name}" in
+      kafka|rabbitmq|kafka-tls)
+        if [[ -z "$(find "${_dir}/${_name}.key" -perm 644)" ]]; then
+          chmod 644 "${_dir}/${_name}.key"
+        fi ;;
+    esac
   done
 }
 
