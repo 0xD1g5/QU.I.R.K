@@ -5,7 +5,11 @@
 **v5.35 Detection Truth CLOSED 2026-12-30, shipped as `v5.35.0` and `v5.35.1`.** 6 phases (276–280.1), 41 plans,
 **30/30 requirements**. Audit `tech_debt`, no blockers: requirements 30/30, phases 6/6, integration 7/7 seams wired (one warning,
 W1, ledgered), no broken flow, Nyquist 6/6.
-Archive: `.planning/milestones/v5.35-ROADMAP.md`. No milestone is open.
+Archive: `.planning/milestones/v5.35-ROADMAP.md`.
+
+**v5.36 Lab Truth is OPEN (2026-12-30, Phases 281–285).** See `## Current Milestone` below. It opened after the PM
+review of `.planning/LEDGER.md` (`.planning/research/v5.36-PM-REVIEW.md`), with the in-scope lab rows re-checked at
+`0e8f5680` (code identical to main `a48cb6ab`). Branch `v536-open` from main `fd840d03` (PR #147 merge).
 
 **Releases:**
 - `v5.35.0` on `af03b7ab` (PR #145, 2026-12-29, release run 52581101357): Phases 276–280. PR #144 (`6fd8f1d9`)
@@ -867,6 +871,27 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 </details>
 
 </details>
+
+## Current Milestone: v5.36 Lab Truth (opened 2026-12-30, Phases 281–285)
+
+**Goal:** every chaos-lab profile comes up clean on a fresh checkout and produces what its oracle promises, measured
+live, so lab evidence can back the scanner's claims. Cut 5.36.0 only if a file that ships in the wheel changes;
+re-verify `hw_cve` (stale after 2027-01-28) either way.
+
+**Target features:**
+- **Lab bring-up (281):** `./lab.sh all` and plain `./lab.sh up` come up healthy and as documented on a fresh checkout
+  on macOS and Linux; tests and UAT steps drive the lab the way `lab.sh` expects.
+- **Fixtures and oracles (282):** each profile serves what its `expected_results_*.md` oracle claims (Kafka TLS,
+  tls-modern ciphers, step-ca, Redis ciphers, fuzz-target, segnet), fixtures sit where the scanner looks, and oracle,
+  README and compose text agree with the code.
+- **Multihost and distributed (283):** the multihost oracle is re-measured live over all targets; the distributed e2e
+  script and the auto-merge acceptance tests run on UUID sensor ids and per-sensor tokens.
+- **CI and lab hygiene (284):** the `999.119` remainder, chaos idempotency traces and flakes, semgrep pin drift, and one
+  private P2 credential-scope fix (detail only in the private ledger).
+- **Close (285):** conditional 5.36.0, `hw_cve` re-verified, ledger rows closed with evidence on main.
+
+**Out of this milestone (ledger-owned):** Launch Truth (fix-first list, Azure AD lab run, mixed-server truth lab,
+go/no-go), Dashboard Parity, the `999.134` sensor cluster, `999.123`'s full scope, the cloud-init VM boot.
 
 ## Previous Milestone: v5.35 Detection Truth — SHIPPED 2026-12-30 (tags `v5.35.0`, `v5.35.1`; opened 2026-12-27, Phases 276–280.1)
 
@@ -1862,7 +1887,7 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-None: no milestone is open. The next one starts with `/gsd-new-milestone`, which writes a fresh `.planning/REQUIREMENTS.md`.
+v5.36 Lab Truth: see `## Current Milestone` and `.planning/REQUIREMENTS.md`.
 
 (The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
 `## Previous Milestone` section.)
