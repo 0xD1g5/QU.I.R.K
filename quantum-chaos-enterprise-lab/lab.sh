@@ -435,7 +435,8 @@ case "${cmd}" in
     # Skipped when --build was passed, since that rebuild resolves it.
     case " $* " in *" --build "*) ;; *) _warn_if_prober_stale ;; esac
     echo "🚀 Starting lab: project=${PROJECT_NAME} file=${COMPOSE_FILE} profiles='${PROFILE_ARGS}'"
-    case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
+    # samba-dc is the kerberos profile's KDC service, started by name.
+    case " ${PROFILE_ARGS} $* " in *kerberos*|*" samba-dc "*) _kdc_remap_notice ;; esac
     # "$@" forwards compose flags -- notably `--build`, which `up` previously
     # had no way to reach, making a stale locally-built prober unavoidable
     # without dropping to raw `docker compose`.
@@ -525,6 +526,7 @@ case "${cmd}" in
     compose --profile "*" down -v --remove-orphans
     ensure_lab_certs
     ensure_profile_certs
+    case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
     compose up -d
     echo "✅ Lab reset complete."
     compose ps

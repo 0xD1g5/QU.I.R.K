@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.chaos_lab_state import copy_lab
 from tests.cli_helpers import run_fork_safe
 
 REPO = Path(__file__).resolve().parent.parent
@@ -142,3 +143,42 @@ def test_env_file_value_is_used_when_the_shell_sets_none(tmp_path, uname, var):
 def test_empty_shell_value_falls_to_the_default(tmp_path, uname, var, expected):
     got = _observed_kdc_port(tmp_path, uname, "", env_file=f"{var}=20088\n", var=var)
     assert got == f"{var}={expected}"
+
+
+# 281 review IN-02: D-05 says lab.sh prints a line whenever it remaps the KDC port.
+
+
+@pytest.fixture(scope="module")
+def lab(tmp_path_factory) -> Path:
+    """One lab copy for the module, so only the first run generates certificates."""
+    return copy_lab(tmp_path_factory.mktemp("kdc-notice"))
+
+
+@pytest.mark.parametrize(
+    ("uname", "profile_args", "args", "expected"),
+    [
+        ("Darwin", "--profile kerberos", ["up"], True),
+        ("Darwin", "--profile kerberos", ["reset"], True),
+        ("Darwin", "", ["up", "samba-dc"], True),
+        ("Darwin", "", ["up", "--build", "samba-dc", "tls-modern"], True),
+        ("Darwin", "", ["up", "tls-modern"], False),
+        ("Darwin", "", ["reset"], False),
+        ("Linux", "--profile kerberos", ["reset"], False),
+        ("Linux", "", ["up", "samba-dc"], False),
+    ],
+)
+def test_remap_notice_is_printed_when_the_kdc_starts(
+    lab, tmp_path, uname, profile_args, args, expected
+):
+    for name, body in {"uname": f"echo {uname}", "docker": "exit 0"}.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+        "HOME": str(tmp_path),
+        "COMPOSE_FILE": str(lab / "docker-compose.yml"),
+        "PROFILE_ARGS": profile_args,
+    }
+    result = run_fork_safe([str(lab / "lab.sh"), *args], env=env, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("published on host port 10088") == int(expected)
