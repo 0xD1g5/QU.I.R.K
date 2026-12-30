@@ -1254,9 +1254,9 @@ PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 ```
 
 Healthy means database `chaos` answers a query, not merely that the server accepts connections. The TLS key is
-installed inside the container as `postgres` with mode 0600, so Linux hosts work without matching host UIDs. If an
-old half-initialised volume leaves the container unhealthy, run `PROFILE_ARGS="--profile postgres-tls" ./lab.sh reset`
-once (reset removes every lab volume).
+installed inside the container as `postgres` with mode 0600, so Linux hosts work without matching host UIDs. If a
+half-initialised database leaves the container unhealthy, run `./lab.sh down`, then the start command
+above. The database is in an anonymous volume, so the new container starts with an empty one and the other lab volumes stay (`reset` would remove them all).
 
 `lab.sh` generates this profile's certificate on first run (alongside the mTLS, `email` and `grpc-tls`
 certs); `make -C labs/postgres-tls certs` regenerates it by hand. Without a generated cert Docker turns the

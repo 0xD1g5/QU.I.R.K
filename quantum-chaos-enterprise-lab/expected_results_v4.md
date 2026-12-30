@@ -1312,9 +1312,10 @@ own copy at `/var/lib/postgresql/postgres-tls.key` as `postgres:postgres` mode 0
 works on Docker Desktop and native Linux whatever the host uid.
 
 **Health:** the service reports healthy only when database `chaos` answers a query (`psql -U chaos -d chaos`), not
-merely when the postmaster accepts connections. A postgres-tls left unhealthy by an old half-initialised volume is
-cleared by `PROFILE_ARGS="--profile postgres-tls" ./lab.sh reset` (a plain `./lab.sh reset` restarts only the
-core); either form removes every lab volume.
+merely when the postmaster accepts connections. A postgres-tls left unhealthy by a half-initialised
+database is replaced by `./lab.sh down`, then `PROFILE_ARGS="--profile postgres-tls" ./lab.sh up`: its data is in an
+anonymous volume, so the new container gets an empty one and the named lab volumes stay (live 2026-12-30: database
+`chaos` dropped, unhealthy across a container restart, healthy again after `down` and `up`).
 
 **Reference:** Scanner: sslyze `ProtocolWithOpportunisticTlsEnum.POSTGRES`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
 
