@@ -14,8 +14,10 @@ These tests need no Docker daemon: ``docker`` and ``openssl`` are stubs.
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.cli_helpers import run_fork_safe
@@ -49,6 +51,93 @@ def _run_up(tmp_path: Path, *args: str, stub_openssl: bool = False):
     docker = dlog.read_text().splitlines() if dlog.exists() else []
     openssl = olog.read_text().splitlines() if olog.exists() else []
     return result, docker, openssl
+
+
+def _run_lab_copy(tmp_path: Path, *args: str, yq: str | None = None, compose: str | None = None):
+    """Run a throwaway copy of the lab with stub docker/openssl and an optional stub yq.
+
+    Certificates are stubbed as non-empty files, so nothing is generated and
+    nothing is written outside tmp_path.
+    """
+    lab = tmp_path / "quantum-chaos-enterprise-lab"
+    (lab / "scripts").mkdir(parents=True)
+    shutil.copy2(LAB_SH, lab / "lab.sh")
+    (lab / "scripts" / "gen_lab_certs.sh").write_text("exit 0\n")
+    compose_path = lab / "docker-compose.yml"
+    compose_path.write_text(
+        COMPOSE.read_text(encoding="utf-8") if compose is None else compose, encoding="utf-8"
+    )
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    dlog = tmp_path / "docker.log"
+    stubs = {
+        "docker": f'echo "$*" >> "{dlog}"\nexit 0\n',
+        # Creates the -keyout/-out files, so lab.sh's chmod calls succeed.
+        "openssl": 'while [ $# -gt 0 ]; do case "$1" in -keyout|-out) : > "$2" ;; esac; shift; done\n',
+    }
+    if yq is not None:
+        stubs["yq"] = yq
+    for name, body in stubs.items():
+        (bindir / name).write_text("#!/bin/sh\n" + body)
+        (bindir / name).chmod(0o755)
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+        "HOME": str(tmp_path),
+        "COMPOSE_FILE": str(compose_path),
+    }
+    result = run_fork_safe([str(lab / "lab.sh"), *args], env=env)
+    return result, dlog.read_text().splitlines() if dlog.exists() else []
+
+
+# 281 review CR-01. "fails" is the Python yq (kislyuk; the Debian/Ubuntu `yq`
+# package) or mikefarah v3, neither of which has a working `yq eval`.
+BROKEN_YQ = {
+    "fails": "echo 'unknown command eval' >&2\nexit 3\n",
+    "empty-output": "exit 0\n",
+    "fails-after-partial-output": "echo identity\nexit 3\n",
+}
+
+
+@pytest.mark.parametrize("yq", BROKEN_YQ.values(), ids=BROKEN_YQ.keys())
+def test_unusable_yq_falls_back_to_grep(tmp_path, yq):
+    expected = sorted({p for s in _services().values() for p in s.get("profiles") or []})
+
+    (tmp_path / "profiles").mkdir()
+    result, _ = _run_lab_copy(tmp_path / "profiles", "profiles", yq=yq)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == expected
+
+    (tmp_path / "up").mkdir()
+    result, docker = _run_lab_copy(tmp_path / "up", "up", yq=yq)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(line.endswith("up -d") for line in docker), docker
+
+    (tmp_path / "refuse").mkdir()
+    result, docker = _run_lab_copy(tmp_path / "refuse", "up", "identity", yq=yq)
+    assert result.returncode == 2
+    assert docker == []
+
+    (tmp_path / "all").mkdir()
+    result, docker = _run_lab_copy(tmp_path / "all", "all", yq=yq)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any("--profile identity" in line and "up -d" in line for line in docker), docker
+
+
+def test_up_continues_with_a_warning_when_no_profiles_can_be_derived(tmp_path):
+    compose = "services:\n  web:\n    image: nginx:1.28.0\n"
+    result, docker = _run_lab_copy(tmp_path, "up", "web", yq="exit 3\n", compose=compose)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Could not derive" in result.stderr
+    assert any(line.endswith("up -d web") for line in docker), docker
+
+
+@pytest.mark.parametrize("command", ["all", "profiles"])
+def test_other_callers_say_why_when_no_profiles_can_be_derived(tmp_path, command):
+    compose = "services:\n  web:\n    image: nginx:1.28.0\n"
+    result, docker = _run_lab_copy(tmp_path, command, yq="exit 3\n", compose=compose)
+    assert result.returncode == 1
+    assert "Could not derive profiles" in result.stderr
+    assert docker == []
 
 
 def test_profile_only_word_is_refused_before_side_effects(tmp_path):

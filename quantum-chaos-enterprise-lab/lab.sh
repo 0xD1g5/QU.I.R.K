@@ -211,19 +211,23 @@ ensure_profile_certs() {
 }
 
 # Derive ALL profiles from docker-compose.yml. Output: alphabetized, deduped, one per line.
-# Preserves set -euo pipefail (no unbound vars; pipefail-safe — sort handles empty input).
+# Always returns 0; prints nothing when no profile can be derived, so every caller must
+# check for empty output. yq is used only when it works: the Python yq (Debian/Ubuntu's
+# `yq` package) and mikefarah v3 have no usable `yq eval`, so a failing or silent yq
+# falls back to the grep parser.
 _derive_all_profiles() {
+  local out=""
   if command -v yq >/dev/null 2>&1; then
-    yq eval '.. | select(has("profiles")) | .profiles[]' "${COMPOSE_FILE}" 2>/dev/null \
-      | sort -u
-  else
+    out="$(yq eval '.. | select(has("profiles")) | .profiles[]' "${COMPOSE_FILE}" 2>/dev/null)" || out=""
+  fi
+  if [[ -z "${out}" ]]; then
     # Fallback: handles inline-array form (the only form in docker-compose.yml today).
     # Restricted character class [a-zA-Z0-9_-] mitigates shell-injection risk on parsed names.
-    grep -E '^[[:space:]]*profiles:[[:space:]]*\[' "${COMPOSE_FILE}" \
+    out="$(grep -E '^[[:space:]]*profiles:[[:space:]]*\[' "${COMPOSE_FILE}" \
       | grep -oE '"[a-zA-Z0-9_-]+"' \
-      | tr -d '"' \
-      | sort -u
+      | tr -d '"')" || out=""
   fi
+  if [[ -n "${out}" ]]; then printf '%s\n' "${out}" | sort -u; fi
 }
 
 # Derive every service name from docker-compose.yml (top-level services: keys).
@@ -344,7 +348,12 @@ case "${cmd}" in
     # words (and "core") before any side effect. Words are compared by exact
     # string equality against compose-derived lists, never eval'd or globbed.
     _up_profiles="$(_derive_all_profiles)"
-    _up_services="$(_derive_all_services)"
+    _up_services="$(_derive_all_services)" || _up_services=""
+    if [[ -z "${_up_profiles}" || -z "${_up_services}" ]]; then
+      # The guard is a convenience: without both lists, warn and let compose decide.
+      echo "⚠️  Could not derive profiles or services from ${COMPOSE_FILE}; not checking for profile names after \"up\"" >&2
+      _up_profiles=""
+    fi
     _up_refused=""
     _up_core=0
     for _up_word in "$@"; do
@@ -450,7 +459,12 @@ case "${cmd}" in
     compose ps
     ;;
   profiles)
-    _derive_all_profiles
+    _all_profiles="$(_derive_all_profiles)"
+    if [[ -z "${_all_profiles}" ]]; then
+      echo "❌ Could not derive profiles from ${COMPOSE_FILE}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${_all_profiles}"
     ;;
   certs)
     ensure_lab_certs
