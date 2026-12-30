@@ -46861,7 +46861,7 @@ docker ps --filter label=com.docker.compose.project=chaoslab --format '{{.Names}
 
 **Result:** - [x] PASS (2026-12-30 live on macOS Docker Desktop in Phase 281: exactly the 10 core services started with PROFILE_ARGS unset, none left after `down`; 2 cited nodes passed, exit 0 -- covered by `tests/test_lab_up_positional.py::test_env_has_no_active_profile_args` and `tests/test_lab_up_positional.py::test_core_services_match_readme_core_row`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-30  **Tester:** Automated (Phase 281)
-**Notes:** A PROFILE_ARGS exported in the operator's shell also changes a plain `up`; `env -u PROFILE_ARGS` gives the bare core.
+**Notes:** A PROFILE_ARGS exported in the operator's shell also changes a plain `up`; `PROFILE_ARGS= ./lab.sh up` always gives the bare core (`env -u PROFILE_ARGS` does too, unless a local `.env` sets it).
 
 ### UAT-281-05: ./lab.sh up <profile> is refused with the supported form; services and flags pass through
 

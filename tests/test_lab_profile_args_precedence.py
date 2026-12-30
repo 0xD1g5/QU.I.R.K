@@ -122,3 +122,14 @@ def test_no_env_no_cli_resolves_empty():
         )
         assert result.returncode == 0
         assert _final_resolved_profile_args(result.stderr) == ""
+
+
+def test_empty_cli_profile_args_wins_over_env_file(tmp_path):
+    """281 review WR-01: `PROFILE_ARGS= ./lab.sh up` is the bare core whatever .env says."""
+    result = _run_lab_sh_help(
+        tmp_path,
+        env_file_contents='PROFILE_ARGS="--profile core"\n',
+        cli_profile_args="",
+    )
+    assert result.returncode == 0
+    assert _final_resolved_profile_args(result.stderr) == ""

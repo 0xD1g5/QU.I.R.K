@@ -13,9 +13,10 @@ lab.sh behaviour is observed through stub ``uname`` and ``docker`` scripts.
 """
 from __future__ import annotations
 
-import os
+import shlex
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.cli_helpers import run_fork_safe
@@ -59,14 +60,21 @@ def test_lab_sh_no_longer_cites_the_stale_backlog_id():
     assert "see BACK-89" not in LAB_SH.read_text(encoding="utf-8")
 
 
-def _observed_kdc_port(tmp_path: Path, uname: str, operator_value: str | None) -> str:
+def _observed_kdc_port(
+    tmp_path: Path,
+    uname: str,
+    operator_value: str | None,
+    *,
+    env_file: str | None = None,
+    var: str = "KDC_HOST_PORT",
+) -> str:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     log = tmp_path / "docker.log"
     (bindir / "uname").write_text(f"#!/bin/sh\necho {uname}\n")
     (bindir / "docker").write_text(
         "#!/bin/sh\n"
-        f'echo "KDC_HOST_PORT=${{KDC_HOST_PORT:-<unset>}}" >> "{log}"\n'
+        f'echo "{var}=${{{var}:-<unset>}}" >> "{log}"\n'
     )
     for stub in ("uname", "docker"):
         (bindir / stub).chmod(0o755)
@@ -76,8 +84,17 @@ def _observed_kdc_port(tmp_path: Path, uname: str, operator_value: str | None) -
         "COMPOSE_FILE": str(COMPOSE),
     }
     if operator_value is not None:
-        env["KDC_HOST_PORT"] = operator_value
-    result = run_fork_safe([str(LAB_SH), "status"], env=env)
+        env[var] = operator_value
+    argv = [str(LAB_SH), "status"]
+    if env_file is not None:
+        # lab.sh reads .env from its working directory; run_fork_safe takes no cwd.
+        (tmp_path / ".env").write_text(env_file, encoding="utf-8")
+        argv = [
+            "/bin/bash",
+            "-c",
+            f"cd {shlex.quote(str(tmp_path))} && exec {shlex.quote(str(LAB_SH))} status",
+        ]
+    result = run_fork_safe(argv, env=env)
     assert result.returncode == 0, result.stderr
     lines = log.read_text().splitlines()
     assert lines, "stub docker was never invoked"
@@ -94,3 +111,34 @@ def test_linux_leaves_kdc_host_port_unset(tmp_path):
 
 def test_darwin_operator_value_wins(tmp_path):
     assert _observed_kdc_port(tmp_path, "Darwin", "12088") == "KDC_HOST_PORT=12088"
+
+
+# 281 review WR-01: the shell beats .env for both KDC variables.
+
+
+@pytest.mark.parametrize("uname", ["Darwin", "Linux"])
+@pytest.mark.parametrize("var", ["KDC_HOST_PORT", "KDC_LDAP_HOST_PORT"])
+def test_shell_value_beats_env_file(tmp_path, uname, var):
+    got = _observed_kdc_port(tmp_path, uname, "12088", env_file=f"{var}=20088\n", var=var)
+    assert got == f"{var}=12088"
+
+
+@pytest.mark.parametrize("uname", ["Darwin", "Linux"])
+@pytest.mark.parametrize("var", ["KDC_HOST_PORT", "KDC_LDAP_HOST_PORT"])
+def test_env_file_value_is_used_when_the_shell_sets_none(tmp_path, uname, var):
+    got = _observed_kdc_port(tmp_path, uname, None, env_file=f"{var}=20088\n", var=var)
+    assert got == f"{var}=20088"
+
+
+@pytest.mark.parametrize(
+    ("uname", "var", "expected"),
+    [
+        ("Darwin", "KDC_HOST_PORT", "10088"),
+        ("Linux", "KDC_HOST_PORT", "<unset>"),  # compose's :-88 default applies
+        ("Darwin", "KDC_LDAP_HOST_PORT", "<unset>"),
+        ("Linux", "KDC_LDAP_HOST_PORT", "<unset>"),
+    ],
+)
+def test_empty_shell_value_falls_to_the_default(tmp_path, uname, var, expected):
+    got = _observed_kdc_port(tmp_path, uname, "", env_file=f"{var}=20088\n", var=var)
+    assert got == f"{var}={expected}"

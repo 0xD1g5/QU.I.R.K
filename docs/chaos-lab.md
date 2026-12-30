@@ -53,7 +53,7 @@ supported form, because a word after `up` is a service name, not a profile. A po
 `./lab.sh up ldaps` or `./lab.sh up registry` starts only that service and skips the seed step.
 A `PROFILE_ARGS` exported in your shell (or set in `quantum-chaos-enterprise-lab/.env`) also changes a plain
 `./lab.sh up`, which then starts those profiles as well. To get the bare 10-service core, run
-`env -u PROFILE_ARGS ./lab.sh up`. The shipped `.env` leaves `PROFILE_ARGS` commented out.
+`PROFILE_ARGS= ./lab.sh up`: a value set in the shell, even an empty one, beats `.env`. The shipped `.env` leaves `PROFILE_ARGS` commented out.
 
 `./lab.sh up`, `./lab.sh all` and `./lab.sh reset` run `scripts/gen_lab_certs.sh`
 before starting containers. It generates every chaos-lab certificate (no lab key

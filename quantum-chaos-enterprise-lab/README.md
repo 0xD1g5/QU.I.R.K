@@ -46,6 +46,8 @@ containers.
 
 # Plain up starts only the core. A PROFILE_ARGS line in a local .env (or PROFILE_ARGS in the shell)
 # adds profiles to it; ./lab.sh up <profile> is refused and prints the supported PROFILE_ARGS form.
+# The shell beats .env, even with an empty value, so this is always the bare core:
+PROFILE_ARGS= ./lab.sh up
 
 # Start every shipped profile (30 named profiles + core)
 ./lab.sh all

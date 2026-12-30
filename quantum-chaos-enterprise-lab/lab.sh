@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-_PROFILE_ARGS_OVERRIDE="${PROFILE_ARGS:-}"   # snapshot CLI value BEFORE .env can overwrite it (Phase 52 DEBT-02)
+# Snapshot shell values BEFORE .env can overwrite them (Phase 52 DEBT-02). The *_SET flags
+# record set-ness, so a value the operator set to empty also beats .env.
+_PROFILE_ARGS_SET="${PROFILE_ARGS+1}"
+_PROFILE_ARGS_OVERRIDE="${PROFILE_ARGS:-}"
+_KDC_SET="${KDC_HOST_PORT+1}"
+_KDC_SHELL="${KDC_HOST_PORT:-}"
+_KDC_LDAP_SET="${KDC_LDAP_HOST_PORT+1}"
+_KDC_LDAP_SHELL="${KDC_LDAP_HOST_PORT:-}"
 
 if [[ -f ".env" ]]; then
   set -a
@@ -13,10 +20,18 @@ fi
 # ---- Config ----
 PROJECT_NAME="${PROJECT_NAME:-chaoslab}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
-PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-${PROFILE_ARGS:-}}"   # CLI wins over .env (Phase 52 DEBT-02)
+# Shell wins over .env (Phase 52 DEBT-02); `PROFILE_ARGS= ./lab.sh up` is the bare core.
+if [[ -n "${_PROFILE_ARGS_SET}" ]]; then
+  PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-}"
+else
+  PROFILE_ARGS="${PROFILE_ARGS:-}"
+fi
+# Same rule for the KDC ports. An empty value stays exported, so compose's `:-` default applies.
+if [[ -n "${_KDC_SET}" ]]; then export KDC_HOST_PORT="${_KDC_SHELL}"; fi
+if [[ -n "${_KDC_LDAP_SET}" ]]; then export KDC_LDAP_HOST_PORT="${_KDC_LDAP_SHELL}"; fi
 
 # macOS runs its own KDC on *:88, so the kerberos profile publishes the KDC on 10088 there.
-# An operator-set KDC_HOST_PORT wins. Exported once so compose interpolation sees it.
+# A non-empty KDC_HOST_PORT from the shell or .env wins. Exported once so compose interpolation sees it.
 _KDC_REMAPPED=0
 if [[ "$(uname -s)" == "Darwin" && -z "${KDC_HOST_PORT:-}" ]]; then
   export KDC_HOST_PORT=10088
@@ -66,7 +81,9 @@ Commands:
 Options (via env vars):
   PROJECT_NAME    Compose project name (default: chaoslab)
   COMPOSE_FILE    Compose file path (default: docker-compose.yml)
-  PROFILE_ARGS    Profile flags (default: empty)
+  PROFILE_ARGS    Profile flags (default: empty). A value in the shell beats
+                  .env, even an empty one: PROFILE_ARGS= ./lab.sh up starts
+                  the bare core.
                   Examples:
                     PROFILE_ARGS="--profile identity"
                     PROFILE_ARGS="--profile identity --profile pki"
@@ -84,6 +101,7 @@ Options (via env vars):
 
 Examples:
   ./lab.sh up
+  PROFILE_ARGS= ./lab.sh up                                # bare core, ignoring .env
   PROFILE_ARGS="--profile identity" ./lab.sh up
   PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild the prober
   ./lab.sh certs
