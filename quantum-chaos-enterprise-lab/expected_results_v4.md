@@ -1289,15 +1289,21 @@ PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone |
+| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone. The healthcheck opens a brief local-socket session every 10 s, which can be one of the non-SSL backends counted |
 
 **Weak TLS knobs (`labs/postgres-tls/postgresql.conf`):**
 - `ssl_ciphers = 'AES128-SHA:AES256-SHA'` — RSA key exchange, no forward secrecy
 - `ssl_min_protocol_version = 'TLSv1.2'` / `ssl_max_protocol_version = 'TLSv1.2'` — TLS 1.2 only
 - RSA-2048 self-signed certificate (`CN=postgres-tls.chaos.local`)
 
-**Cert note:** Key is mounted at `/var/lib/postgresql/postgres-tls.key` (owned by postgres uid 999)
-to satisfy PostgreSQL's SSL key ownership requirement (Pitfall 1 in RESEARCH.md).
+**Cert note:** The host key is 0600 and is mounted at `/staging/postgres-tls.key`. The container installs its
+own copy at `/var/lib/postgresql/postgres-tls.key` as `postgres:postgres` mode 0600 before the server starts, so it
+works on Docker Desktop and native Linux whatever the host uid.
+
+**Health:** the service reports healthy only when database `chaos` answers a query (`psql -U chaos -d chaos`), not
+merely when the postmaster accepts connections. A postgres-tls left unhealthy by an old half-initialised volume is
+cleared by `PROFILE_ARGS="--profile postgres-tls" ./lab.sh reset` (a plain `./lab.sh reset` restarts only the
+core); either form removes every lab volume.
 
 **Reference:** Scanner: sslyze `ProtocolWithOpportunisticTlsEnum.POSTGRES`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
 

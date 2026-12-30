@@ -166,8 +166,9 @@ ensure_profile_certs() {
         -out "${_dir}/${_name}.crt" -days 3650 -nodes \
         -subj "/CN=${_name}.chaos.local" >/dev/null 2>&1
       chmod 644 "${_dir}/${_name}.crt"
-      # PostgreSQL refuses a key with group access when the mount appears owned by
-      # its own user (Docker Desktop), so that one key is 0600.
+      # The postgres-tls container installs its own copy as postgres 0600; the host
+      # key stays 0600 so it is never group-readable (PostgreSQL refuses a key with
+      # group access when the mount appears owned by its own user, Docker Desktop).
       if [[ "${_name}" == "postgres-tls" ]]; then
         chmod 600 "${_dir}/${_name}.key"
       else

@@ -1218,16 +1218,18 @@ services:
       - ../labs/postgres-tls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ../labs/postgres-tls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ../labs/postgres-tls/certs/postgres-tls.crt:/etc/ssl/certs/postgres-tls.crt:ro
-      # A bind mount keeps the host file's owner; the mount path does not change it.
-      # The key is 0600 (lab.sh / labs/postgres-tls Makefile), which PostgreSQL accepts
-      # on Docker Desktop. On native-Linux Docker the host uid owns it and postgres
-      # (uid 999) may not read it: ledger row 261202-lab-postgres-tls-key-0600-linux-uid.
-      - ../labs/postgres-tls/certs/postgres-tls.key:/var/lib/postgresql/postgres-tls.key:ro
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+      # The key is mounted at a staging path and copied in by container root as
+      # postgres:postgres 0600 before the server starts, so the host owner uid does
+      # not matter (Docker Desktop and native Linux). Fixes ledger row
+      # 261202-lab-postgres-tls-key-0600-linux-uid.
+      - ../labs/postgres-tls/certs/postgres-tls.key:/staging/postgres-tls.key:ro
+    command: ["sh", "-c", "install -o postgres -g postgres -m 0600 /staging/postgres-tls.key /var/lib/postgresql/postgres-tls.key && exec docker-entrypoint.sh postgres -c config_file=/etc/postgresql/postgresql.conf"]
     ports:
       - "39432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chaos || exit 1"]
+      # pg_isready only checks the postmaster, never that database chaos exists; socket
+      # auth is trust from the image's default $PGDATA/pg_hba.conf.
+      test: ["CMD-SHELL", "psql -U chaos -d chaos -tAc 'select 1' >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6
