@@ -147,7 +147,15 @@ a fixture counts as fixed only when a live run shows its oracle row. When `docs/
   3. Plain `./lab.sh up` starts the documented core and nothing more, and the lab README, oracle and tracked `.env` name the same set; `./lab.sh up <profile>` either starts that profile or refuses with a message naming the supported form, and every UAT step in `docs/UAT-SERIES.md` uses the supported form.
   4. Running the test suite on a fresh checkout leaves no Docker-created certificate stub directories in the working tree.
   5. Every compose change in the phase landed with `lab.sh`, the lab README and the matching `expected_results_*.md` oracle in the same change, proven by a live run; `docs/chaos-lab.md` and `docs/UAT-SERIES.md` edits are synced to the vault, with `docs/uat-coverage-gaps.md` regenerated if a disposition changed.
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+- [ ] 281-01-PLAN.md — postgres-tls truthful healthcheck + portable key install; pki gateway starts whoami (LAB-09, LAB-10, LAB-14)
+- [ ] 281-02-PLAN.md — kerberos runnable healthcheck + macOS KDC host port 10088; interpolation-aware port gates (LAB-11)
+- [ ] 281-03-PLAN.md — lab.sh up refuses profile names as services; core plain-up default; email/grpc stub-dir cleanup (LAB-12, LAB-13, LAB-15)
+- [ ] 281-04-PLAN.md — UAT steps use PROFILE_ARGS; doc-form gate for positional profiles (LAB-13)
+- [ ] 281-05-PLAN.md — idempotency test asserts container state + no stub dirs; macOS live all/fresh-clone evidence (LAB-09/10/11/14/15)
+- [ ] 281-06-PLAN.md — chaos-lab.md, UAT Series 281, ledger rows, vault sync (all LAB)
 
 ### Phase 282: Fixture–Oracle Truth
 **Goal**: Every chaos-lab fixture serves what its `expected_results_*.md` oracle claims and sits where the scanner looks, measured live, so an oracle row can back a scanner claim.
