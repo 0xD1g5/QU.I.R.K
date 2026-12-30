@@ -151,10 +151,10 @@ a fixture counts as fixed only when a live run shows its oracle row. When `docs/
 
 Plans:
 - [ ] 281-01-PLAN.md — postgres-tls truthful healthcheck + portable key install; pki gateway starts whoami (LAB-09, LAB-10, LAB-14)
-- [ ] 281-02-PLAN.md — kerberos runnable healthcheck + macOS KDC host port 10088; interpolation-aware port gates (LAB-11)
+- [ ] 281-02-PLAN.md — samba-dc and mh-kdc runnable healthcheck + macOS KDC host port 10088; interpolation-aware port gates (LAB-11)
 - [ ] 281-03-PLAN.md — lab.sh up refuses profile names as services; core plain-up default; email/grpc stub-dir cleanup (LAB-12, LAB-13, LAB-15)
-- [ ] 281-04-PLAN.md — UAT steps use PROFILE_ARGS; doc-form gate for positional profiles (LAB-13)
-- [ ] 281-05-PLAN.md — idempotency test asserts container state + no stub dirs; macOS live all/fresh-clone evidence (LAB-09/10/11/14/15)
+- [ ] 281-04-PLAN.md — UAT steps, examples, compose comments and oracle use PROFILE_ARGS; doc-form gate for `lab.sh up` profile forms (LAB-13)
+- [ ] 281-05-PLAN.md — idempotency test asserts container state + no stub dirs; macOS live `all` and every profile in a fresh clone (LAB-09/10/11/14/15)
 - [ ] 281-06-PLAN.md — chaos-lab.md, UAT Series 281, ledger rows, vault sync (all LAB)
 
 ### Phase 282: Fixture–Oracle Truth
