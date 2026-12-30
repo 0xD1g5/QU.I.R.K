@@ -5,7 +5,7 @@ source: Phase 224 plan 06 (docs/chaos-lab.md audit)
 priority: medium
 area: quantum-chaos-enterprise-lab/docker-compose.yml, quirk/scanner/hardware_scanner.py, quirk/scanner/codesign_scanner.py, quirk/scanner/email_scanner.py
 status: pending
-resolves_phase: null
+resolves_phase: 282
 owner: "999.119"
 ---
 

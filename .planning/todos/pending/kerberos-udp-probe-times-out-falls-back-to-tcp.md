@@ -5,7 +5,7 @@ source: demo-prep, multihost connector coverage; corrected by Phase 230 (D-08a)
 priority: low
 area: quirk/scanner/kerberos_scanner.py (scan_kerberos_targets, _probe_kdc_udp), quantum-chaos-enterprise-lab (mh-kdc)
 status: pending
-resolves_phase: null
+resolves_phase: 283
 owner: "999.132"
 ---
 

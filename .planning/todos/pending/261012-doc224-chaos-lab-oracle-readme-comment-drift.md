@@ -5,7 +5,7 @@ source: Phase 224 plan 06 (docs/chaos-lab.md audit)
 priority: low
 area: quantum-chaos-enterprise-lab/expected_results_hwcompat.md, expected_results_v4.md, README.md, docker-compose.yml comments
 status: pending
-resolves_phase: null
+resolves_phase: 282
 owner: "999.119"
 ---
 
