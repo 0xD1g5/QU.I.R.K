@@ -56,6 +56,29 @@ def _documented_section3_profile_names():
     return {m.group(1).strip() for m in SECTION_HEADING_RE.finditer(text)}
 
 
+_COMPOSE_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}")
+
+
+def _host_port_of(entry):
+    """Host port of a compose ports entry, resolving ${VAR:-default} to its default."""
+    parts = _COMPOSE_DEFAULT_RE.sub(r"\1", str(entry)).split(":")
+    if len(parts) < 2:
+        return None
+    return parts[-2]
+
+
+@pytest.mark.parametrize(
+    "entry,expected",
+    [
+        ("${KDC_HOST_PORT:-88}:88", "88"),
+        ("${TLS_MODERN_HOST_BIND:-0.0.0.0}:443:443", "443"),
+        ("127.0.0.1:15353:53/udp", "15353"),
+    ],
+)
+def test_host_port_parser_resolves_interpolated_defaults(entry, expected):
+    assert _host_port_of(entry) == expected
+
+
 def _profile_gated_service_ports():
     """Map of service name -> set of published HOST ports (as strings).
 
@@ -72,12 +95,9 @@ def _profile_gated_service_ports():
             continue
         host_ports = set()
         for entry in svc.get("ports") or []:
-            entry = str(entry)
-            parts = entry.split(":")
-            if len(parts) < 2:
+            host_port = _host_port_of(entry)
+            if host_port is None:
                 continue
-            # "HOST:CONTAINER" -> parts[-2]; "127.0.0.1:HOST:CONTAINER" -> parts[-2]
-            host_port = parts[-2]
             host_ports.add(host_port)
         if host_ports:
             result[name] = host_ports
