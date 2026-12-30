@@ -44,6 +44,9 @@ containers.
 # Start the always-on baseline only (10 services: ports 443, 8443, 9443, 10443, 11443, 8444, 8000, 2222, 5555, 12443)
 ./lab.sh up
 
+# Plain up starts only the core. A PROFILE_ARGS line in a local .env (or PROFILE_ARGS in the shell)
+# adds profiles to it; ./lab.sh up <profile> is refused and prints the supported PROFILE_ARGS form.
+
 # Start every shipped profile (30 named profiles + core)
 ./lab.sh all
 

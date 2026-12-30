@@ -35,7 +35,10 @@ usage() {
 Usage: ./lab.sh <command> [options]
 
 Commands:
-  up [flags]      Start the lab (docker compose up -d). Extra flags are passed
+  up [flags]      Start the lab (docker compose up -d). Plain "up" starts the
+                  10-service core. Positional words are compose SERVICE names;
+                  profiles go in PROFILE_ARGS, and "up <profile>" is refused.
+                  Extra flags are passed
                   straight to compose — notably --build, which rebuilds the
                   locally-built prober. Every other service is a pinned public
                   image, so --build only affects the prober in practice.
@@ -66,7 +69,7 @@ Options (via env vars):
   PROFILE_ARGS    Profile flags (default: empty)
                   Examples:
                     PROFILE_ARGS="--profile identity"
-                    PROFILE_ARGS="--profile core --profile identity"
+                    PROFILE_ARGS="--profile identity --profile pki"
   TLS_MODERN_HOST_BIND
                   Host address tls-modern publishes port 443 on
                   (default: 0.0.0.0, every address). Set 127.0.0.1 to
@@ -214,6 +217,12 @@ _derive_all_profiles() {
   fi
 }
 
+# Derive every service name from docker-compose.yml (top-level services: keys).
+# Pure awk, bash 3.2-safe. Used to tell a profile-only word from a service name.
+_derive_all_services() {
+  awk '/^services:/{s=1;next} /^[^ #]/{s=0} s && /^  [A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/{sub(/^  /,"");sub(/:.*/,"");print}' "${COMPOSE_FILE}"
+}
+
 # CHAOS-05 image-pin policy gate. Parses the compose file (pure parse, no
 # daemon required) and fails if any service.image uses `:latest` or a bare
 # untagged reference. Build-only services (no `image:` key) are skipped —
@@ -322,6 +331,37 @@ shift || true
 
 case "${cmd}" in
   up)
+    # D-10: a positional word is a compose SERVICE name. Refuse profile-only
+    # words (and "core") before any side effect. Words are compared by exact
+    # string equality against compose-derived lists, never eval'd or globbed.
+    _up_profiles="$(_derive_all_profiles)"
+    _up_services="$(_derive_all_services)"
+    _up_refused=""
+    _up_core=0
+    for _up_word in "$@"; do
+      case "${_up_word}" in -*) continue ;; esac
+      if [[ "${_up_word}" == "core" ]]; then
+        _up_core=1
+      elif grep -Fxq -- "${_up_word}" <<<"${_up_profiles}"; then
+        if grep -Fxq -- "${_up_word}" <<<"${_up_services}"; then
+          case "${_up_word}" in
+            ldaps|registry)
+              echo "ℹ️  ${_up_word}: starts the service only; use PROFILE_ARGS=\"--profile ${_up_word}\" for its seed" ;;
+          esac
+        else
+          _up_refused="${_up_refused} --profile ${_up_word}"
+        fi
+      fi
+    done
+    if [[ "${_up_core}" == "1" ]]; then
+      echo "❌ core is not a profile: the core services are the default. Run: ./lab.sh up" >&2
+      exit 2
+    fi
+    if [[ -n "${_up_refused}" ]]; then
+      echo "❌ Refusing to start: a positional word is passed to docker compose as a SERVICE name, and these are profiles, not services." >&2
+      echo "   Use: PROFILE_ARGS=\"${_up_refused# }\" ./lab.sh up" >&2
+      exit 2
+    fi
     if ! _validate_pinned_tags; then
       echo "❌ Refusing to start: pin policy violation (CHAOS-05)." >&2
       exit 1
