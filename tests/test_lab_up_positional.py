@@ -9,17 +9,18 @@ profile word on the command line fails after side effects (cert generation).
 (exit 2, before any cert work), says ``core`` is the default, and still passes
 service names and flag values through. The tracked ``.env`` no longer sets
 ``PROFILE_ARGS``, so plain ``up`` starts exactly the profile-less services.
-These tests need no Docker daemon: ``docker`` and ``openssl`` are stubs.
+These tests need no Docker daemon (``docker`` is a stub) and run a copy of the
+lab under ``tmp_path``, so no certificate is generated in the checkout.
 """
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tests.chaos_lab_state import copy_lab
 from tests.cli_helpers import run_fork_safe
 
 REPO = Path(__file__).resolve().parent.parent
@@ -30,24 +31,24 @@ ENV_FILE = LAB / ".env"
 
 
 def _run_up(tmp_path: Path, *args: str, stub_openssl: bool = False):
+    lab = copy_lab(tmp_path)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     dlog = tmp_path / "docker.log"
     olog = tmp_path / "openssl.log"
-    (bindir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{dlog}"\nexit 0\n')
-    (bindir / "openssl").write_text(f'#!/bin/sh\necho "$*" >> "{olog}"\nexit 0\n')
-    if not stub_openssl:
-        # Pass-through cases run the real, idempotent cert generation.
-        (bindir / "openssl").unlink()
-    for stub in ("docker", "openssl"):
-        if (bindir / stub).exists():
-            (bindir / stub).chmod(0o755)
+    stubs = {"docker": dlog}
+    if stub_openssl:
+        # Otherwise the pass-through cases run the real cert generation.
+        stubs["openssl"] = olog
+    for name, log in stubs.items():
+        (bindir / name).write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 0\n')
+        (bindir / name).chmod(0o755)
     env = {
         "PATH": f"{bindir}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
         "HOME": str(tmp_path),
-        "COMPOSE_FILE": str(COMPOSE),
+        "COMPOSE_FILE": str(lab / "docker-compose.yml"),
     }
-    result = run_fork_safe([str(LAB_SH), "up", *args], env=env)
+    result = run_fork_safe([str(lab / "lab.sh"), "up", *args], env=env, timeout=120)
     docker = dlog.read_text().splitlines() if dlog.exists() else []
     openssl = olog.read_text().splitlines() if olog.exists() else []
     return result, docker, openssl
@@ -59,14 +60,11 @@ def _run_lab_copy(tmp_path: Path, *args: str, yq: str | None = None, compose: st
     Certificates are stubbed as non-empty files, so nothing is generated and
     nothing is written outside tmp_path.
     """
-    lab = tmp_path / "quantum-chaos-enterprise-lab"
-    (lab / "scripts").mkdir(parents=True)
-    shutil.copy2(LAB_SH, lab / "lab.sh")
+    lab = copy_lab(tmp_path)
     (lab / "scripts" / "gen_lab_certs.sh").write_text("exit 0\n")
     compose_path = lab / "docker-compose.yml"
-    compose_path.write_text(
-        COMPOSE.read_text(encoding="utf-8") if compose is None else compose, encoding="utf-8"
-    )
+    if compose is not None:
+        compose_path.write_text(compose, encoding="utf-8")
     bindir = tmp_path / "bin"
     bindir.mkdir()
     dlog = tmp_path / "docker.log"

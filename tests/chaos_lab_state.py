@@ -1,10 +1,14 @@
-"""Pure helpers for the chaos-lab idempotency test (Phase 281, D-14 / D-16).
+"""Pure helpers for the chaos-lab tests (Phase 281, D-14 / D-16).
 
 No pytest and no subprocess here, so the logic is testable without Docker.
 """
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
+
+_LAB_NAME = "quantum-chaos-enterprise-lab"
+_LAB_DIR = Path(__file__).resolve().parent.parent / _LAB_NAME
 
 # Cites LAB-09/10/11/14 and 281 review WR-04 (the redis pair). Deliberately
 # narrow: only the fixtures Phase 281 repaired. Phase 282 owns the remaining fixtures.
@@ -55,3 +59,17 @@ def cert_bind_sources(config: dict, repo_root: Path) -> list[str]:
 def stub_dirs(paths: list[str]) -> list[str]:
     """Paths that are not regular files (a Docker-created stub dir, or missing)."""
     return [p for p in paths if not Path(p).is_file()]
+
+
+def copy_lab(root: Path) -> Path:
+    """Copy what ``lab.sh`` needs to run into ``root`` and return the copied lab dir.
+
+    lab.sh writes certificates into its own ``certs/`` and into ``../labs``, so
+    running a copy keeps generated files out of the checkout (281 review WR-02).
+    ``.env`` is not copied: lab.sh reads it from the working directory.
+    """
+    lab = Path(root) / _LAB_NAME
+    (lab / "scripts").mkdir(parents=True)
+    for rel in ("lab.sh", "docker-compose.yml", "scripts/gen_lab_certs.sh"):
+        shutil.copy2(_LAB_DIR / rel, lab / rel)
+    return lab

@@ -12,13 +12,13 @@ test proves is closed.
 
 Runs unconditionally (no `pytest.skip`/`importorskip`/`xfail`/`slow` marker):
 openssl and bash are present on both macOS and `ubuntu-latest`, and `./lab.sh
-certs` must not touch Docker at all.
+certs` must not touch Docker at all. Every test runs a copy of the lab under a
+temporary directory, so nothing is generated in the checkout (281 review WR-02).
 """
 from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -26,72 +26,52 @@ import pytest
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
+from tests.chaos_lab_state import copy_lab
 from tests.cli_helpers import run_fork_safe
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-LAB_DIR = REPO_ROOT / "quantum-chaos-enterprise-lab"
-LABS_ROOT = REPO_ROOT / "labs"
-
-# (key path, crt path, expected subject CN)
+# (profile directory, file stem); the expected subject CN is <stem>.chaos.local.
 CERT_TARGETS = [
-    (
-        LABS_ROOT / "email" / "certs" / "postfix.key",
-        LABS_ROOT / "email" / "certs" / "postfix.crt",
-        "postfix.chaos.local",
-    ),
-    (
-        LABS_ROOT / "email" / "certs" / "dovecot.key",
-        LABS_ROOT / "email" / "certs" / "dovecot.crt",
-        "dovecot.chaos.local",
-    ),
-    (
-        LABS_ROOT / "grpc-tls" / "certs" / "grpc-tls.key",
-        LABS_ROOT / "grpc-tls" / "certs" / "grpc-tls.crt",
-        "grpc-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.key",
-        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.crt",
-        "postgres-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.key",
-        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.crt",
-        "redis-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.key",
-        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.crt",
-        "kafka-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "kafka.key",
-        LABS_ROOT / "broker" / "certs" / "kafka.crt",
-        "kafka.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "rabbitmq.key",
-        LABS_ROOT / "broker" / "certs" / "rabbitmq.crt",
-        "rabbitmq.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "redis.key",
-        LABS_ROOT / "broker" / "certs" / "redis.crt",
-        "redis.chaos.local",
-    ),
+    ("email", "postfix"),
+    ("email", "dovecot"),
+    ("grpc-tls", "grpc-tls"),
+    ("postgres-tls", "postgres-tls"),
+    ("redis-tls", "redis-tls"),
+    ("kafka-tls", "kafka-tls"),
+    ("broker", "kafka"),
+    ("broker", "rabbitmq"),
+    ("broker", "redis"),
 ]
 
 
-def _run_certs() -> subprocess.CompletedProcess:
-    return run_fork_safe(
-        [str(LAB_DIR / "lab.sh"), "certs"],
-        timeout=60,
-    )
+@pytest.fixture(scope="module")
+def lab(tmp_path_factory) -> Path:
+    """One lab copy for the module, so only the first run pays for key generation."""
+    return copy_lab(tmp_path_factory.mktemp("lab-certs"))
 
 
-def _sha256_all() -> dict[str, str]:
+def _pairs(lab: Path) -> list[tuple[Path, Path, str]]:
+    return [
+        (
+            lab.parent / "labs" / rel / "certs" / f"{stem}.key",
+            lab.parent / "labs" / rel / "certs" / f"{stem}.crt",
+            f"{stem}.chaos.local",
+        )
+        for rel, stem in CERT_TARGETS
+    ]
+
+
+def _run_certs(lab: Path) -> subprocess.CompletedProcess:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
+    }
+    return run_fork_safe([str(lab / "lab.sh"), "certs"], env=env, timeout=120)
+
+
+def _sha256_all(lab: Path) -> dict[str, str]:
     hashes: dict[str, str] = {}
-    for key, crt, _ in CERT_TARGETS:
+    for key, crt, _ in _pairs(lab):
         for path in (key, crt):
             hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     return hashes
@@ -104,27 +84,27 @@ def _sha256_all() -> dict[str, str]:
     "by `./lab.sh certs` crashes with returncode=-11 only at ~3000-test full-suite "
     "scale, never standalone. See docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_lab_sh_certs_creates_all_six_files_and_is_idempotent():
-    result_one = _run_certs()
+def test_lab_sh_certs_creates_all_six_files_and_is_idempotent(lab):
+    result_one = _run_certs(lab)
     assert result_one.returncode == 0, (
         f"./lab.sh certs failed: stdout={result_one.stdout!r} "
         f"stderr={result_one.stderr!r}"
     )
 
-    for key, crt, _ in CERT_TARGETS:
+    for key, crt, _ in _pairs(lab):
         assert key.exists(), f"missing generated key {key}"
         assert crt.exists(), f"missing generated cert {crt}"
 
-    hashes_after_first_run = _sha256_all()
+    hashes_after_first_run = _sha256_all(lab)
 
     # Second invocation must be a no-op: byte-identical files, no regeneration.
-    result_two = _run_certs()
+    result_two = _run_certs(lab)
     assert result_two.returncode == 0, (
         f"./lab.sh certs (second run) failed: stdout={result_two.stdout!r} "
         f"stderr={result_two.stderr!r}"
     )
 
-    hashes_after_second_run = _sha256_all()
+    hashes_after_second_run = _sha256_all(lab)
 
     assert hashes_after_first_run == hashes_after_second_run, (
         "./lab.sh certs is not idempotent -- files changed on the second run"
@@ -137,9 +117,9 @@ def test_lab_sh_certs_creates_all_six_files_and_is_idempotent():
     "as test_lab_sh_certs_creates_all_six_files_and_is_idempotent above — see "
     "docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_generated_certs_have_correct_subject_cn():
-    _run_certs()
-    for _, crt, expected_cn in CERT_TARGETS:
+def test_generated_certs_have_correct_subject_cn(lab):
+    _run_certs(lab)
+    for _, crt, expected_cn in _pairs(lab):
         cert = x509.load_pem_x509_certificate(crt.read_bytes())
         cn_attrs = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
         assert cn_attrs, f"{crt} has no CN attribute"
@@ -152,8 +132,8 @@ def test_generated_certs_have_correct_subject_cn():
     "as test_lab_sh_certs_creates_all_six_files_and_is_idempotent above — see "
     "docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_lab_sh_certs_succeeds_without_touching_docker():
-    result = _run_certs()
+def test_lab_sh_certs_succeeds_without_touching_docker(lab):
+    result = _run_certs(lab)
     assert result.returncode == 0, result.stderr
 
     combined_output = (result.stdout + result.stderr).lower()
@@ -178,22 +158,12 @@ def test_certs_replaces_docker_stub_directory(tmp_path, rel_dir, stem, mode):
     Runs on a throwaway copy of the lab under tmp_path; the real labs/*/certs
     directories are never read or written.
     """
-    tmp_lab = tmp_path / "quantum-chaos-enterprise-lab"
-    (tmp_lab / "scripts").mkdir(parents=True)
-    shutil.copy2(LAB_DIR / "lab.sh", tmp_lab / "lab.sh")
-    shutil.copy2(
-        LAB_DIR / "scripts" / "gen_lab_certs.sh", tmp_lab / "scripts" / "gen_lab_certs.sh"
-    )
+    tmp_lab = copy_lab(tmp_path)
     cert_dir = tmp_path / "labs" / rel_dir / "certs"
     cert_dir.mkdir(parents=True)
     (cert_dir / f"{stem}.key").mkdir()  # Docker's stub for a missing bind-mount source
 
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
-    }
-    result = run_fork_safe([str(tmp_lab / "lab.sh"), "certs"], env=env, timeout=120)
+    result = _run_certs(tmp_lab)
     assert result.returncode == 0, result.stdout + result.stderr
 
     key, crt = cert_dir / f"{stem}.key", cert_dir / f"{stem}.crt"
