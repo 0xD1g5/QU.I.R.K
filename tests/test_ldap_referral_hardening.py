@@ -168,7 +168,8 @@ def _install(monkeypatch, mod):
 def test_kwargs_adcs_follows_no_referrals(monkeypatch):
     from quirk.scanner import adcs_scanner as mod
     calls = _install(monkeypatch, mod)
-    mod._bind_and_query("h", 389, 3, user="u", password="p")
+    mod._bind_and_query("h", 389, 3, user="u", password="p",
+                        allow_insecure_password=True)
     mod._bind_and_query("h", 389, 3)
     assert len(calls["server"]) == 2 and len(calls["conn"]) == 2
     assert all(k["allowed_referral_hosts"] == [] for k in calls["server"])
@@ -197,7 +198,7 @@ def _adcs(p1):
     from quirk.scanner import adcs_scanner
     return adcs_scanner.scan_adcs_targets(
         [f"127.0.0.1:{p1}"], timeout=3, search_base="DC=corp,DC=local",
-        user="CORP\\svc", password="s3cret-pw")
+        user="CORP\\svc", password="s3cret-pw", allow_insecure_password=True)
 
 
 def _smime(p1):

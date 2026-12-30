@@ -111,6 +111,17 @@ describe("ServerSettingsPage sections", () => {
     expect(puts).toHaveLength(0)
   })
 
+  it("280.1: the AD CS password switch is off by default and asks before it is turned on", async () => {
+    await open()
+    const sw = screen.getByRole("switch", { name: /send the ad cs password without verified tls/i })
+    expect(sw.getAttribute("aria-checked")).toBe("false")
+    await userEvent.click(sw)
+    await userEvent.click(screen.getByRole("button", { name: "Save Target Security" }))
+    const dlg = await screen.findByRole("dialog")
+    expect(within(dlg).getByText("Send the AD CS password without verified TLS: off → on")).toBeDefined()
+    expect(puts).toHaveLength(0)
+  })
+
   it("a tightening change saves without a dialog", async () => {
     current = { "security.allow_cleartext_broker_probe": { value: true, source: "admin" } }
     await open()

@@ -110,9 +110,10 @@ is unaffected.
 | S/MIME Targets | **required** | LDAP host |
 | S/MIME Search Base | **required** | e.g. `dc=example,dc=com` |
 | S/MIME Timeout | optional | seconds |
-| AD CS Targets | **required** | LDAP host |
+| AD CS Targets | **required** | `ldaps://host` when a username and password are set; `ldap://host` works only without them |
 | AD CS Search Base | optional | e.g. `dc=example,dc=com`; the server's `configurationNamingContext` is used when it publishes one |
 | AD CS Username | optional | bind DN (password is a credential — see below); without both, the scan binds anonymously |
+| AD CS CA Certificate File | optional | server path to the PEM file of a private CA |
 | AD CS Timeout | optional | seconds |
 
 Both need `ldap3`, which `quirk-scanner[adcs]` installs (`[all]` includes `[adcs]`).

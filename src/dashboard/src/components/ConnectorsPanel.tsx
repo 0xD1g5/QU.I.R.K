@@ -135,9 +135,10 @@ const CONNECTOR_DETAIL_FIELDS: Record<string, DetailFieldSpec[]> = {
     { key: "smime_timeout", label: "S/MIME Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_adcs: [
-    { key: "adcs_targets", label: "AD CS Targets", kind: "list", placeholder: TARGETS_PLACEHOLDER, helper: LIST_HELPER },
+    { key: "adcs_targets", label: "AD CS Targets", kind: "list", placeholder: "ldaps://dc.corp.example", helper: "Comma or newline-separated. A username and password need ldaps:// targets." },
     { key: "adcs_search_base", label: "AD CS Search Base", kind: "text" },
     { key: "adcs_user", label: "AD CS Username", kind: "text" },
+    { key: "adcs_ca_file", label: "AD CS CA Certificate File", kind: "text", helper: "Path to a PEM file on the QU.I.R.K. server, used to verify an ldaps:// target signed by a private CA. Leave blank to use the system trust store." },
     { key: "adcs_timeout", label: "AD CS Timeout (seconds)", kind: "number", helper: TIMEOUT_HELPER },
   ],
   enable_aws: [

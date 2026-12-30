@@ -40,7 +40,7 @@ connectors:
   enable_azure: false  # off: requires-credentials - Azure subscription / auth not configured
   enable_adcs: false  # off: requires-extra-install - requires the quirk-scanner[adcs] extras group (ldap3); [all] includes it
   # adcs_targets:
-  #   - ldap://dc.example.com
+  #   - ldaps://dc.example.com
 
 output:
   directory: "tmp/sample_output"

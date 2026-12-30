@@ -69,6 +69,7 @@ const K = {
   trusted: "security.trusted_targets",
   cleartext: "security.allow_cleartext_broker_probe",
   jwks: "security.allow_insecure_jwks",
+  adcsPassword: "security.allow_insecure_adcs_password",
   requireSensorPush: "security.require_current_sensor_push",
   aliases: "remediation_aliases",
   notifications: "notifications",
@@ -97,6 +98,7 @@ const FIELD_IDS: Record<string, string> = {
   [K.trusted]: "sec-trusted",
   [K.cleartext]: "sec-cleartext",
   [K.jwks]: "sec-jwks",
+  [K.adcsPassword]: "sec-adcs-password",
   [K.requireSensorPush]: "sensor-push-require",
   [K.history]: "ret-history",
   [K.drift]: "ret-drift",
@@ -108,7 +110,7 @@ const aliasOldId = (host: string) => `alias-old:${host}`
 const aliasErrId = (host: string) => `alias-row-error:${host}`
 
 const SECTION_KEYS: Record<SectionId, string[]> = {
-  security: [K.internal, K.trusted, K.cleartext, K.jwks],
+  security: [K.internal, K.trusted, K.cleartext, K.jwks, K.adcsPassword],
   sensorPush: [K.requireSensorPush],
   aliases: [K.aliases],
   notifications: [K.notifications, ...Object.keys(NOTIFY_FIELD_IDS)],
@@ -120,6 +122,7 @@ const DEFAULT_TEXT: Record<string, string> = {
   [K.trusted]: "empty (any target allowed)",
   [K.cleartext]: "off",
   [K.jwks]: "off",
+  [K.adcsPassword]: "off",
   [K.requireSensorPush]: "off",
   [K.aliases]: "no aliases",
   [K.notifications]: "no notifications",
@@ -375,12 +378,14 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
     internal: Boolean(e[K.internal]?.value),
     cleartext: Boolean(e[K.cleartext]?.value),
     jwks: Boolean(e[K.jwks]?.value),
+    adcsPassword: Boolean(e[K.adcsPassword]?.value),
     trusted: Array.isArray(e[K.trusted]?.value) ? (e[K.trusted].value as string[]).join(", ") : "",
   }
   const [draft, setDraft] = useFieldDraft(loaded, {
     internal: keyState(ctx, K.internal),
     cleartext: keyState(ctx, K.cleartext),
     jwks: keyState(ctx, K.jwks),
+    adcsPassword: keyState(ctx, K.adcsPassword),
     trusted: keyState(ctx, K.trusted),
   })
   const [confirm, setConfirm] = useState<string[] | null>(null)
@@ -400,6 +405,10 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
   if (e[K.jwks] && e[K.jwks].source !== "environment" && draft.jwks !== loaded.jwks) {
     changes[K.jwks] = draft.jwks
     if (draft.jwks) lines.push("Allow JWKS without certificate checks: off → on")
+  }
+  if (e[K.adcsPassword] && e[K.adcsPassword].source !== "environment" && draft.adcsPassword !== loaded.adcsPassword) {
+    changes[K.adcsPassword] = draft.adcsPassword
+    if (draft.adcsPassword) lines.push("Send the AD CS password without verified TLS: off → on")
   }
   const draftTrusted = splitList(draft.trusted)
   const loadedTrusted = splitList(loaded.trusted)
@@ -424,7 +433,7 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
     key: string
     id: string
     label: string
-    field: "internal" | "cleartext" | "jwks"
+    field: "internal" | "cleartext" | "jwks" | "adcsPassword"
     help: string
   }> = [
     {
@@ -447,6 +456,13 @@ function SecuritySection({ ctx }: { ctx: SectionCtx }) {
       label: "Allow JWKS without certificate checks",
       field: "jwks",
       help: "Turns off certificate checks when fetching JWKS keys. Each such fetch is reported as a HIGH finding. Use only for internal endpoints with self-signed certificates.",
+    },
+    {
+      key: K.adcsPassword,
+      id: "sec-adcs-password",
+      label: "Send the AD CS password without verified TLS",
+      field: "adcsPassword",
+      help: "Allows plain LDAP and unverified certificates when a scan logs in to AD CS. The password can then be read or intercepted on the network. For a private CA, set the CA certificate file on the connector instead.",
     },
   ]
   const trusted = e[K.trusted]

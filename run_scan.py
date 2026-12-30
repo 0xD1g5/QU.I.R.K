@@ -5700,6 +5700,8 @@ def main():
                     getattr(cfg.connectors, "adcs_password", None)
                     or os.environ.get("QUIRK_ADCS_PASSWORD", None)
                 ),
+                ca_file=getattr(cfg.connectors, "adcs_ca_file", None),
+                allow_insecure_password=cfg.security.allow_insecure_adcs_password,
                 outcomes=_outcomes,
             )
             logger.info("ADCS scan: %d endpoints from %d targets",

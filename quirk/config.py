@@ -326,6 +326,10 @@ class ConnectorsCfg:
     adcs_search_base: Optional[str] = None
     adcs_user: Optional[str] = None
     adcs_password: Optional[str] = None
+    # Phase 280.1: the bind password is sent only over TLS to a server whose
+    # certificate verifies; adcs_ca_file adds a private CA (PEM). The opt-out is
+    # server policy: security.allow_insecure_adcs_password.
+    adcs_ca_file: Optional[str] = None
     adcs_timeout: int = 10
     # Phase 95 CSIGN-01: Code-signing certificate inventory via LDAP userCertificate
     # filtered to CodeSigning EKU (OID 1.3.6.1.5.5.7.3.3). Opt-in via CLI flag.
@@ -456,12 +460,15 @@ class SecurityCfg:
       ssl_cert_reqs="none" Redis (CR-06).
     - allow_insecure_jwks: disable TLS certificate verification on JWKS fetches
       (CR-01).
+    - allow_insecure_adcs_password: send the AD CS bind password over plain LDAP
+      or to a server whose certificate does not verify (Phase 280.1).
     - require_current_sensor_push: refuse sensor pushes and .qpush imports
       that do not carry the per-sensor push value (Phase 264).
     """
     allow_internal_targets: bool = False
     allow_cleartext_broker_probe: bool = False
     allow_insecure_jwks: bool = False
+    allow_insecure_adcs_password: bool = False
     require_current_sensor_push: bool = False
     api_token: str = ""  # Phase 58 / CR-03: bearer token for dashboard API; "" = auth disabled (D-02)
     cors_origins: list = dataclasses.field(default_factory=lambda: ["http://127.0.0.1", "http://localhost"])  # Phase 58 / HARDEN-API-02: CORS allowlist; overridden by QUIRK_CORS_ORIGINS env var (comma-separated)
@@ -947,6 +954,10 @@ def config_from_dict(raw: Dict[str, Any]) -> AppConfig:
         allow_internal_targets=bool(security_raw.get("allow_internal_targets", False)),
         allow_cleartext_broker_probe=bool(security_raw.get("allow_cleartext_broker_probe", False)),
         allow_insecure_jwks=bool(security_raw.get("allow_insecure_jwks", False)),
+        # Only a real YAML true counts: bool("false") is True.
+        allow_insecure_adcs_password=(
+            security_raw.get("allow_insecure_adcs_password", False) is True
+        ),
         require_current_sensor_push=bool(
             security_raw.get("require_current_sensor_push", False)
         ),

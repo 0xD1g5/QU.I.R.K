@@ -402,10 +402,11 @@ connector disposition table" below for all 25 keys.
 | `enable_aws` | bool | `false` | Enable AWS cloud connector (ACM, KMS, CloudFront, ELBv2) |
 | `enable_azure` | bool | `false` | Enable Azure cloud connector (Key Vault, App Gateway) |
 | `enable_adcs` | bool | `false` | AD CS LDAP connector — inventories certificates issued by an Active Directory Certificate Services CA. The `enable_adcs` key is honored from release 5.19.0; earlier releases silently dropped it. Requires `quirk-scanner[adcs]` (ldap3). |
-| `adcs_targets` | list[string] | `[]` | LDAP URLs for AD CS discovery (e.g. `ldap://dc.corp.com:389`). Like every connector list field, a single value is read as one target and `null` or `""` as no targets. |
+| `adcs_targets` | list[string] | `[]` | LDAP URLs for AD CS discovery (e.g. `ldaps://dc.corp.com`). A username and password need an `ldaps://` target from release 5.35.1; see "AD CS password and TLS" below. Like every connector list field, a single value is read as one target and `null` or `""` as no targets. |
 | `adcs_search_base` | string | `null` | Domain base DN (e.g. `dc=corp,dc=com`), used only when the directory does not publish its configuration naming context |
 | `adcs_user` | string | `null` | LDAP bind username (no example value shipped — do not template credential-shaped strings into a client config) |
 | `adcs_password` | string | `null` | LDAP bind password — in real use leave it unset and export `QUIRK_ADCS_PASSWORD` instead (see "Credential environment variables"); never write it inline |
+| `adcs_ca_file` | string | `null` | PEM file of the CA that signed the directory's certificate, for a private CA. `null` uses the system trust store. Read on the machine that runs the scan (5.35.1+) |
 | `adcs_timeout` | int | `10` | Per-connection timeout (seconds) for AD CS LDAP queries |
 | `enable_jwt` | bool | `false` | Enable JWT/REST API scanner (target-guarded — inert until `jwt_targets` is populated). The loader default is `false`; the shipped `config_template.yaml` sets it `true` |
 | `enable_container` | bool | `false` | Enable container/binary crypto scanner (target-guarded — inert until `container_targets` is populated). The loader default is `false`; the shipped template sets it `true` |
@@ -472,6 +473,13 @@ The dashboard's free-text list input accepts the more compact `name@location` /
 `name@resource-group` pairlist syntax and parses it into this object shape client-side before
 submission — see the operators guide for the exact textarea convention.
 
+**AD CS password and TLS.** When `adcs_user` and a password are both set, the password is sent only over
+TLS (`ldaps://`, or a bare `host:636` or `host:3269`) to a server whose certificate verifies. A plain
+`ldap://` target is not contacted at all, and QUIRK does not retry without the login: the target gets
+one "AD CS checks not completed" finding that says so. For a directory certificate signed by a private
+CA, set `adcs_ca_file` to the issuing or the root CA in PEM form. `security.allow_insecure_adcs_password: true` turns both protections off. It is a server setting, not a per-scan one, so a person who can start a scan cannot switch it on. A scan without
+a password works over `ldap://` as before.
+
 **`vault_tls_verify` defaults to `true`** (matches `hvac.Client(verify=...)`'s config default) —
 the dashboard's Vault toggle renders this switch pre-checked, not blank, when the field is absent
 from the submitted delta; explicitly unchecking it sends `vault_tls_verify: false`.
@@ -492,6 +500,7 @@ from the submitted delta; explicitly unchecking it sends `vault_tls_verify: fals
 | `adcs_targets` | list[str] | `[]` | `enable_adcs` | LDAP URLs for AD CS discovery |
 | `adcs_search_base` | str | `null` | `enable_adcs` | Domain base DN (for example `dc=corp,dc=com`) used to build the configuration naming context (`CN=Configuration,` plus this value) when the directory does not publish one in its rootDSE. A directory that does publish one ignores this setting |
 | `adcs_user` | str | `null` | `enable_adcs` | LDAP bind username (identifier, not a secret — D-04) |
+| `adcs_ca_file` | str | `null` | `enable_adcs` | Server-filesystem path to the PEM file of the private CA that signed the directory's certificate |
 | `adcs_timeout` | int (1-300s) | `10` | `enable_adcs` | Per-connection LDAP timeout for AD CS queries |
 | `aws_region` | str | `"us-east-1"` | `enable_aws` / `enable_s3` / `enable_k8s` | AWS region for the cloud connector |
 | `aws_profile` | str | `null` | `enable_aws` / `enable_s3` / `enable_k8s` | AWS named profile; `null` uses the default credential chain |
@@ -1865,7 +1874,7 @@ security:
 
 **Accepted connector target forms.** The trust gate and the connectors read a target's host with one shared parser.
 
-- LDAP connectors (`adcs_targets`, `smime_targets`, `codesign_targets`): `host`, `host:port`, `ldap://host[:port]` or `ldaps://host[:port]`; an IPv6 address is written in brackets when a port follows.
+- LDAP connectors (`adcs_targets`, `smime_targets`, `codesign_targets`): `host`, `host:port`, `ldap://host[:port]` or `ldaps://host[:port]` (TLS, port 636 unless given); an IPv6 address is written in brackets when a port follows.
 - Database and broker targets (`pg_targets`, `mysql_targets`, `broker_targets`): `host` or `host:port`; an IPv6 address is written in brackets when a port follows (the bracketed form is the accepted syntax for PostgreSQL and MySQL).
 - URL fields (`jwt_targets`, `saml_targets`, `vault_addr`, `aws_endpoint_url`, `azure_keyvault_urls`): an `http://` or `https://` URL, or a bare `host[:port]`, without user information; put credentials in the connector's credential fields.
 - `k8s_kubeconfig`: every `clusters[].cluster.server` in the file is read in the URL form above.
@@ -1882,7 +1891,7 @@ While `trusted_targets` is set, a connector target value that does not read as e
 
 ### `security:` block reference
 
-The optional top-level `security:` block has seven keys. An absent block, or an absent key, takes the
+The optional top-level `security:` block has eight keys. An absent block, or an absent key, takes the
 default shown; unknown keys under `security:` are ignored.
 
 | Key | Type | Default | Description |
@@ -1890,12 +1899,13 @@ default shown; unknown keys under `security:` are ignored.
 | `allow_internal_targets` | bool | `false` | Let the URL-fetching scanners (JWT/JWKS, OpenAPI spec, SAML metadata, REST fuzzer) contact RFC1918 and loopback addresses; a URL on a link-local or cloud-metadata address (such as `169.254.169.254`) is still refused. CLI: `--allow-internal-targets`. See `security.allow_internal_targets` above. |
 | `allow_cleartext_broker_probe` | bool | `false` | Permit broker management-API probes over plain HTTP and Redis probes with `ssl_cert_reqs=none`. CLI: `--allow-cleartext-broker-probe`. Each RabbitMQ host scanned gets a HIGH advisory; Redis targets get none. |
 | `allow_insecure_jwks` | bool | `false` | Disable TLS certificate verification for JWKS fetches. CLI: `--allow-insecure-jwks`. Each JWKS URL fetched this way appears as a HIGH finding titled `JWKS fetched with TLS certificate verification disabled` (counted in the findings totals, not in the readiness score). This is a `security:` key, not a `connectors:` key. |
+| `allow_insecure_adcs_password` | bool | `false` | Send the AD CS password over plain LDAP, or over TLS to a server whose certificate is not verified. Anyone on the network path can then read or intercept it. Only an unquoted `true` turns it on. (5.35.1+) |
 | `api_token` | string | `""` | Dashboard API token; empty means dashboard authentication is off. Written by `quirk token generate`; the `QUIRK_API_TOKEN` environment variable overrides it. See Dashboard Authentication. |
 | `cors_origins` | list of strings | `[]` | Dashboard CORS allowlist. Empty falls back to the port-aware loopback default; `QUIRK_CORS_ORIGINS` overrides it. See CORS Allowlist. |
 | `require_current_sensor_push` | bool | `false` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. If the server settings cannot be read, the console treats this option as on and logs an ERROR naming it. Also settable on the Server Settings page (Sensor pushes). |
 | `trusted_targets` | list of strings | `[]` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. See `security.trusted_targets` above. |
 
-*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe` and `allow_insecure_jwks` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
+*(Phase 250: `allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks` and (5.35.1) `allow_insecure_adcs_password` can also be set on the Server Settings page, which overrides this file for dashboard-launched scans; since Phase 264 so can `require_current_sensor_push`, which the console applies to every sensor push and `.qpush` import (precedence: admin setting, then `config.yaml`, then default). `api_token` and `cors_origins` stay in `config.yaml`; see "Dashboard parity".)*
 
 ---
 
@@ -1913,10 +1923,10 @@ Every key in the config model has exactly one home, and a test enforces it. A ke
 ### Server Settings: the admin layer (Phase 250, ADMIN-04)
 
 The Server Settings page (sidebar item "Server Settings", route `/settings`, API `/api/settings`) edits
-nine server-wide settings. Their effective value is resolved in this order:
+ten server-wide settings. Their effective value is resolved in this order:
 
 1. **Environment**: shown only where an environment variable already exists for a setting. None of
-   the nine settings has one today and Phase 250 added none, so the page shows no environment source
+   the ten settings has one today and Phase 250 added none, so the page shows no environment source
    for them; the layer is there so a future setting that does have one is labelled and locked.
 2. **Admin setting**: the value saved on the page, stored in the QUIRK database.
 3. **`config.yaml`**: the value in the server's config file.
@@ -1932,6 +1942,7 @@ row (key, old value, new value, time, and a fingerprint of the token that made i
 | `security.trusted_targets` | Scan-consent allowlist of hosts, IPs and CIDRs; empty allows every target. |
 | `security.allow_cleartext_broker_probe` | Permits broker management-API probes over plain HTTP and Redis probes with certificate checks off. Loosens a safety default; confirmation required. |
 | `security.allow_insecure_jwks` | Disables TLS certificate verification for JWKS fetches. Loosens a safety default; confirmation required. |
+| `security.allow_insecure_adcs_password` | Sends the AD CS password without a verified TLS connection. Loosens a safety default; confirmation required. |
 | `security.require_current_sensor_push` | Refuse sensor pushes and `.qpush` imports that do not carry the per-sensor push value, even from a sensor that has never sent one. Off by default. Shown in its own **Sensor pushes** section; turning it on tightens acceptance, so no confirmation is asked. |
 | `notifications` | Slack, email and webhook settings. Secrets are never stored: only the names of environment variables (see below). |
 | `scan.hardware_history_retention_days` | Whole days, 1 to 3650 (default 180). |
@@ -2315,6 +2326,7 @@ connectors:
   adcs_search_base: null
   adcs_user: null
   adcs_password: null
+  adcs_ca_file: null
   adcs_timeout: 10
   enable_jwt: false
   enable_container: false
@@ -2346,6 +2358,7 @@ security:
   allow_internal_targets: false
   allow_cleartext_broker_probe: false
   allow_insecure_jwks: false
+  allow_insecure_adcs_password: false
   api_token: ""
   cors_origins: []
   require_current_sensor_push: false

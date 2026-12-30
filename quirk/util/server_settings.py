@@ -278,6 +278,7 @@ ADMIN_KEYS: dict[str, AdminKey] = {
         _k("security.trusted_targets", [], _trusted_targets),
         _k("security.allow_cleartext_broker_probe", False, _bool),
         _k("security.allow_insecure_jwks", False, _bool),
+        _k("security.allow_insecure_adcs_password", False, _bool),
         _k("security.require_current_sensor_push", False, _bool),
         _k("notifications", None, _notifications),
         _k("scan.hardware_history_retention_days", 180, _retention),
@@ -318,6 +319,8 @@ def _yaml_value(data: Mapping, entry: AdminKey) -> tuple[bool, Any]:
 
 def _coerce_yaml(entry: AdminKey, raw: Any) -> Any:
     """Tolerant YAML read, matching quirk/config.py's coercion."""
+    if entry.key == "security.allow_insecure_adcs_password":
+        return raw is True      # a quoted "false" must not turn it on
     if entry.validator is _bool:
         return bool(raw)
     if entry.validator is _trusted_targets:
@@ -451,8 +454,9 @@ def resolve_server_settings(db, path: Optional[str] = None) -> ResolvedServerSet
 def server_job_block(resolved: ResolvedServerSettings) -> dict:
     """Job-YAML overlay holding only non-default values (empty when all default).
 
-    Emits the two switches a job's scan reads from its own config
-    (allow_cleartext_broker_probe, allow_insecure_jwks), the retention
+    Emits the three switches a job's scan reads from its own config
+    (allow_cleartext_broker_probe, allow_insecure_jwks,
+    allow_insecure_adcs_password), the retention
     values, aliases, and notifications only when set by an admin row
     (config.yaml notifications are found by run_scan through QUIRK_CONFIG_PATH).
     allow_internal_targets / trusted_targets are enforced at submit time, not
@@ -462,7 +466,10 @@ def server_job_block(resolved: ResolvedServerSettings) -> dict:
     block: dict = {}
     security = {
         k: True
-        for k in ("allow_cleartext_broker_probe", "allow_insecure_jwks")
+        for k in (
+            "allow_cleartext_broker_probe", "allow_insecure_jwks",
+            "allow_insecure_adcs_password",
+        )
         if v.get(f"security.{k}")
     }
     if security:

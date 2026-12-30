@@ -329,6 +329,10 @@ and a weak RSA-1024 / SHA-1 signature — exercises the code-signing scanner HIG
 *The `ldaps-codesign-seed` sidecar seeds `uid=codesign-weak` into `dc=chaos,dc=local` via
 an idempotent `ldapadd -c` run (mirrors the smime-seed pattern; swallows exit 68).*
 
+*Live run 2026-12-29 (Phase 280.1): `codesign_targets: ["ldaps://localhost:636"]` gives exactly 1 HIGH row
+(RSA-1024, SHA-1). Releases up to 5.35.0 gave none: they opened a plaintext
+connection to port 636, and skipped a certificate returned as `userCertificate;binary`.*
+
 ### Detection paths (Phase 99 CTX-03 update)
 
 Phase 99 added an **independent expiry classification branch** to `_classify_codesign_severity`
@@ -358,7 +362,7 @@ alter the existing lab fixture's observable findings.
 PROFILE_ARGS="--profile ldaps" ./lab.sh up
 # Put codesign_targets in the scan config (there is no target flag):
 #   connectors:
-#     codesign_targets: ["ldap://localhost:636"]
+#     codesign_targets: ["ldaps://localhost:636"]
 quirk --config config.yaml --inventory-code-signing
 ```
 **Expected:** CODE_SIGNING scanner returns 1 HIGH `CODE-SIGN/weak-algorithm` finding from the

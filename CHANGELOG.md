@@ -6,6 +6,24 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.35.1] - 2026-12-29
+
+**Security: upgrade if you use the AD CS scanner with a username and password, then change that password.**
+
+### Security
+
+- AD CS scanner: an `ldaps://` target was opened as plain LDAP, so the configured password crossed the network in readable form. `ldaps://` now uses TLS from the first byte with no fallback, and the password is sent only to a server whose certificate verifies. **A plain `ldap://` target with a username and password is now refused before any connection** and reported as "AD CS checks not completed"; use `ldaps://`. Scans without a password work as before. **While such a target is refused its AD CS weaknesses are not assessed, so the score can go up; that is lost coverage, not an improvement.** Moving a target to `ldaps://` also changes its port, so its AD CS findings appear as new ones.
+
+### Added
+
+- `connectors.adcs_ca_file`: PEM file of a private CA, used to verify the directory's certificate. Also on the dashboard's Connectors panel.
+- `security.allow_insecure_adcs_password` (default `false`): send the password over plain LDAP or to an unverified server. It is a server setting, in `config.yaml` or on the Server Settings page, so a person who can start a scan cannot switch it on.
+
+### Fixed
+
+- S/MIME and code-signing scanners: an `ldaps://` target now uses TLS. Both bind anonymously, so no password was exposed.
+- S/MIME and code-signing scanners: a certificate the directory returns as `userCertificate;binary`, as OpenLDAP does, was skipped without a trace. It is now read, so the first scan after upgrading can show new HIGH findings on such directories.
+
 ## [5.35.0] - 2026-12-29
 
 The AD CS, DNSSEC and Kerberos scanners now assess everything they reach and say plainly what they could not

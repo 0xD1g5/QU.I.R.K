@@ -1413,6 +1413,28 @@ _ADCS_LOST_AREAS = {
 }
 
 
+# Phase 280.1: the scanner kept the bind password off the wire.
+_ADCS_TRANSPORT_CAUSES = {
+    "insecure-transport": (
+        "a username and password are configured, but the target does not use "
+        "TLS, so the password was not sent and the target was not contacted.",
+        "Write the target as ldaps://host (port 636) and re-scan. If the "
+        "directory cannot offer TLS and sending the password in clear text is "
+        "acceptable on this network, set security.allow_insecure_adcs_password to true."),
+    "certificate-not-verified": (
+        "the directory's TLS certificate could not be verified, so the "
+        "password was not sent.",
+        "If a private CA signed the certificate, set adcs_ca_file to that CA's "
+        "PEM file. Use a host name or address the certificate lists, check that "
+        "it has not expired, and re-scan."),
+    "ca-file-unusable": (
+        "adcs_ca_file could not be read as PEM certificates, so the password "
+        "was not sent and the target was not contacted.",
+        "Point adcs_ca_file at a readable PEM file holding the CA certificate "
+        "(convert a DER .cer file to PEM first) and re-scan."),
+}
+
+
 # What a search that ended in a non-success LDAP result code covers.
 _ADCS_SEARCH_PARTS = {
     "ca-enumeration": (
@@ -1580,7 +1602,15 @@ def _adcs_not_completed_finding(e: Any, host: str, port: int) -> Dict[str, Any]:
                 "checks nor the certificate template checks ran. The absence "
                 "of AD CS findings is not a clean result."
             )
-        if area in ("ca-attributes", "template-attributes"):
+        transport = _ADCS_TRANSPORT_CAUSES.get(cause) if area == "all" else None
+        if transport:
+            description = (
+                f"AD CS checks were not completed: {transport[0]} No AD CS "
+                "check ran on this target. The absence of AD CS findings is "
+                "not a clean result."
+            )
+            recommendation = transport[1]
+        elif area in ("ca-attributes", "template-attributes"):
             recommendation = (
                 "Scan a directory server that publishes the full AD CS schema "
                 "(or add the missing attributes to the schema it publishes) so "
@@ -2132,6 +2162,8 @@ def evaluate_endpoints(cfg, endpoints) -> List[Dict[str, Any]]:
                     "credential failures start quirk serve with the right credentials; "
                     "for a target that answered with something other than the "
                     "expected document, check the configured URL; "
+                    "for an AD CS target whose certificate did not verify, set "
+                    "connectors.adcs_ca_file; "
                     "otherwise confirm the targets are reachable, then re-run the scan."
                 ),
             )

@@ -39,7 +39,7 @@ def _run_ldap(name, targets, mp):
 
     fake = SimpleNamespace(
         Server=_Server, Connection=_Connection, ALL="ALL", SIMPLE="SIMPLE",
-        ANONYMOUS="ANONYMOUS", NONE="NONE", SUBTREE="SUBTREE",
+        ANONYMOUS="ANONYMOUS", NONE="NONE", SUBTREE="SUBTREE", Tls=object,
     )
     mp.setattr(mod, "ldap3", fake, raising=False)
     mp.setattr(mod, "LDAP3_AVAILABLE", True, raising=False)
