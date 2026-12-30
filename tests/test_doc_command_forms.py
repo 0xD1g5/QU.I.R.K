@@ -397,3 +397,89 @@ def test_lab_up_matcher_negative_control() -> None:
     assert m("subprocess.run(['./lab.sh up', 'identity'])") == []
     assert m('"./lab.sh up" starts identity') == []
     assert m('echo "run ./lab.sh up" identity') == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 281 verification gap: unknown profile names.
+#
+# Compose ignores a profile that no service declares, so a misspelled or
+# removed name starts only the core services and reports success.
+# ---------------------------------------------------------------------------
+DISTRIBUTED_COMPOSE_PATH = COMPOSE_PATH.with_name("docker-compose.distributed.yml")
+
+# Only text that Compose reads: a PROFILE_ARGS value, or a `docker compose`
+# command up to a backtick or separator. `quirk --profile quick` is separate.
+_COMPOSE_PROFILE_TEXT_RE = re.compile(
+    r"""PROFILE_ARGS=\\?(?:"[^"]*"|'[^']*')|docker[ -]compose\b[^`&;|#\n]*"""
+)
+_PROFILE_NAME_RE = re.compile(r"""--profile[ =]+["']?([A-Za-z0-9][\w.-]*)""")
+
+# Lines that name a removed profile in order to say that it is gone.
+REMOVED_PROFILE_LINES: tuple[tuple[str, str], ...] = (
+    ("docs/chaos-lab.md", '`PROFILE_ARGS="--profile storage"` no longer adds any service'),
+)
+
+
+def unknown_compose_profiles(line: str, profiles: frozenset[str]) -> list[str]:
+    """Return the profile names on this line that no compose service declares."""
+    return [
+        name
+        for text in _COMPOSE_PROFILE_TEXT_RE.findall(line)
+        for name in _PROFILE_NAME_RE.findall(text)
+        if name.rstrip(".") not in profiles
+    ]
+
+
+def test_docs_name_only_existing_compose_profiles() -> None:
+    """No tracked doc or script starts the lab with a profile that does not exist."""
+    git = shutil.which("git")
+    if not git:
+        pytest.skip("git binary not available")
+    result = run_fork_safe([git, "-C", str(REPO_ROOT), "ls-files", "-z"], timeout=30)
+    assert result.returncode == 0, f"git ls-files failed: {result.stderr!r}"
+    files = [
+        p
+        for p in result.stdout.split("\0")
+        if p.endswith((".md", ".sh", ".yml", ".yaml")) and not _is_allowed_prefix(p)
+    ]
+    assert "docs/UAT-SERIES.md" in files, "the UAT series must be swept"
+    profiles = _compose_profiles_and_services()[0]
+    distributed = yaml.safe_load(DISTRIBUTED_COMPOSE_PATH.read_text(encoding="utf-8"))
+    for svc in distributed["services"].values():
+        profiles |= frozenset((svc or {}).get("profiles") or [])
+
+    violations: list[str] = []
+    checked = 0
+    for rel_path in files:
+        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.split("\n"), start=1):
+            if "--profile" not in line:
+                continue
+            checked += bool(_COMPOSE_PROFILE_TEXT_RE.search(line))
+            if any(rel_path == p and part in line for p, part in REMOVED_PROFILE_LINES):
+                continue
+            unknown = unknown_compose_profiles(line, profiles)
+            if unknown:
+                violations.append(f"  {rel_path}:{lineno}: {', '.join(unknown)}")
+    assert checked, "no compose profile text was found; refusing to pass vacuously"
+    assert not violations, (
+        "Compose silently ignores these unknown profiles, so only core starts:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_unknown_profile_matcher_negative_control() -> None:
+    profiles = _compose_profiles_and_services()[0]
+
+    def m(line: str) -> list[str]:
+        return unknown_compose_profiles(line, profiles)
+
+    assert m('PROFILE_ARGS="--profile oqs" ./lab.sh up') == ["oqs"]
+    assert m('PROFILE_ARGS="--profile pki --profile common" ./lab.sh up') == ["common"]
+    assert m("1. `docker compose --profile storage up -d && sleep 10`") == ["storage"]
+    assert m("docker compose -p chaoslab --profile=nope up -d") == ["nope"]
+    assert m('PROFILE_ARGS="--profile oqs-nginx" ./lab.sh up') == []
+    assert m("docker compose --profile phaseA up -d && quirk --profile quick") == []
+    assert m("quirk --config config.yaml --profile standard") == []
+    assert m('PROFILE_ARGS="--profile <name>" ./lab.sh up') == []
+    assert m('docker compose --profile "*" down') == []
