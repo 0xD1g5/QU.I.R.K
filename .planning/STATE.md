@@ -4,12 +4,12 @@ milestone: v5.36
 milestone_name: Lab Truth
 status: executing
 last_updated: "2026-12-30T20:00:00.000Z"
-last_activity: "2026-12-30 -- Phase 281 planned (6 plans, 6 serial waves, plan check passed on iteration 2); executing 281-01"
+last_activity: "2026-12-30 -- Phase 281 plans 6/6 executed; code review and CI verification next"
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 6
-  completed_plans: 0
+  completed_plans: 6
   percent: 0
 ---
 
@@ -1698,8 +1698,8 @@ the `gsd-verifier` phase-goal pass — next step is that verification pass, then
 ## Current Position
 
 Phase: 281 of 281–285 (Lab Bring-up Truth): executing.
-Plan: 0 of 6 complete
-Status: Planned 2026-12-30: 6 plans in 6 serial waves; the plan check passed on iteration 2. Next: 281-01.
+Plan: 6 of 6 complete (not yet verified)
+Status: All 6 plans executed 2026-12-30 on `v536-open`. Next: code review, then CI (Linux leg of LAB-14) and verification.
 Last activity: 2026-12-30 — Phase 281 planned; STATE.md written by hand from a pre-image. *Earlier:* 2026-12-30 — Milestone v5.36 Lab Truth started on branch `v536-open` (from `origin/main` `fd840d03`, the PR #147 merge). PROJECT.md and STATE.md written by hand from pre-images; no `state.*` or `milestone.*` write verb was used.
 
 ## v5.35 Close Record — superseded as Current Position 2026-12-30 (v5.36 opened)

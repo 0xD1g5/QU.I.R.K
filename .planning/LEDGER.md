@@ -43,10 +43,11 @@ folders, the 2026-05-08 audit (169 findings), the 2026-05-27 audit (55 tabled fi
 46 human-verification files plus the v5.4 deferred UAT. Confidence below `high` is noted in
 the Evidence cell.
 
-## Open (454)
+## Open (455)
 
 | ID | Status | Priority | Area | Title | Source | Evidence |
 |---|---|---|---|---|---|---|
+| 261230-kerberos-integration-test-expects-rc4-the-lab-kdc-lacks | OPEN | P3 | lab | The opt-in test test_samba_dc_integration asserts rc4-hmac, but the v4 oracle measured the lab samba-dc offering etype 18 only, so the test cannot pass against the current fixture | Phase 281 plan 281-06 | tests/test_kerberos_scanner.py test_samba_dc_integration (QUIRK_KERBEROS_INTEGRATION=1); quantum-chaos-enterprise-lab/expected_results_v4.md kerberos section (etype:18:aes256-cts-hmac-sha1-96, no weak-etype finding); UAT-5-22 stays SKIP and states the mismatch |
 | 261230-lab-postgres-tls-pg-hba-mount-is-dead | OPEN | P3 | lab | labs/postgres-tls/pg_hba.conf is mounted at /etc/postgresql/pg_hba.conf but postgresql.conf sets no hba_file, so the file is never read and its hostssl rows never apply | Phase 281 research | quantum-chaos-enterprise-lab/docker-compose.yml postgres-tls volumes mount labs/postgres-tls/pg_hba.conf; labs/postgres-tls/postgresql.conf has no hba_file line; socket trust comes from the image default pg_hba.conf; owner Phase 282 |
 | 261230-kerberos-scanner-kdc-port-override | OPEN | P3 | scanner | quirk/scanner/kerberos_scanner.py uses a fixed KDC_PORT = 88, so a host-side scan cannot reach the macOS lab KDC, which Phase 281 publishes on host port 10088 | Phase 281 CONTEXT D-06 (deferred) | quirk/scanner/kerberos_scanner.py:83 KDC_PORT = 88; quantum-chaos-enterprise-lab/lab.sh KDC_HOST_PORT=10088 on Darwin; docs/chaos-lab.md kerberos section states the limit |
 | 261229-hw-cve-catalog-lacks-cve-2021-0284 | OPEN | P3 | scanner | The Juniper advisory JSA11200 names a second CVE, CVE-2021-0284, that the firmware CVE catalog does not hold | Phase 280 hw_cve re-verification | JSA11200 lists CVE-2021-0284 (HIGH, 7.5) with its own affected branches beside CVE-2021-0283; quirk/scanner/hw_cve.py CVE_TABLE has only CVE-2021-0283, so a Junos device in range of only the second (for example 19.1R3-S6 or 20.3R3) shows no CVE. Needs its own NVD and CNA read before it is added |
