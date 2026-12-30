@@ -5,7 +5,7 @@ Closes deferred items:
   - Phase 27 27-UAT.md (7 pending)
 
 Run locally with:
-    cd quantum-chaos-enterprise-lab && ./lab.sh up database
+    cd quantum-chaos-enterprise-lab && PROFILE_ARGS="--profile database" ./lab.sh up
     QUIRK_DB_INTEGRATION=1 python -m pytest tests/test_uat_db_integration.py -v
 """
 

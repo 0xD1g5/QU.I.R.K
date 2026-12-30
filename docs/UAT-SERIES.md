@@ -6429,13 +6429,13 @@ is left as written: it is accurate on an operator machine, and this note records
 **Maps to:** GAP-01
 **Prerequisites:**
 - Docker + Docker Compose v2 installed
-- `quantum-chaos-enterprise-lab/lab.sh` available; `identity` profile containers running (`./lab.sh up identity` or equivalent)
+- `quantum-chaos-enterprise-lab/lab.sh` available; `identity` profile containers running (`PROFILE_ARGS="--profile identity" ./lab.sh up` or equivalent)
 - Full QUIRK scan completed against the identity profile: `quirk --config config.yaml`
 - Dashboard API server running: `quirk-dashboard` (or `uvicorn quirk.dashboard.api.main:app`)
 
 **Steps:**
 1. Start the chaos lab identity profile:
-   `cd quantum-chaos-enterprise-lab && ./lab.sh up identity`
+   `cd quantum-chaos-enterprise-lab && PROFILE_ARGS="--profile identity" ./lab.sh up`
 2. Run a scan:
    `quirk --config config.yaml`
 3. Query the latest-scan identity findings:
@@ -7261,11 +7261,11 @@ is left as written: it is accurate on an operator machine, and this note records
 **Description:** `tests/test_uat_db_integration.py` contains 4 live-infra-gated tests covering PostgreSQL (port 25432) ssl-off and MySQL (port 23306) ssl-off against the `database` chaos lab profile. Tests skip automatically when `QUIRK_DB_INTEGRATION` is unset.
 
 **Prerequisites:**
-- `./lab.sh up database` — PostgreSQL on 25432, MySQL on 23306
+- `PROFILE_ARGS="--profile database" ./lab.sh up` — PostgreSQL on 25432, MySQL on 23306
 - `QUIRK_DB_INTEGRATION=1` environment variable set
 
 **Steps:**
-1. Start the database chaos lab profile: `./lab.sh up database`
+1. Start the database chaos lab profile: `PROFILE_ARGS="--profile database" ./lab.sh up`
 2. Run: `QUIRK_DB_INTEGRATION=1 python -m pytest tests/test_uat_db_integration.py -v`
 3. Confirm all 4 tests pass (PostgreSQL ssl-off HIGH, MySQL ssl-off HIGH assertions).
 
@@ -7289,7 +7289,7 @@ is left as written: it is accurate on an operator machine, and this note records
 **Description:** `test_samba_dc_integration` in `tests/test_kerberos_scanner.py` and `test_chaos_lab_integration` in `tests/test_saml_scanner.py` have verbatim UAT-25 traceability annotations in their docstrings. These tests already covered the Phase 25 pass criteria; Phase 44 added explicit audit trail markers.
 
 **Prerequisites:**
-- `./lab.sh up kerberos saml` — Samba DC + SimpleSAMLphp
+- `PROFILE_ARGS="--profile kerberos --profile saml" ./lab.sh up` — Samba DC + SimpleSAMLphp
 - `QUIRK_KERBEROS_INTEGRATION=1` and `QUIRK_SAML_INTEGRATION=1`
 
 **Steps:**
@@ -7316,11 +7316,11 @@ is left as written: it is accurate on an operator machine, and this note records
 **Description:** `test_vault_live_uat_30_01_five_findings` in `tests/test_vault_connector.py` targets the vault-30 container (port 28200, root token "root") and asserts ≥5 findings including transit/exportable MEDIUM, PKI HIGH, and auth/token HIGH.
 
 **Prerequisites:**
-- `./lab.sh up vault` — vault-30 container on port 28200
+- `PROFILE_ARGS="--profile vault" ./lab.sh up` — vault-30 container on port 28200
 - `QUIRK_VAULT_INTEGRATION=1` environment variable set
 
 **Steps:**
-1. Start the vault profile: `./lab.sh up vault`
+1. Start the vault profile: `PROFILE_ARGS="--profile vault" ./lab.sh up`
 2. Run: `QUIRK_VAULT_INTEGRATION=1 python -m pytest tests/test_vault_connector.py::test_vault_live_uat_30_01_five_findings -v`
 3. Confirm 5+ findings returned with expected severity labels.
 
@@ -7537,7 +7537,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 
 **Covers:** DISCOVER-01..04, MULTI-01..05, D-13..D-16 from Phase 47
 
-**Note:** UAT-47-01..06 require the chaos lab `core` profile running (`./lab.sh up core`). UAT-47-07 and UAT-47-08 are unit/install tests that run without a live lab.
+**Note:** UAT-47-01..06 require the chaos lab core services running (plain `./lab.sh up`). UAT-47-07 and UAT-47-08 are unit/install tests that run without a live lab.
 
 ---
 
@@ -7546,7 +7546,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-01
 **Title:** CSV targets in wizard produce expected scan output
 
-**Prerequisites:** `./lab.sh up core` running; `pip install -e .`
+**Prerequisites:** `./lab.sh up` running; `pip install -e .`
 
 **Steps:**
 1. Run `python run_scan.py wizard` (or `quirk wizard`) to enter wizard mode.
@@ -7572,7 +7572,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-02
 **Title:** @filepath syntax in wizard loads targets from file, respecting # comments
 
-**Prerequisites:** `./lab.sh up core` running; a targets file created.
+**Prerequisites:** `./lab.sh up` running; a targets file created.
 
 **Steps:**
 1. Create `/tmp/quirk-targets.txt` with:
@@ -7603,7 +7603,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-03
 **Title:** `--targets-file` CLI flag replaces `targets.fqdns` and `targets.cidrs` and enables non-interactive scan
 
-**Prerequisites:** `./lab.sh up core` running; a targets file created.
+**Prerequisites:** `./lab.sh up` running; a targets file created.
 
 **Steps:**
 1. Create `/tmp/quirk-targets.txt` with content `localhost`
@@ -7629,7 +7629,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-04
 **Title:** Wizard presents a single global nmap y/N prompt (not per-target)
 
-**Prerequisites:** `nmap` installed and in PATH; `./lab.sh up core` running.
+**Prerequisites:** `nmap` installed and in PATH; `./lab.sh up` running.
 
 **Steps:**
 1. Run `python run_scan.py wizard` (wizard mode, interactive TTY).
@@ -7654,7 +7654,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-05
 **Title:** When nmap binary is absent, scan continues with consulting-TLS-ports fallback and emits one ADVISORY finding
 
-**Prerequisites:** `nmap` NOT in PATH (e.g., `export PATH=$(echo $PATH | tr ':' '\n' | grep -v nmap | tr '\n' ':')`); `./lab.sh up core` running.
+**Prerequisites:** `nmap` NOT in PATH (e.g., `export PATH=$(echo $PATH | tr ':' '\n' | grep -v nmap | tr '\n' ':')`); `./lab.sh up` running.
 
 **Steps:**
 1. Temporarily remove nmap from PATH.
@@ -7706,7 +7706,7 @@ The findings JSON lands at `<output.directory>/findings-<ts>.json`.
 **ID:** UAT-47-07
 **Title:** CBOM JSON validates via post-write JsonStrictValidator; intentional bad CBOM yields coverage_gap WARN finding (file preserved)
 
-**Prerequisites:** `pip install -e ".[cbom]"` in test environment; `./lab.sh up core` running.
+**Prerequisites:** `pip install -e ".[cbom]"` in test environment; `./lab.sh up` running.
 
 **Steps:**
 1. Run a normal scan: `python run_scan.py --config /tmp/phase47-uat.yaml`
@@ -10449,7 +10449,7 @@ Closes the v4.10 S/MIME phase: QU.I.R.K. now enumerates AD `userCertificate` and
 **Goal:** Verify an HTML report from a scan containing AES-256-GCM surfaces the OpenSSL FIPS Provider in the Algorithm Inventory's CMVP Coverage column and renders the literal `Not in CMVP catalog` for ChaCha20-Poly1305.
 
 **Steps:**
-1. Run `lab.sh up --profile tls` and configure a scan targeting `https://localhost:443` (or any host with an AES-256-GCM cipher suite).
+1. From `quantum-chaos-enterprise-lab/` run plain `./lab.sh up` (the core `tls-modern` service serves AES-256-GCM on 443), then configure a scan targeting `https://localhost:443` (or any host with an AES-256-GCM cipher suite).
 2. Inspect `output/report-*.html` — locate the `Algorithm Inventory (FIPS 140-3 Coverage)` section.
 3. Confirm the AES row's `CMVP Coverage` cell lists at least one CMVP module name (e.g. `OpenSSL FIPS Provider`).
 4. For a ChaCha20-Poly1305 endpoint (or any cipher absent from `_FAMILY_MAP`), confirm the row renders `Not in CMVP catalog`.
@@ -10470,7 +10470,7 @@ Closes the v4.10 S/MIME phase: QU.I.R.K. now enumerates AD `userCertificate` and
 
 **Steps:**
 1. Disable network access on the scanning host (e.g. `sudo ifconfig en0 down` on macOS) or run inside `--network none` docker.
-2. Run a scan against a localhost target with AES-256-GCM (e.g. `lab.sh` `tls` profile).
+2. Run a scan against a localhost target with AES-256-GCM (e.g. the core `tls-modern` service from plain `./lab.sh up`).
 3. Inspect the CycloneDX CBOM JSON; locate the AES algorithm component.
 4. Confirm the algorithm component carries a `Property` with `name="quirk:cmvp-coverage"` and a comma-joined module-name value.
 
@@ -16298,7 +16298,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 **What to test:** The `hwcompat-snmp` Net-SNMP container in the `hwcompat` chaos lab profile responds to SNMP v1 community `public` with Cisco IOS sysDescr and sysObjectID.
 
 **Steps:**
-1. Start the hwcompat lab profile: `./lab.sh up hwcompat`
+1. Start the hwcompat lab profile: `PROFILE_ARGS="--profile hwcompat" ./lab.sh up`
 2. Wait for the `hwcompat-snmp` container to be healthy.
 3. Query SNMP: `snmpget -v1 -c public 127.0.0.1:20223 1.3.6.1.2.1.1.1.0` (sysDescr)
 4. Query sysObjectID: `snmpget -v1 -c public 127.0.0.1:20223 1.3.6.1.2.1.1.2.0`
@@ -16320,7 +16320,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 **What to test:** After a scan that includes hardware targets, the dashboard `/cbom` tab's Table sub-tab renders a "Hardware Inventory" section with two badge rows per device: one `[DEVICE]` row and one `[FIRMWARE]` row. When no hardware was scanned the section is absent entirely.
 
 **Steps:**
-1. Start the hwcompat chaos lab: `./lab.sh up hwcompat`
+1. Start the hwcompat chaos lab: `PROFILE_ARGS="--profile hwcompat" ./lab.sh up`
 2. Run a scan including the hwcompat targets with SNMP enabled:
    from `quantum-chaos-enterprise-lab/`, `quirk --config scan-configs/config-lab-core.yaml --enable-snmp`.
    The SNMP probe uses UDP 161 on each scanned host, which the hwcompat profile publishes besides 20223
@@ -18239,7 +18239,7 @@ on real CI.
 
 **Pass criteria:**
 - All six cert files exist after `./lab.sh certs`
-- `./lab.sh up --profile email` starts the `email` profile containers without a bind-mount error
+- `PROFILE_ARGS="--profile email" ./lab.sh up` starts the `email` profile containers without a bind-mount error
 - A second `./lab.sh certs` run is idempotent (no regeneration, no error) — reuses the existing
   `tests/test_lab_profile_certs.py` idempotency contract
 
