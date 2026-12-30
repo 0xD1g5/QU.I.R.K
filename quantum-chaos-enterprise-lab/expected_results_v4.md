@@ -480,7 +480,7 @@ quirk --config config.yaml --allow-internal-targets
 
 ## Profile: kerberos
 
-*Samba AD-DC for Kerberos etype enumeration on privileged ports 88 + 389. Warning: These ports collide with system DNS/LDAP if anything else is listening locally (macOS's own KDC holds 88).*
+*Samba AD-DC for Kerberos etype enumeration, published on host ports 88 (10088 on macOS) and 389.*
 
 ```bash
 PROFILE_ARGS="--profile kerberos" ./lab.sh up
@@ -488,7 +488,12 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 
 > **Drift fix vs v3 oracle:** Profile name corrected from `samba-dc` to `kerberos` (compose is the source of truth per D-14).
 
-> **Port conflict warning:** Ports 88 and 389 are privileged ports that bind directly (not remapped to a high-numbered range). Do not run this profile if your host system has a local Kerberos KDC or LDAP server, as port conflicts will occur.
+> **Host port on macOS.** The system KDC holds `*:88`, so on macOS `lab.sh` publishes the KDC on host
+> port **10088** (`KDC_HOST_PORT`, container port stays 88) and prints one line saying so; Linux keeps 88.
+> LDAP stays on 389 (`KDC_LDAP_HOST_PORT` overrides it). Check what holds a port with
+> `netstat -an -p tcp | grep -E '\.88 .*LISTEN'`. **Scanner limit:** `kerberos_scanner.py` always probes
+> port 88 (`KDC_PORT = 88`), so a host-side scan of a macOS lab cannot reach the remapped KDC; scan it
+> from inside the lab network, or on Linux.
 
 > **Re-measured 2026-10-23 (Phase 230, real Samba KDC).** An earlier revision of this oracle
 > expected `rc4-hmac` (23) and `aes128-cts-hmac-sha1-96` (17), both HIGH (AES-128 is no longer
@@ -497,8 +502,8 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > KRB_ERROR 25 (pre-authentication required) with etypes **[18] only**, so the lab as provisioned
 > produces no weak-etype finding. The previous probe principal `nobody` got KRB_ERROR 6 (principal
 > unknown). The measurement used the host path `127.0.0.1:18088` (a scratch compose override),
-> because the macOS host KDC already holds `*.88` and `lab.sh up` for this profile fails there with
-> "ports are not available ... bind: address already in use".
+> because the macOS host KDC already holds `*.88` (before the 10088 remap described above, `lab.sh up`
+> for this profile failed there with "ports are not available ... bind: address already in use").
 
 > **IP-literal targets since Phase 266.** The 2026-10-23 measurements below that used an
 > IP-literal target ran the scanner with the address itself as the realm; they are kept as
@@ -565,10 +570,10 @@ Known issues the lab exposes:
   connect, send or read), or that cannot be retried (under 0.25 s of the deadline left, or the
   address the first attempt reached is unknown); or a Kerberos error other than
   codes 25/6.
-- The `samba-dc` healthcheck runs `smbclient`, which the image lacks, so the container never
-  reports healthy although the KDC answers.
-- The scanner probes port 88 only, so on a host whose own KDC holds 88 (macOS) this profile cannot
-  be scanned end to end without a port remap.
+- The `samba-dc` healthcheck is a bash TCP connect to port 88 inside the container (the image has no
+  `smbclient`), and the container reports healthy once the KDC accepts a connection.
+- The scanner probes port 88 only, so a host-side scan of a macOS lab, where the KDC is published on
+  10088, cannot reach it.
 
 Port 389 (LDAP) is also published by `samba-dc`, but no scanner code emits a finding for it; an
 earlier revision of this oracle listed an INFO "LDAP service exposed on standard port" row that no
@@ -639,7 +644,8 @@ scan config has listed all 31 `/32`s for some time. Enumerate rather than trusti
 
 **No published ports.** Every service uses `expose:` only, so the subnet is unreachable from a macOS
 Docker Desktop host by design. Scans run from `mh-prober`, the same pattern `segmented-network`
-established in Phase 152.
+established in Phase 152. `mh-kdc` reports healthy when TCP 88 accepts a connection inside the
+container; the image has no `smbclient`.
 
 ```bash
 PROFILE_ARGS="--profile multihost" ./lab.sh up

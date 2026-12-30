@@ -15,7 +15,21 @@ PROJECT_NAME="${PROJECT_NAME:-chaoslab}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-${PROFILE_ARGS:-}}"   # CLI wins over .env (Phase 52 DEBT-02)
 
+# macOS runs its own KDC on *:88, so the kerberos profile publishes the KDC on 10088 there.
+# An operator-set KDC_HOST_PORT wins. Exported once so compose interpolation sees it.
+_KDC_REMAPPED=0
+if [[ "$(uname -s)" == "Darwin" && -z "${KDC_HOST_PORT:-}" ]]; then
+  export KDC_HOST_PORT=10088
+  _KDC_REMAPPED=1
+fi
+
 # ---- Helpers ----
+_kdc_remap_notice() {
+  if [[ "${_KDC_REMAPPED}" == "1" ]]; then
+    echo "ℹ️  macOS: kerberos KDC published on host port ${KDC_HOST_PORT} (system KDC holds 88); set KDC_HOST_PORT to override"
+  fi
+}
+
 usage() {
   cat <<EOF
 Usage: ./lab.sh <command> [options]
@@ -58,6 +72,12 @@ Options (via env vars):
                   (default: 0.0.0.0, every address). Set 127.0.0.1 to
                   publish on loopback only, e.g. on a host where another
                   process already holds 443 on some other address.
+  KDC_HOST_PORT   Host port the kerberos profile's KDC (container port 88)
+                  publishes on (default: 88; macOS default: 10088, because
+                  the system KDC holds 88).
+  KDC_LDAP_HOST_PORT
+                  Host port the kerberos profile's LDAP (container port 389)
+                  publishes on (default: 389; not remapped on macOS).
 
 Examples:
   ./lab.sh up
@@ -313,6 +333,7 @@ case "${cmd}" in
     # Skipped when --build was passed, since that rebuild resolves it.
     case " $* " in *" --build "*) ;; *) _warn_if_prober_stale ;; esac
     echo "🚀 Starting lab: project=${PROJECT_NAME} file=${COMPOSE_FILE} profiles='${PROFILE_ARGS}'"
+    case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
     # "$@" forwards compose flags -- notably `--build`, which `up` previously
     # had no way to reach, making a stale locally-built prober unavoidable
     # without dropping to raw `docker compose`.
@@ -337,8 +358,10 @@ case "${cmd}" in
       exit 1
     fi
     # macOS ships its own KDC bound to *:88 — the `kerberos` profile collides.
-    # Skip it on Darwin unless the user explicitly opts in. See BACK-89 for the
-    # full remap that makes this unconditional.
+    # Skip it on Darwin unless the user explicitly opts in; the opt-in publishes the
+    # KDC on host port 10088 (KDC_HOST_PORT remap, ledger
+    # 261023-chaos-lab-kerberos-profile-healthcheck-and-port-88). The skip is kept so a
+    # default `all` does not start a KDC the operator did not ask for.
     #
     # NOTE (2026-09-17): this skip applies to the standalone `kerberos` profile only,
     # because that profile PUBLISHES 88:88. The `multihost` profile's mh-kdc runs the
@@ -366,7 +389,9 @@ case "${cmd}" in
     echo "🔥 Starting ALL profiles: project=${PROJECT_NAME} file=${COMPOSE_FILE}"
     echo "   Profiles: ${_profiles[*]}"
     if [[ -n "${_skipped}" ]]; then
-      echo "   ⏭  Skipped on macOS: ${_skipped} (set LAB_INCLUDE_KERBEROS=1 to include; see BACK-89)"
+      echo "   ⏭  Skipped on macOS: ${_skipped} (set LAB_INCLUDE_KERBEROS=1 to include it on host port 10088; ledger 261023-chaos-lab-kerberos-profile-healthcheck-and-port-88)"
+    else
+      case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
     fi
     # `all` includes the multihost profile, so it starts the locally-built
     # prober and carries the same stale-image hazard as `up`. Same treatment.
