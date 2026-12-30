@@ -31,6 +31,8 @@ Two lab services publish a host port the scanner never probes:
    `ldap3.Server(host, port)` connection and never sets `use_ssl`, so it cannot talk to 636, and host
    port 389 is published only by the unrelated `kerberos` profile. The oracle's own example target
    (`ldap://localhost:636`) cannot work either.
+   **Fixed 2026-12-30** (PR #146, `4ab3dd2a3`, shipped in 5.35.1): the scanner uses TLS for `ldaps://` targets, and
+   `ldaps://localhost:636` gives the seeded HIGH. The other items in this todo are unchanged.
 
 3. **`email`** (found in the gap-closure pass, 2026-10-12). The profile publishes Postfix/Dovecot on 30025/30465/30587/30143/30993/30110/30995, but `quirk/scanner/email_scanner.py` (`EMAIL_PORTS`, line 81, expanded per host by `scan_email_targets`) probes only the fixed ports 25/465/587/143/993/110/995 and the config has no port-override key, so a scan of `127.0.0.1` never reaches the lab. The oracle's four findings exist only after the harness rewrites host ports back to the standard ports (`labs/email/expected_results.md`, "Expected Findings"). The `multihost` profile (`mh-postfix`, `mh-dovecot`) is the only end-to-end path. Fix options: a `connectors.email_ports`-style override (M), or publish the standard ports on a second loopback alias (S, collides with host mail daemons).
 

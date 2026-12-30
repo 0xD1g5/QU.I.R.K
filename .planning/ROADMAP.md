@@ -51,7 +51,7 @@
 - ✅ **v5.32 Report Truth** — Phases 255–261, 101 plans (**SHIPPED 2026-12-06 → 2026-12-21 — tag `v5.32.0` on `8f2f3234`, published to PyPI + GitHub Releases**; audit `tech_debt`, 51/51 requirements, phases 7/7, integration 25/27, flows 5/5, Nyquist 7/7; merged to main via PRs #125–#132) → `.planning/milestones/v5.32-ROADMAP.md`
 - ✅ **v5.33 Evidence Truth** — Phases 262–267, 52 plans (**SHIPPED 2026-12-23 — tag `v5.33.0` on `3a7d710e`, published to PyPI + GitHub Releases**; audit `tech_debt`, 29/29 requirements, phases 6/6, integration 6/6, flows 7/8, Nyquist 6/6; merged to main via PRs #134–#136) → `.planning/milestones/v5.33-ROADMAP.md`
 - ✅ **v5.34 Operator Surfaces Truth** — Phases 268–275, 48 plans (**SHIPPED 2026-12-27 — tags `v5.34.0` on `d09eee41` and `v5.34.1` on `9367d9e3`, published to PyPI + GitHub Releases**; audit `tech_debt`, 46/46 requirements, phases 8/8, integration 12/14 with both defects fixed in 275, flows 8/9, Nyquist 8/8; merged to main via PRs #140–#142) → `.planning/milestones/v5.34-ROADMAP.md`
-- 🚧 **v5.35 Detection Truth** — Phases 276–280 (opened 2026-12-27) → `## Current Milestone` below
+- 🚧 **v5.35 Detection Truth** — Phases 276–280.1 (opened 2026-12-27) → `## Current Milestone` below
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -111,8 +111,8 @@ insistence on a real, correctly-formed tag rather than another silent gap.
 ## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280.1)
 
 **Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
-could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale after 2027-01-26.
-Requirements are in `.planning/REQUIREMENTS.md` (27, all mapped). Scope: `.planning/research/v5.35-PM-REVIEW.md`.
+could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale (after 2027-01-26 when planned; after 2027-01-28 since Phase 280).
+Requirements are in `.planning/REQUIREMENTS.md` (30, all mapped). Scope: `.planning/research/v5.35-PM-REVIEW.md`.
 
 **Order:** 276 and 277 are independent of each other and change what the scanners record, not scoring rules. 278
 depends on both and is the only phase that changes scoring rules: it bumps `SCORING_VERSION` to 4.3 and measures the
@@ -125,7 +125,7 @@ release slips past about 2027-01-22, the `hw_cve` re-verification lands first as
 - [x] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
 - [x] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
 - [x] **Phase 280: Release 5.35.0** (completed 2026-12-29) - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
-- [ ] **Phase 280.1: Release 5.35.1 (INSERTED)** - The LDAP connectors honour `ldaps://`, read every certificate a directory returns, and 5.35.1 is published
+- [x] **Phase 280.1: Release 5.35.1 (INSERTED)** (completed 2026-12-30) - The LDAP connectors honour `ldaps://`, read every certificate a directory returns, and 5.35.1 is published
 
 ## Phase Details
 
@@ -255,7 +255,7 @@ Plans:
 | 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
 | 279. Identity Cards, Findings Filters & QRAMM Print | 11/11 | Complete | 2026-12-29 |
 | 280. Release 5.35.0 | inline | Complete | 2026-12-29 |
-| 280.1. Release 5.35.1 | inline | In progress | - |
+| 280.1. Release 5.35.1 | inline | Complete | 2026-12-30 |
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
 

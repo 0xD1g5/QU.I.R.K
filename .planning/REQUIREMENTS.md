@@ -122,11 +122,11 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 
 ### Release 5.35.1 (LDAP, REL)
 
-- [ ] **LDAP-01**: The AD CS, S/MIME and code-signing connectors use TLS for an `ldaps://` target, with the
+- [x] **LDAP-01**: The AD CS, S/MIME and code-signing connectors use TLS for an `ldaps://` target, with the
   settings a private CA needs available in config.yaml and on the dashboard.
-- [ ] **LDAP-02**: The S/MIME and code-signing connectors read a certificate whatever attribute option the
+- [x] **LDAP-02**: The S/MIME and code-signing connectors read a certificate whatever attribute option the
   directory returns it under.
-- [ ] **REL-34**: 5.35.1 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
+- [x] **REL-34**: 5.35.1 is tagged and published to PyPI (both attestations) and GitHub Releases, and UAT-1-02
   passes on the published wheel in a fresh venv.
 
 ## Future Requirements (v5.36+ candidates)
@@ -181,8 +181,8 @@ final finding set. Phase 280 cuts the tag and changes no score code.
 | REL-31 | Phase 280 | Complete |
 | REL-32 | Phase 280 | Complete |
 | REL-33 | Phase 280 | Complete |
-| LDAP-01 | Phase 280.1 | In progress |
-| LDAP-02 | Phase 280.1 | In progress |
-| REL-34 | Phase 280.1 | In progress |
+| LDAP-01 | Phase 280.1 | Complete |
+| LDAP-02 | Phase 280.1 | Complete |
+| REL-34 | Phase 280.1 | Complete |
 
 **Coverage:** 30 requirements, 30 mapped, 0 unmapped.

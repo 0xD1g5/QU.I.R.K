@@ -2,7 +2,7 @@
 
 ## Current State (updated 2026-12-27)
 
-**v5.35 Detection Truth is OPEN (2026-12-27, Phases 276–280).** See `## Current Milestone` below. It opened after the
+**v5.35 Detection Truth is OPEN (2026-12-27, Phases 276–280.1).** See `## Current Milestone` below. It opened after the
 PM review of `.planning/LEDGER.md` (`.planning/research/v5.35-PM-REVIEW.md`), with the main in-scope defects
 re-checked in source at `245a732e`. `pyproject.toml` and README both read 5.34.1.
 
@@ -821,7 +821,7 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280)
+## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280.1)
 
 **Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
 could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale after 2027-01-26.

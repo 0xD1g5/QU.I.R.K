@@ -6,7 +6,7 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
-## [5.35.1] - 2026-12-29
+## [5.35.1] - 2026-12-30
 
 **Security: upgrade if you use the AD CS scanner with a username and password, then change that password.**
 
