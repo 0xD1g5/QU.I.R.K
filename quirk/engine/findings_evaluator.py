@@ -1420,7 +1420,7 @@ _ADCS_TRANSPORT_CAUSES = {
         "TLS, so the password was not sent and the target was not contacted.",
         "Write the target as ldaps://host (port 636) and re-scan. If the "
         "directory cannot offer TLS and sending the password in clear text is "
-        "acceptable on this network, set adcs_allow_insecure_password to true."),
+        "acceptable on this network, set security.allow_insecure_adcs_password to true."),
     "certificate-not-verified": (
         "the directory's TLS certificate could not be verified, so the "
         "password was not sent.",

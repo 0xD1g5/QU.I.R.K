@@ -202,7 +202,7 @@ _CONNECTOR_TOGGLES = (
     "enable_smime", "enable_snmp", "enable_source", "enable_vault",
 )  # fmt: skip
 _CONNECTOR_DETAIL = (
-    "adcs_allow_insecure_password", "adcs_ca_file",
+    "adcs_ca_file",
     "adcs_search_base", "adcs_targets", "adcs_timeout", "adcs_user",
     "aks_clusters", "aws_endpoint_url", "aws_profile", "aws_region",
     "azure_keyvault_urls", "azure_subscription_id", "broker_azure_namespaces",
@@ -299,7 +299,7 @@ def _build_registry() -> dict[str, Disposition]:
     )
 
     for f in ("allow_internal_targets", "allow_cleartext_broker_probe",
-              "allow_insecure_jwks", "trusted_targets",
+              "allow_insecure_jwks", "allow_insecure_adcs_password", "trusted_targets",
               "require_current_sensor_push"):  # fmt: skip
         r[f"security.{f}"] = _admin(f"security.{f}")
     r["security.api_token"] = _yaml(YAML_ONLY_REASONS["security.api_token"])

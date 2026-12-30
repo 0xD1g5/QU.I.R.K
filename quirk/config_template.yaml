@@ -123,7 +123,6 @@ connectors:
   # adcs_user: null
   # adcs_password: null           # sent only over ldaps:// with a verified certificate
   # adcs_ca_file: null            # PEM file of your private CA, to verify the ldaps:// certificate
-  # adcs_allow_insecure_password: false  # true sends the password over plain LDAP or to an unverified server
   # adcs_timeout: 10
   # -- Code-signing certificate inventory (YAML key or --inventory-code-signing) --
   enable_codesign: false  # off: requires-targets - runs the code-signing inventory from YAML (codesign_targets for the LDAP leg); an explicit --inventory-code-signing also enables it
@@ -225,6 +224,7 @@ security:
   allow_internal_targets: false        # CR-04: permit RFC1918/loopback SAML/broker URLs
   allow_cleartext_broker_probe: false  # CR-06: permit HTTP/no-TLS broker mgmt API probes
   allow_insecure_jwks: false           # CR-01: permit verify=False JWKS fetches
+  allow_insecure_adcs_password: false  # true sends the AD CS password over plain LDAP or to an unverified server
   api_token: ""                        # CR-03: bearer token for dashboard API (leave blank to disable)
                                        # Env var QUIRK_API_TOKEN takes priority when both are set.
   cors_origins:                        # HARDEN-API-02: CORS allowlist (loopback-only by default)

@@ -465,6 +465,7 @@ _SERVER_BLOCK_KEYS = frozenset(
         "security.trusted_targets",
         "security.allow_cleartext_broker_probe",
         "security.allow_insecure_jwks",
+        "security.allow_insecure_adcs_password",
         "security.require_current_sensor_push",
         "scan.hardware_history_retention_days",
         "scan.hardware_drift_event_retention_days",

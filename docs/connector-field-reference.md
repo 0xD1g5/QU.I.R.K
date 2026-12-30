@@ -114,7 +114,6 @@ is unaffected.
 | AD CS Search Base | optional | e.g. `dc=example,dc=com`; the server's `configurationNamingContext` is used when it publishes one |
 | AD CS Username | optional | bind DN (password is a credential — see below); without both, the scan binds anonymously |
 | AD CS CA Certificate File | optional | server path to the PEM file of a private CA |
-| Send AD CS password without verified TLS | optional | off by default; leave it off |
 | AD CS Timeout | optional | seconds |
 
 Both need `ldap3`, which `quirk-scanner[adcs]` installs (`[all]` includes `[adcs]`).

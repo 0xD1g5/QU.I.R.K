@@ -366,28 +366,6 @@ describe("ConnectorsPanel", () => {
     )
   })
 
-  it("280.1: the insecure AD CS password Switch renders OFF when absent from state and explains the risk", async () => {
-    mockFetchApi.mockResolvedValue(jsonResponse({
-      connectors: [
-        { flag: "enable_adcs", label: "AD CS", category: "Identity", available: true, reason: "", install_hint: "" },
-      ],
-      unavailable_count: 0,
-    }))
-    const onConnectorsChange = vi.fn()
-    render(
-      <ConnectorsPanel {...defaultProps({ onConnectorsChange, connectors: { enable_adcs: true } })} />,
-    )
-    fireEvent.click(screen.getByText("Connectors"))
-    const sw = await screen.findByRole("switch", { name: "Send AD CS password without verified TLS" })
-    expect(sw).not.toBeChecked()
-    expect(screen.getByText(/can be read or intercepted/)).toBeInTheDocument()
-
-    fireEvent.click(sw)
-    expect(onConnectorsChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ adcs_allow_insecure_password: true }),
-    )
-  })
-
   it("Test D (deliberate-break check, performed and reverted — pasted into SUMMARY): a truthiness blank-predicate would delete an explicit false", () => {
     // This test documents the invariant asserted above via a standalone
     // predicate check; the actual break-and-restore is performed manually

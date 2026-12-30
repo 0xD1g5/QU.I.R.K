@@ -15,6 +15,7 @@ export function payload(over: Record<string, Record<string, unknown>> = {}): Ser
     "security.allow_internal_targets": { value: false, source: "default" },
     "security.trusted_targets": { value: ["10.0.0.0/8"], source: "admin" },
     "security.allow_cleartext_broker_probe": { value: false, source: "config.yaml" },
+    "security.allow_insecure_adcs_password": { value: false, source: "default" },
     "security.allow_insecure_jwks": { value: false, source: "environment", env_var: "QUIRK_ALLOW_INSECURE_JWKS" },
     "security.require_current_sensor_push": { value: false, source: "default" },
     remediation_aliases: { value: { "old.corp.example": "new.corp.example" }, source: "admin" },

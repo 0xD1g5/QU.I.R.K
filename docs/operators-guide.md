@@ -572,8 +572,7 @@ of them.
 - **`vault_tls_verify`** renders as a pre-checked Switch (the config default is `true`) — you must
   explicitly uncheck it to disable TLS verification for the Vault connector; the field is never
   silently defaulted off.
-- **Send AD CS password without verified TLS** (`adcs_allow_insecure_password`) renders off, the config
-  default. **AD CS CA Certificate File** (`adcs_ca_file`) is a path on the server, not a file upload.
+- **AD CS CA Certificate File** (`adcs_ca_file`) is a path on the server, not a file upload.
 - **Identifier fields are never masked.** `adcs_user`, `pg_scanner_user`, `pg_scanner_database`, and `mysql_scanner_user`
   are plain, visible text inputs — unlike the masked credential fields above, these are
   identifiers that land in the job's stored `config.yaml` in cleartext by design (D-04); only the
@@ -986,7 +985,7 @@ report's CRITICAL, HIGH, LOW and INFO badges, were changed to meet 4.5:1 contras
 
 ### 3.1.10 Server Settings page (Phase 250, ADMIN-04)
 
-**Server Settings** (the seventeenth sidebar item, route `/settings`) edits nine server-wide settings
+**Server Settings** (the seventeenth sidebar item, route `/settings`) edits ten server-wide settings
 without hand-editing `config.yaml`. It is for operators who run `quirk serve` for a team and need to
 change scan policy on the running server.
 
@@ -996,16 +995,17 @@ need the CSRF header the dashboard already sends.
 
 **Layout.** Each setting shows its effective value and a **source badge**: an admin setting saved on this
 page, the value from `config.yaml`, or the default. (An `environment` source and a locked control appear
-only for a setting that has an environment variable; none of the nine has one today, so you will not see
+only for a setting that has an environment variable; none of the ten has one today, so you will not see
 it yet.) The page has five editable cards, each saved on its own: **Target security**
-(`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`),
+(`allow_internal_targets`, `trusted_targets`, `allow_cleartext_broker_probe`, `allow_insecure_jwks`, `allow_insecure_adcs_password`),
 **Sensor pushes** (`require_current_sensor_push`, see §8.6), **Remediation aliases**, **Notifications**, and **Hardware data retention** (history and drift-event
 retention, whole days from 1 to 3650). Below them are **Change history** and **Set in config.yaml only**.
 
 **Trade-offs.** Each security switch shows its trade-off beside it. Turning on `allow_internal_targets`
 lets scans reach private and loopback addresses (an SSRF risk if the token is shared),
-`allow_cleartext_broker_probe` allows plain-HTTP broker probes, and `allow_insecure_jwks` turns off
-certificate verification for JWKS fetches. Saving a change that loosens one of these asks for
+`allow_cleartext_broker_probe` allows plain-HTTP broker probes, `allow_insecure_jwks` turns off
+certificate verification for JWKS fetches, and `allow_insecure_adcs_password` lets the AD CS password travel
+without a verified TLS connection. Saving a change that loosens one of these asks for
 confirmation first ("Loosen target security?"). **Clear override** removes the admin value, so the setting
 goes back to its `config.yaml` value, or the default if `config.yaml` sets none.
 
@@ -1641,7 +1641,7 @@ the connector rows.
 | Git (semgrep) | (uses source scanner and its bundled offline ruleset) | (see Source row) | `semgrep` | [`docs/connectors/git.md`](connectors/git.md) |
 | PQC probe | Negotiates `X25519MLKEM768` against every TLS target (post-quantum hybrid key exchange) | none: runs with the TLS phase | host `openssl` with ML-KEM support (advisory fallback without it) | `pqc-hybrid-detected` |
 | S/MIME | S/MIME signing certificates in AD `userCertificate` / `userSMIMECertificate` over anonymous LDAP | `connectors.enable_smime`, `smime_targets`, `smime_search_base`, `smime_timeout` | `quirk-scanner[adcs]` (`ldap3`) | (weak-signing-alg / weak-rsa-key / expired certificate rows, protocol `SMIME`) |
-| AD CS | Read-only LDAP enumeration of AD CS certificate authorities and templates (ESC1, ESC2, ESC3 and the Subordinate CA EKU signal for ESC6) | `connectors.enable_adcs`, `adcs_targets`, `adcs_search_base`, `adcs_user`, `adcs_password` or `QUIRK_ADCS_PASSWORD`, `adcs_ca_file`, `adcs_allow_insecure_password`, `adcs_timeout` | `quirk-scanner[adcs]` (`ldap3`) | `coverage-gap\|ESC4\|reason=not-ldap-observable` |
+| AD CS | Read-only LDAP enumeration of AD CS certificate authorities and templates (ESC1, ESC2, ESC3 and the Subordinate CA EKU signal for ESC6) | `connectors.enable_adcs`, `adcs_targets`, `adcs_search_base`, `adcs_user`, `adcs_password` or `QUIRK_ADCS_PASSWORD`, `adcs_ca_file`, `security.allow_insecure_adcs_password`, `adcs_timeout` | `quirk-scanner[adcs]` (`ldap3`) | `coverage-gap\|ESC4\|reason=not-ldap-observable` |
 | Code signing | Code-signing certificates (CodeSigning EKU) from LDAP `userCertificate` and from the leaf certificates the TLS phase captured | `--inventory-code-signing`, `connectors.codesign_targets`, `codesign_search_base`, `codesign_timeout` | `quirk-scanner[adcs]` (`ldap3`) | (HIGH for SHA-1, RSA < 2048, EC < 256, or expired; protocol `CODE_SIGNING`) |
 | OpenAPI spec | Security schemes, plaintext `http://` servers and unauthenticated paths in a local or in-scope OpenAPI/Swagger spec | `--openapi-spec FILE_OR_URL` | `quirk-scanner[api]` | `plaintext_server` |
 | REST fuzzing | Active crypto-posture fuzzing of the API described by the spec (TLS downgrade, weak ciphers, HSTS, JWT alg confusion) | `--openapi-spec` plus `--fuzz`, `--fuzz-jwt-alg-confusion`, `--fuzz-budget`; see [§3.2](#32-active-rest-fuzzing---fuzz--interactive-only-by-design) | `quirk-scanner[api]` | `tls_downgrade_accepted` |
@@ -2449,7 +2449,7 @@ checks not observable over LDAP" finding per host and port that counts in the Id
 
 The password is sent only over TLS to a server whose certificate verifies, so write the target as
 `ldaps://host` when you configure a login. If a private CA signed the domain controller's certificate,
-set `adcs_ca_file` to that CA's PEM file. `adcs_allow_insecure_password: true` allows plain LDAP and
+set `adcs_ca_file` to that CA's PEM file. `security.allow_insecure_adcs_password: true` allows plain LDAP and
 unverified certificates; use it only on a network where a readable password is acceptable. Releases
 up to 5.35.0 opened a plaintext connection even for an `ldaps://` target. If you ran one with a login,
 change that account's password.

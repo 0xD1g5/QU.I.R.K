@@ -6,6 +6,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ## [Unreleased]
 
+## [5.35.1] - 2026-12-29
+
 **Security: upgrade if you use the AD CS scanner with a username and password, then change that password.**
 
 ### Security
@@ -14,7 +16,8 @@ Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); a few
 
 ### Added
 
-- `connectors.adcs_ca_file`: PEM file of a private CA, used to verify the directory's certificate. `connectors.adcs_allow_insecure_password` (default `false`): send the password over plain LDAP or to an unverified server. Both are on the dashboard's Connectors panel.
+- `connectors.adcs_ca_file`: PEM file of a private CA, used to verify the directory's certificate. Also on the dashboard's Connectors panel.
+- `security.allow_insecure_adcs_password` (default `false`): send the password over plain LDAP or to an unverified server. It is a server setting, in `config.yaml` or on the Server Settings page, so a person who can start a scan cannot switch it on.
 
 ### Fixed
 

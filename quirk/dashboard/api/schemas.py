@@ -1117,9 +1117,8 @@ _CONNECTOR_DETAIL_KEY_TYPES: Dict[str, type] = {
     "smime_timeout": int,
     "adcs_timeout": int,
     "codesign_timeout": int,
-    # bool (2)
+    # bool (1)
     "vault_tls_verify": bool,
-    "adcs_allow_insecure_password": bool,
 }
 
 # gke_clusters / aks_clusters elements are dicts with exactly these string

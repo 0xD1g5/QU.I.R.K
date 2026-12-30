@@ -1181,7 +1181,7 @@ The `adcs` profile ships an OpenLDAP instance (`adcs-openldap`) seeded by an ide
 CA signing cert (`QuirkLabCA`) plus three certificate templates (`BadTemplate-ESC1`,
 `BadTemplate-ESC4`, `SafeTemplate`). Plain LDAP only on host port **38910** (chosen to avoid
 `smime`'s 38900, `ldaps`'s 636, and `kerberos`'s 389). Anonymous bind is permitted inside the
-lab. The profile has no TLS, so a scan with a login is refused unless `adcs_allow_insecure_password` is `true`.
+lab. The profile has no TLS, so a scan with a login is refused unless `security.allow_insecure_adcs_password` is `true`.
 
 | Port  | Service       | Image                                   | Expected Finding                          | Severity |
 |-------|---------------|------------------------------------------|--------------------------------------------|----------|

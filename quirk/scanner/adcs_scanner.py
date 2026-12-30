@@ -551,7 +551,7 @@ def scan_adcs_targets(
 
         if t_user and t_pass and allow_insecure_password:
             log.warning(
-                "ADCS: adcs_allow_insecure_password is on; the bind password "
+                "ADCS: allow_insecure_adcs_password is on; the bind password "
                 "for %s:%d is sent without a verified TLS connection",
                 host, port,
             )

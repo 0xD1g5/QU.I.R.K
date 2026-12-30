@@ -202,7 +202,7 @@ def test_adcs_explicit_override_allows_plain_ldap(directory, caplog):
     d = directory()
     _adcs(f"ldap://127.0.0.1:{d.port}", allow_insecure_password=True)
     assert [b[1] for b in d.binds] == [CANARY.encode()]
-    assert "adcs_allow_insecure_password" in caplog.text
+    assert "allow_insecure_adcs_password" in caplog.text
     assert CANARY not in caplog.text
 
 
@@ -261,10 +261,10 @@ def test_adcs_ca_file_of_the_wrong_type_is_a_named_config_refusal(directory, pki
 
 
 @pytest.mark.parametrize("raw, expected", [
-    ({}, False), ({"adcs_allow_insecure_password": True}, True),
-    ({"adcs_allow_insecure_password": "true"}, False),
-    ({"adcs_allow_insecure_password": "false"}, False),
-    ({"adcs_allow_insecure_password": 1}, False),
+    ({}, False), ({"allow_insecure_adcs_password": True}, True),
+    ({"allow_insecure_adcs_password": "true"}, False),
+    ({"allow_insecure_adcs_password": "false"}, False),
+    ({"allow_insecure_adcs_password": 1}, False),
 ])
 def test_run_scan_passes_the_settings_from_yaml(tmp_path, monkeypatch, raw, expected):
     import pathlib
@@ -280,7 +280,8 @@ def test_run_scan_passes_the_settings_from_yaml(tmp_path, monkeypatch, raw, expe
             cfg["connectors"][key] = False
     cfg["connectors"].update(
         enable_adcs=True, adcs_targets=["ldaps://127.0.0.1:1"], adcs_user="u",
-        adcs_ca_file="/x/ca.pem", **raw)
+        adcs_ca_file="/x/ca.pem")
+    cfg["security"] = {**(cfg.get("security") or {}), **raw}
     cfg["targets"] = {"cidrs": [], "fqdns": ["127.0.0.1"], "include_ips": [],
                       "exclude_ips": []}
     cfg["scan"]["ports_tls"] = [1]
@@ -368,7 +369,7 @@ def test_which_targets_use_tls(target, tls):
 
 
 @pytest.mark.parametrize("cause, words", [
-    ("insecure-transport", ["not sent", "ldaps://", "adcs_allow_insecure_password"]),
+    ("insecure-transport", ["not sent", "ldaps://", "allow_insecure_adcs_password"]),
     ("certificate-not-verified", ["not sent", "adcs_ca_file"]),
     ("ca-file-unusable", ["adcs_ca_file"]),
 ])
@@ -406,3 +407,25 @@ def test_certificate_is_read_whatever_option_the_server_attaches(
             codesign_scanner, "_bind_and_search_codesign", lambda *a, **k: iter([entry]))
         rows = _codesign("ldap://dc.example")
     assert [(r.severity, r.cert_pubkey_size) for r in rows] == [("HIGH", 1024)]
+
+
+# --- the opt-out is server policy --------------------------------------------
+
+
+def test_a_scan_request_cannot_turn_the_protection_off():
+    from quirk.dashboard.api.schemas import validate_connectors_overlay
+    for key in ("allow_insecure_adcs_password", "adcs_allow_insecure_password"):
+        with pytest.raises(ValueError):
+            validate_connectors_overlay({key: True})
+    assert validate_connectors_overlay({"adcs_ca_file": "/x"}) == {"adcs_ca_file": "/x"}
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (True, True), (False, False), ("false", False), ("true", False), (1, False)])
+def test_server_yaml_switch_reaches_a_dashboard_job_only_as_a_real_true(raw, expected):
+    from quirk.util import server_settings as ss
+    key = "security.allow_insecure_adcs_password"
+    value = ss._coerce_yaml(ss.ADMIN_KEYS[key], raw)
+    assert value is expected
+    block = ss.server_job_block(ss.ResolvedServerSettings({key: value}, {}, None))
+    assert block.get("security", {}).get("allow_insecure_adcs_password", False) is expected
