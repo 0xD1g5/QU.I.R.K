@@ -1,6 +1,51 @@
 # QU.I.R.K. — Quantum Infrastructure Readiness Kit
 
-## Current State (updated 2026-12-27)
+## Current State (updated 2026-12-30)
+
+**v5.35 Detection Truth CLOSED 2026-12-30, shipped as `v5.35.0` and `v5.35.1`.** 6 phases (276–280.1), 41 plans,
+**30/30 requirements**. Audit `tech_debt`, no blockers: requirements 30/30, phases 6/6, integration 7/7 seams wired (one warning,
+W1, ledgered), no broken flow, Nyquist 6/6.
+Archive: `.planning/milestones/v5.35-ROADMAP.md`. No milestone is open.
+
+**Releases:**
+- `v5.35.0` on `af03b7ab` (PR #145, 2026-12-29, release run 52581101357): Phases 276–280. PR #144 (`6fd8f1d9`)
+  merged 276–279 to `main` first.
+- `v5.35.1` on `a48cb6ab` (PR #146, 2026-12-30, release run 52753808257): Phase 280.1, a security fix with advisory
+  GHSA-5xmm-wwjq-x86g. The operator yanked 5.28.0 to 5.35.0 on PyPI.
+- Both on PyPI as `quirk-scanner` with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS on
+  each published wheel. `SCORING_VERSION` moved from 4.2 to 4.3 in 5.35.0.
+
+**What shipped:**
+- **Identity scanner truth (276).** AD CS reads certificates under `;binary` and names a CA it could not assess; DNSSEC
+  reads DS at the parent, gives one verdict in any nameserver order, and records a failed query as not checked; Kerberos
+  follows the KDC's real realm and reads a silent IP target as unreachable; the lab's DNSSEC zones load.
+- **Broker, certificate key and API target truth (277).** Broker-only hosts are probed or named as not probed; Redis says
+  "no auth" only when it had none, and Redis over TLS is `REDIS-TLS`; RSA-PSS keys are named and raise every RSA finding;
+  the REST fuzzer keeps the spec's base path.
+- **OpenAPI findings and scoring 4.3 (278).** A plaintext OpenAPI server (HIGH) and unauthenticated operations (MEDIUM)
+  are findings on every surface; each OpenAPI or fuzz fact is charged once; a score that could not be computed reads
+  "not computed", never 0. `SCORING_VERSION` 4.3, movement measured both ways (172 estates: 6 rose, 12 fell).
+- **Identity cards, Findings filters and QRAMM print (279).** No card reads "Clean" over a MEDIUM or a failed check; the
+  Findings filter offers every protocol that can carry a finding, pinned by a parity test; evaluator findings show their
+  risk badge and true source; QRAMM state is labelled per practice area.
+- **Releases (280, 280.1).** 5.35.0 with `hw_cve` re-verified and the four umbrella ledger rows recounted; 5.35.1 makes
+  the AD CS, S/MIME and code-signing connectors use TLS for `ldaps://` and read a certificate under any attribute option.
+
+**What to carry forward:**
+- **P2, older than v5.35, found during it:** `261228-adcs-search-with-zero-entries-leaves-no-trace` and
+  `261228-listed-plaintext-redis-port-reads-did-not-respond`. Also P2: the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`) and the CBOM minimum-elements watch
+  (`cbom-cisa-minimum-elements-watch`, due 2027-03-19).
+- **From the audit:** W1 `261230-closure-repeats-openapi-title-strings` (P3); the random-refusal row
+  `261228-mail-suite-check-random-refusals-can-read-clean` should name brokers in its title too.
+- **Never measured against Microsoft AD** (UAT-276-12 and UAT-276-13 SKIP GAP; the 5.35.1 notes say so).
+- **Suggested next:** Lab Truth, then Dashboard Parity (`.planning/milestones/v5.35-REQUIREMENTS.md`, Future Requirements).
+- **Dates:** `hw_cve` was verified 2026-12-29 on a 30-day cadence, so it goes stale after 2027-01-28.
+- 56 pending todos, 30 with no owner field, 2 high priority. 0 open debug sessions. `.planning/LEDGER.md`:
+451 open (23 P2, 428 P3), 0 P1, 0 P0.
+
+<details>
+<summary>Current State at the v5.35 open (2026-12-27) — superseded</summary>
 
 **v5.35 Detection Truth is OPEN (2026-12-27, Phases 276–280.1).** See `## Current Milestone` below. It opened after the
 PM review of `.planning/LEDGER.md` (`.planning/research/v5.35-PM-REVIEW.md`), with the main in-scope defects
@@ -43,6 +88,8 @@ Archive: `.planning/milestones/v5.34-ROADMAP.md`. v5.35 opened the same day.
   the container job that can start before pip sees a new release (`261227-*`).
 - **Dates:** `hw_cve` was verified 2026-12-27 on a 30-day cadence, so it goes stale after 2027-01-26.
 - 56 pending todos, 30 with no owner field, 2 high priority. `.planning/LEDGER.md`: 396 open (23 P2, 373 P3), 0 P1, 0 P0.
+
+</details>
 
 <details>
 <summary>Current State at the v5.34 open (2026-12-24) — superseded</summary>
@@ -821,7 +868,10 @@ ledger. A reconciliation phase plus a run-time derived gate is queued at
 
 </details>
 
-## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280.1)
+## Previous Milestone: v5.35 Detection Truth — SHIPPED 2026-12-30 (tags `v5.35.0`, `v5.35.1`; opened 2026-12-27, Phases 276–280.1)
+
+**Outcome:** all 30 requirements satisfied; shipped as 5.35.0 (PR #145) and 5.35.1 (PR #146, security fix,
+GHSA-5xmm-wwjq-x86g). Audit `tech_debt`, no blockers, 7/7 seams wired. Archive: `.planning/milestones/v5.35-ROADMAP.md`.
 
 **Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
 could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale after 2027-01-26.
@@ -1812,13 +1862,7 @@ quantum-readiness score that a consultant can hand to a client in under two hour
 
 ### Active
 
-**v5.35 Detection Truth is open** (see Current Milestone above; requirements in `.planning/REQUIREMENTS.md`):
-
-- [ ] AD CS, DNSSEC and Kerberos scans assess what they reach and name what they could not check
-- [ ] Brokers, RSA-PSS keys and API targets are identified correctly and never skipped silently
-- [ ] OpenAPI weaknesses are findings on every surface and each fact is charged once (`SCORING_VERSION` 4.3)
-- [ ] Identity cards, Findings filters and QRAMM labels never reassure over a finding, a failure or a gap
-- [ ] v5.35.0 tagged and published to PyPI + GitHub Releases before `hw_cve` goes stale (after 2027-01-26)
+None: no milestone is open. The next one starts with `/gsd-new-milestone`, which writes a fresh `.planning/REQUIREMENTS.md`.
 
 (The v5.29 list that stood here was stale through v5.30–v5.32; each milestone's outcome is in its
 `## Previous Milestone` section.)
@@ -2643,11 +2687,13 @@ v4.6 "Enterprise Readiness" shipped 2026-05-05 (tag `v4.6.0`). 6 phases, 24 plan
 | Make every REST fuzz row at MEDIUM or above a finding and bump `SCORING_VERSION` to 4.2 (Phase 271) | Documented results reached no surface, so the score ignored them | ✓ Good — 74 to 30 and 74 to 61 measured on `--fuzz` scans; other scans unchanged |
 | Fix the audit's two P2 findings and ship 5.34.1 before archiving, amending 269 D-08 (operator, 2026-12-27) | The milestone's goal was that surfaces tell the truth, and two did not | ✓ Good — verified 5/5; four P3 Compare edge cases ledgered |
 | /print labels QRAMM state per practice area (operator, 2026-12-26) | An unanswered practice reads as self-assessed | — Pending; next milestone, `261226-qramm-print-unanswered-practice-self-assessed` |
-| v5.35 is Detection Truth, ahead of Lab Truth and Dashboard Parity (operator, 2026-12-27) | A missed weakness or a false "Clean" costs a client more than a lab or parity gap | — Pending |
-| OpenAPI rows become findings, and OpenAPI and REST fuzz facts are charged once, under `SCORING_VERSION` 4.3 (operator, 2026-12-27) | One scoring change for clients to absorb; some scores rise and some fall | — Pending (Phase 278) |
+| v5.35 is Detection Truth, ahead of Lab Truth and Dashboard Parity (operator, 2026-12-27) | A missed weakness or a false "Clean" costs a client more than a lab or parity gap | ✓ Good — 30/30 requirements, 7/7 seams wired; shipped as 5.35.0 and 5.35.1 |
+| OpenAPI rows become findings, and OpenAPI and REST fuzz facts are charged once, under `SCORING_VERSION` 4.3 (operator, 2026-12-27) | One scoring change for clients to absorb; some scores rise and some fall | ✓ Good — measured once over the final rows (172 estates: 6 rose, 12 fell) and named in the 5.35.0 notes |
+| Insert Phase 280.1: the LDAP connectors use TLS for `ldaps://` and read every certificate option; ship 5.35.1 with an advisory and yank 5.28.0 to 5.35.0 (operator) | Credentials crossed the wire in clear to targets written as TLS | ✓ Good — wire check on both published wheels; GHSA-5xmm-wwjq-x86g public |
+| Complete v5.35 and accept the audit's tech debt as ledgered (operator, 2026-12-30) | No blocker; both P2 rows found are older than the milestone | — Pending |
 
 ---
-*Last updated: 2026-12-27 at the v5.35 Detection Truth milestone open; previously 2026-12-27 after the v5.34 Operator Surfaces Truth milestone close (shipped as 5.34.0 and 5.34.1); previously 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
+*Last updated: 2026-12-30 after the v5.35 Detection Truth milestone close (shipped as 5.35.0 and 5.35.1); previously 2026-12-27 at the v5.35 Detection Truth milestone open; previously 2026-12-27 after the v5.34 Operator Surfaces Truth milestone close (shipped as 5.34.0 and 5.34.1); previously 2026-12-24 at the v5.34 Operator Surfaces Truth milestone open; previously 2026-12-23 after the v5.33 Evidence Truth milestone close (shipped as 5.33.0); previously 2026-12-21 at the v5.33 Evidence Truth milestone open; previously 2026-12-21 after the v5.32 Report Truth milestone close (shipped as 5.32.0); previously 2026-12-06 at the v5.32 Report Truth milestone open; previously 2026-12-06 after the v5.31 Settings Truth milestone close (shipped as 5.30.1 and 5.31.0); previously 2026-12-04 at the v5.31 milestone open*
 
 ## Evolution
 

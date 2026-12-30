@@ -51,7 +51,7 @@
 - ✅ **v5.32 Report Truth** — Phases 255–261, 101 plans (**SHIPPED 2026-12-06 → 2026-12-21 — tag `v5.32.0` on `8f2f3234`, published to PyPI + GitHub Releases**; audit `tech_debt`, 51/51 requirements, phases 7/7, integration 25/27, flows 5/5, Nyquist 7/7; merged to main via PRs #125–#132) → `.planning/milestones/v5.32-ROADMAP.md`
 - ✅ **v5.33 Evidence Truth** — Phases 262–267, 52 plans (**SHIPPED 2026-12-23 — tag `v5.33.0` on `3a7d710e`, published to PyPI + GitHub Releases**; audit `tech_debt`, 29/29 requirements, phases 6/6, integration 6/6, flows 7/8, Nyquist 6/6; merged to main via PRs #134–#136) → `.planning/milestones/v5.33-ROADMAP.md`
 - ✅ **v5.34 Operator Surfaces Truth** — Phases 268–275, 48 plans (**SHIPPED 2026-12-27 — tags `v5.34.0` on `d09eee41` and `v5.34.1` on `9367d9e3`, published to PyPI + GitHub Releases**; audit `tech_debt`, 46/46 requirements, phases 8/8, integration 12/14 with both defects fixed in 275, flows 8/9, Nyquist 8/8; merged to main via PRs #140–#142) → `.planning/milestones/v5.34-ROADMAP.md`
-- 🚧 **v5.35 Detection Truth** — Phases 276–280.1 (opened 2026-12-27) → `## Current Milestone` below
+- ✅ **v5.35 Detection Truth** — Phases 276–280.1, 41 plans (**SHIPPED 2026-12-29 → 2026-12-30 — tags `v5.35.0` on `af03b7ab` and `v5.35.1` on `a48cb6ab`, published to PyPI + GitHub Releases**; audit `tech_debt`, 30/30 requirements, phases 6/6, integration 7/7, no broken flow, Nyquist 6/6; merged to main via PRs #144–#146) → `.planning/milestones/v5.35-ROADMAP.md`
 
 ### v5.16 and v5.17: developed untagged, shipped together under v5.18.0 (resolved 2026-09-02, Phase 177)
 
@@ -108,154 +108,42 @@ is the reason the three-component tag matters for every release after v5.15,
 including v5.18.0, and it is the institutional memory behind Phase 177's
 insistence on a real, correctly-formed tag rather than another silent gap.
 
-## Current Milestone: v5.35 Detection Truth (opened 2026-12-27, Phases 276–280.1)
+## Previous Milestone: v5.35 Detection Truth — SHIPPED 2026-12-29 → 2026-12-30 (tags `v5.35.0`, `v5.35.1`)
 
-**Goal:** when a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check
-could not run, the tool says so and never reads "Clean". 5.35.0 ships before `hw_cve` goes stale (after 2027-01-26 when planned; after 2027-01-28 since Phase 280).
-Requirements are in `.planning/REQUIREMENTS.md` (30, all mapped). Scope: `.planning/research/v5.35-PM-REVIEW.md`.
+**6 phases (276–280.1), 41 plans plus two inline phases, 30/30 requirements satisfied.** Audit `tech_debt`, no blockers: requirements 30/30, phases 6/6, integration 7/7 seams wired (one warning,
+W1, ledgered), no broken flow, Nyquist 6/6.
+Full detail: `.planning/milestones/v5.35-ROADMAP.md` · requirements: `.planning/milestones/v5.35-REQUIREMENTS.md`
+· audit: `.planning/milestones/v5.35-MILESTONE-AUDIT.md`.
 
-**Order:** 276 and 277 are independent of each other and change what the scanners record, not scoring rules. 278
-depends on both and is the only phase that changes scoring rules: it bumps `SCORING_VERSION` to 4.3 and measures the
-movement once. 279 depends on 278 so cards and filters cover the final finding set. 280 depends on all of them and
-changes no score code. Run order 276 → 280 on the stacked branch `v535-open`, stopping before 280 (publish). If the
-release slips past about 2027-01-22, the `hw_cve` re-verification lands first as a standalone `chore:` commit.
+**When a scan reaches a weakness, the finding appears, is named correctly and is scored once; when a check could not
+run, the tool says so.**
 
-- [x] **Phase 276: Identity Scanner Truth** - AD CS, DNSSEC and Kerberos scans assess what they reach, name what they could not check, and are proven against lab fixtures that load
-- [x] **Phase 277: Broker, Certificate Key & API Target Truth** - Broker-only hosts are not skipped silently, Redis and RSA-PSS are identified correctly without losing findings, and the REST fuzzer tests the API at its real path
-- [x] **Phase 278: OpenAPI Findings & SCORING_VERSION 4.3** - OpenAPI weaknesses are findings on every surface, each fact is charged once, a failed score reads "not computed", and 4.3 ships with a measured before/after
-- [x] **Phase 279: Identity Cards, Findings Filters & QRAMM Print** - Cards never read "Clean" over a finding or a failed check, every finding can be filtered to, and QRAMM state is labelled per practice area
-- [x] **Phase 280: Release 5.35.0** (completed 2026-12-29) - Catalogs due near the tag are re-verified, umbrella ledger rows are recounted, and 5.35.0 is published
-- [x] **Phase 280.1: Release 5.35.1 (INSERTED)** (completed 2026-12-30) - The LDAP connectors honour `ldaps://`, read every certificate a directory returns, and 5.35.1 is published
+- **Identity scanner truth (276).** AD CS reads certificates under `;binary` and names a CA it could not assess; DNSSEC
+  reads DS at the parent, gives one verdict in any nameserver order, and records a failed query as not checked; Kerberos
+  follows the KDC's real realm and reads a silent IP target as unreachable; the lab's DNSSEC zones load.
+- **Broker, certificate key and API target truth (277).** Broker-only hosts are probed or named as not probed; Redis says
+  "no auth" only when it had none, and Redis over TLS is `REDIS-TLS`; RSA-PSS keys are named and raise every RSA finding;
+  the REST fuzzer keeps the spec's base path.
+- **OpenAPI findings and scoring 4.3 (278).** A plaintext OpenAPI server (HIGH) and unauthenticated operations (MEDIUM)
+  are findings on every surface; each OpenAPI or fuzz fact is charged once; a score that could not be computed reads
+  "not computed", never 0. `SCORING_VERSION` 4.3, movement measured both ways (172 estates: 6 rose, 12 fell).
+- **Identity cards, Findings filters and QRAMM print (279).** No card reads "Clean" over a MEDIUM or a failed check; the
+  Findings filter offers every protocol that can carry a finding, pinned by a parity test; evaluator findings show their
+  risk badge and true source; QRAMM state is labelled per practice area.
+- **Releases (280, 280.1).** 5.35.0 with `hw_cve` re-verified and the four umbrella ledger rows recounted; 5.35.1 makes
+  the AD CS, S/MIME and code-signing connectors use TLS for `ldaps://` and read a certificate under any attribute option.
 
-## Phase Details
+Still open, stated rather than absorbed:
 
-### Phase 276: Identity Scanner Truth
-**Goal**: An AD CS, DNSSEC or Kerberos scan assesses everything it reaches and says plainly what it could not check, so silence never stands in for a missed weakness.
-**Depends on**: Nothing in this milestone (independent of 277).
-**Requirements**: ADCS-10, ADCS-11, ADCS-12, DNSSEC-08, DNSSEC-09, DNSSEC-10, KERB-06, KERB-07, LAB-08
-**Success Criteria** (what must be TRUE):
-  1. A weak CA certificate returned as `cACertificate;binary` raises the same HIGH finding as one returned as `cACertificate`; a CA entry with no readable certificate shows as not assessed.
-  2. A directory without `msPKI-Minimal-Key-Size` in its schema still gets its other template findings, and a failed enumeration reads as lost checks on the report and the dashboard.
-  3. A zone whose parent holds a mismatched or SHA-1 DS record gets the matching finding; the verdict is the same for every nameserver order; a failed DS or NSEC query reads as not checked and closes nothing.
-  4. A KDC named `dc.ad.corp.com` serving realm `AD.CORP.COM` is assessed under that realm, and a silent KDC addressed by IP reads as unreachable.
-  5. A live scan of the lab's DNSSEC and AD CS profiles yields the findings their oracles document, with the oracles, lab README and `docs/chaos-lab.md` in step.
-**Plans**: 11 plans in 6 waves
-
-Plans:
-- [x] 276-01-PLAN.md (wave 1) — Before state: source extracts, score and test baselines
-- [x] 276-02-PLAN.md (wave 2) — Honest wording for lost AD CS and DNSSEC checks
-- [x] 276-03-PLAN.md (wave 2) — Nameserver-order-independent DNSSEC verdict
-- [x] 276-04-PLAN.md (wave 2) — Kerberos probe split, target deadline, silent IP target
-- [x] 276-05-PLAN.md (wave 2) — Signed lab zones with a parent zone
-- [x] 276-06-PLAN.md (wave 3) — AD CS attribute options, schema gaps, not-assessed rows
-- [x] 276-07-PLAN.md (wave 3) — DS from the parent zone, not-checked DS and NSEC
-- [x] 276-08-PLAN.md (wave 3) — Kerberos realm candidates for host names
-- [x] 276-09-PLAN.md (wave 4) — Live lab scans and oracles
-- [x] 276-10-PLAN.md (wave 5) — Operator guides and changelog
-- [x] 276-11-PLAN.md (wave 6) — UAT series, score movement, ledger, vault, full suite
-
-### Phase 277: Broker, Certificate Key & API Target Truth
-**Goal**: Brokers, certificate keys and API targets are identified as what they are, and none is skipped or mislabelled without the scan saying so.
-**Depends on**: Nothing in this milestone (independent of 276).
-**Requirements**: DETECT-15, DETECT-16, DETECT-17, DETECT-18, FUZZ-12
-**Success Criteria** (what must be TRUE):
-  1. A scan reaching a host whose only open port is a broker port either records the broker or states that the host was not probed for brokers.
-  2. A password-protected plaintext Redis is reported as plaintext without "no auth"; an open one still says "no auth"; both keep remediation, compliance and closure behaviour, with stored findings handled per 277-CONTEXT.md.
-  3. Redis over TLS on an override port is stored and reported as `REDIS-TLS`; the mislabel is reproduced before it is fixed.
-  4. An RSA-PSS certificate shows as RSA-PSS and raises the same findings as an RSA certificate of that size, with no scoring change, proven by a before/after test.
-  5. With a spec server of `http://api.example.com/v1`, the fuzzer's requests go to paths under `/v1`, still inside the consent and scope gates.
-**Plans**: 8 plans (277-01-PLAN.md to 277-08-PLAN.md)
-
-- [x] 277-01-PLAN.md (wave 1) — Before state, TLS broker stand-ins, RSA-PSS certificates, mislabel reproduced
-- [x] 277-02-PLAN.md (wave 2) — RSA-PSS keys named truthfully with the same findings as RSA
-- [x] 277-03-PLAN.md (wave 2) — REST fuzzer uses the spec's base path on the configured host
-- [x] 277-04-PLAN.md (wave 3) — Plaintext Redis findings say what the server answered
-- [x] 277-05-PLAN.md (wave 4) — TLS broker labels from the broker's own greeting, and per-port closure
-- [x] 277-06-PLAN.md (wave 5) — Broker host list from reachable targets, skipped hosts named, no credentials to them
-- [x] 277-07-PLAN.md (wave 6) — Live lab proof and score movement
-- [x] 277-08-PLAN.md (wave 7) — Docs, UAT Series 277, ledger, vault, full suite
-
-### Phase 278: OpenAPI Findings & SCORING_VERSION 4.3
-**Goal**: Every weakness that costs a client points is a finding they can read, each fact is charged once, and a score that could not be computed never shows as zero.
-**Depends on**: Phases 276 and 277 (the movement is measured once, over the rows they add).
-**Requirements**: SPEC-04, SPEC-05, SCORE-29, SCORE-30, SCORE-31, SCORE-32
-**Success Criteria** (what must be TRUE):
-  1. A spec with an `http://` server and unauthenticated operations yields a HIGH and a grouped MEDIUM finding with the same titles on the CLI, reports, dashboard and /print, pinned by the cross-surface parity tests; the same plaintext server is not reported twice when the REST fuzzer also ran.
-  2. A server declared as `http://api.example.com:8080` is stored and shown as host `api.example.com`, port 8080.
-  3. A single OpenAPI or REST fuzz fact moves the score through one path only; a stored fuzz row with no finding moves it by nothing; identity counters equal the findings they back.
-  4. When scoring raises, `/api/scan/latest`, Executive and /print show "not computed" with a reason.
-  5. `SCORING_VERSION` is 4.3, the movement table covers rises and falls on the fixture corpus, and `docs/report-interpretation.md` and `docs/configuration.md` match what renders.
-**Plans**: 11 plans (278-01-PLAN.md to 278-11-PLAN.md), one after the other
-
-- [x] 278-01-PLAN.md (wave 1) — Before state: base extract, family census, score baselines, reproductions
-- [x] 278-02-PLAN.md (wave 2) — OpenAPI rows: declared host and port, Swagger 2, one reader for old and new rows
-- [x] 278-03-PLAN.md (wave 3) — OpenAPI findings on both derivers, one plaintext finding per scan
-- [x] 278-04-PLAN.md (wave 4) — OpenAPI closure rules and every surface
-- [x] 278-05-PLAN.md (wave 5) — Broker weak suites: verdict with names, one shared rule, finding, counter and closure
-- [x] 278-06-PLAN.md (wave 6) — Email weak suites: two-step check with a deadline, finding and closure per port
-- [x] 278-07-PLAN.md (wave 7) — Failed scoring reads "Not computed" in the API, dashboard and /print
-- [x] 278-08-PLAN.md (wave 8) — One charge per fact, and identity counters that match their findings
-- [x] 278-09-PLAN.md (wave 9) — Live email and broker lab proof
-- [x] 278-10-PLAN.md (wave 10) — SCORING_VERSION 4.3, goldens once, score movement table
-- [x] 278-11-PLAN.md (wave 11) — Docs, UAT Series 278, ledger, vault, full suite
-
-### Phase 279: Identity Cards, Findings Filters & QRAMM Print
-**Goal**: The dashboard and /print never reassure an operator about something that has a finding, failed, or was not assessed.
-**Depends on**: Phase 278 (cards and filters cover the final finding set).
-**Requirements**: DASH-17, DASH-18, DASH-19, QRAMM-23
-**Success Criteria** (what must be TRUE):
-  1. A protocol card holding only MEDIUM findings, or whose enumeration failed, does not read "Clean"; the new label meets WCAG AA contrast in both themes.
-  2. Every protocol that can carry a finding has a Findings filter option, and a parity test fails when a new one is added without it.
-  3. Identity and other evaluator-built findings show a coloured risk badge and their true source.
-  4. With some questions answered in a dimension, its unanswered practice areas read "Not assessed" on the Compliance Map and in the /print tables, and are left out of rollups.
-**Plans**: 11 plans (279-01-PLAN.md to 279-11-PLAN.md), one after the other
-
-Plans:
-- [x] 279-01-PLAN.md (wave 1) — Before state: scores, keys, sources, verdict counts, reproductions, test baseline
-- [x] 279-02-PLAN.md (wave 2) — Risk class and true source on every API finding, no key or file moved
-- [x] 279-03-PLAN.md (wave 3) — identity_checks on the API and identity cards that never read Clean
-- [x] 279-04-PLAN.md (wave 4) — One protocol option list with a parity test, grouped filter and Other
-- [x] 279-05-PLAN.md (wave 5) — Coloured risk badge, source labels, Executive sentence counted by class
-- [x] 279-06-PLAN.md (wave 6) — Data in Motion tab agrees with Findings on weak and unconfirmed TLS
-- [x] 279-07-PLAN.md (wave 7) — QRAMM assessment state per practice area, one contract for both halves
-- [x] 279-08-PLAN.md (wave 8) — One sentence that explains a zero QRAMM dimension score on three surfaces
-- [x] 279-09-PLAN.md (wave 9) — Label contrast in both themes, on /print and in the report; a11y fixture
-- [x] 279-10-PLAN.md (wave 10) — No-movement proof and visual check of the real pages
-- [x] 279-11-PLAN.md (wave 11) — Docs, UAT Series 279, ledger, vault, sharded full suite
-
-**UI hint**: yes
-
-### Phase 280: Release 5.35.0
-**Goal**: v5.35 ships before `hw_cve` goes stale, with catalogs checked against their sources and the ledger's umbrella rows telling the truth.
-**Depends on**: Phases 276–279
-**Requirements**: REL-31, REL-32, REL-33
-**Success Criteria** (what must be TRUE):
-  1. `hw_cve` is re-verified before 2027-01-26 in a standalone `chore:` commit, every other catalog due within 30 days of the tag is re-verified, the staleness gates are green at the release commit, and the CBOM guidance check is recorded.
-  2. `999.131`, `999.132`, `999.134` and `999.136` are each closed or list their remaining members by id.
-  3. `v5.35.0` is on PyPI with both attestations and on GitHub Releases, UAT-1-02 passes on the published wheel in a fresh venv, and the release notes name the `SCORING_VERSION` 4.3 change and its measured movement in both directions.
-**Plans**: none; release prep, publish and post-publish checks run inline (280-SUMMARY.md)
-
-### Phase 280.1: Release 5.35.1 (INSERTED)
-**Goal**: The AD CS, S/MIME and code-signing scanners connect the way the target is written and miss no certificate the directory returns, and 5.35.1 ships.
-**Depends on**: Phase 280
-**Requirements**: LDAP-01, LDAP-02, REL-34
-**Success Criteria** (what must be TRUE):
-  1. An `ldaps://` target is read over TLS by all three connectors, proven on the wire and against the chaos-lab `ldaps` profile.
-  2. The code-signing scanner finds the seeded weak certificate on the `ldaps` profile, which it missed before.
-  3. New settings are reachable from config.yaml and the dashboard, with safe defaults on both.
-  4. `v5.35.1` is on PyPI with both attestations and on GitHub Releases, and UAT-1-02 passes on the published wheel.
-**Plans**: none; done inline (280.1-SUMMARY.md)
-
-### Progress
-
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 276. Identity Scanner Truth | 11/11 | Complete | 2026-12-28 |
-| 277. Broker, Certificate Key & API Target Truth | 8/8 | Complete | 2026-12-28 |
-| 278. OpenAPI Findings & SCORING_VERSION 4.3 | 11/11 | Complete | 2026-12-28 |
-| 279. Identity Cards, Findings Filters & QRAMM Print | 11/11 | Complete | 2026-12-29 |
-| 280. Release 5.35.0 | inline | Complete | 2026-12-29 |
-| 280.1. Release 5.35.1 | inline | Complete | 2026-12-30 |
+- **P2, older than v5.35, found during it:** `261228-adcs-search-with-zero-entries-leaves-no-trace` and
+  `261228-listed-plaintext-redis-port-reads-did-not-respond`. Also P2: the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`) and the CBOM minimum-elements watch
+  (`cbom-cisa-minimum-elements-watch`, due 2027-03-19).
+- **From the audit:** W1 `261230-closure-repeats-openapi-title-strings` (P3); the random-refusal row
+  `261228-mail-suite-check-random-refusals-can-read-clean` should name brokers in its title too.
+- **Never measured against Microsoft AD** (UAT-276-12 and UAT-276-13 SKIP GAP; the 5.35.1 notes say so).
+- **Suggested next:** Lab Truth, then Dashboard Parity (`.planning/milestones/v5.35-REQUIREMENTS.md`, Future Requirements).
+- **Dates:** `hw_cve` was verified 2026-12-29 on a 30-day cadence, so it goes stale after 2027-01-28.
 
 ## Previous Milestone: v5.34 Operator Surfaces Truth — SHIPPED 2026-12-27 (tags `v5.34.0`, `v5.34.1`)
 

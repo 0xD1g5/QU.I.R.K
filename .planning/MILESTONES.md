@@ -1,5 +1,57 @@
 # Milestones
 
+## v5.35 Detection Truth (Shipped: 2026-12-30 — tags `v5.35.0`, `v5.35.1`; opened 2026-12-27, closed 2026-12-30)
+
+**Phases completed:** 6 phases (276–280.1), 41 plans (+ 280 and 280.1 inline), 44 SUMMARY files
+**Requirements:** **30/30 satisfied** (27 at scoping; LDAP-01, LDAP-02, REL-34 added with Phase 280.1).
+**Audit:** Audit `tech_debt`, no blockers: requirements 30/30, phases 6/6, integration 7/7 seams wired (one warning,
+W1, ledgered), no broken flow, Nyquist 6/6. (`.planning/milestones/v5.35-MILESTONE-AUDIT.md`)
+
+**Released:**
+- `v5.35.0` on `af03b7ab` (PR #145, 2026-12-29, release run 52581101357): Phases 276–280. PR #144 (`6fd8f1d9`)
+  merged 276–279 to `main` first.
+- `v5.35.1` on `a48cb6ab` (PR #146, 2026-12-30, release run 52753808257): Phase 280.1, a security fix with advisory
+  GHSA-5xmm-wwjq-x86g. The operator yanked 5.28.0 to 5.35.0 on PyPI.
+- Both on PyPI as `quirk-scanner` with both attestations OK and on GitHub Releases with the Windows zip; UAT-1-02 PASS on
+  each published wheel. `SCORING_VERSION` moved from 4.2 to 4.3 in 5.35.0.
+
+**Scale:** 187 commits (184 non-merge), 284 files, +46,759 / -2,575, 2026-12-27 -> 2026-12-30
+(range `245a732e..a48cb6ab`). Merged to `main` through PRs #144–#146.
+
+**Highlights:**
+- **Identity scanner truth (276).** AD CS reads certificates under `;binary` and names a CA it could not assess; DNSSEC
+  reads DS at the parent, gives one verdict in any nameserver order, and records a failed query as not checked; Kerberos
+  follows the KDC's real realm and reads a silent IP target as unreachable; the lab's DNSSEC zones load.
+- **Broker, certificate key and API target truth (277).** Broker-only hosts are probed or named as not probed; Redis says
+  "no auth" only when it had none, and Redis over TLS is `REDIS-TLS`; RSA-PSS keys are named and raise every RSA finding;
+  the REST fuzzer keeps the spec's base path.
+- **OpenAPI findings and scoring 4.3 (278).** A plaintext OpenAPI server (HIGH) and unauthenticated operations (MEDIUM)
+  are findings on every surface; each OpenAPI or fuzz fact is charged once; a score that could not be computed reads
+  "not computed", never 0. `SCORING_VERSION` 4.3, movement measured both ways (172 estates: 6 rose, 12 fell).
+- **Identity cards, Findings filters and QRAMM print (279).** No card reads "Clean" over a MEDIUM or a failed check; the
+  Findings filter offers every protocol that can carry a finding, pinned by a parity test; evaluator findings show their
+  risk badge and true source; QRAMM state is labelled per practice area.
+- **Releases (280, 280.1).** 5.35.0 with `hw_cve` re-verified and the four umbrella ledger rows recounted; 5.35.1 makes
+  the AD CS, S/MIME and code-signing connectors use TLS for `ldaps://` and read a certificate under any attribute option.
+
+**Known deferred items at close** (see STATE.md Deferred Items, v5.35). Counted from disk:
+- 56 pending todos, 30 with no owner field, 2 high priority. 0 open debug sessions. `.planning/LEDGER.md`:
+451 open (23 P2, 428 P3), 0 P1, 0 P0.
+- Pending HUMAN-UAT: none.
+- **P2, older than v5.35, found during it:** `261228-adcs-search-with-zero-entries-leaves-no-trace` and
+  `261228-listed-plaintext-redis-port-reads-did-not-respond`. Also P2: the cloud-init VM boot
+  (`261201-cloud-init-venv-vm-boot-unverified`) and the CBOM minimum-elements watch
+  (`cbom-cisa-minimum-elements-watch`, due 2027-03-19).
+- **From the audit:** W1 `261230-closure-repeats-openapi-title-strings` (P3); the random-refusal row
+  `261228-mail-suite-check-random-refusals-can-read-clean` should name brokers in its title too.
+- **Never measured against Microsoft AD** (UAT-276-12 and UAT-276-13 SKIP GAP; the 5.35.1 notes say so).
+- **Suggested next:** Lab Truth, then Dashboard Parity (`.planning/milestones/v5.35-REQUIREMENTS.md`, Future Requirements).
+- **Dates:** `hw_cve` was verified 2026-12-29 on a 30-day cadence, so it goes stale after 2027-01-28.
+
+**This close was hand-written under a pre-image + full-diff protocol.** No `phase.complete`, `milestone.complete`, or
+mutating `state.*` / `roadmap.*` verb was used. `ROADMAP.md`'s `## Backlog` was asserted byte-identical. No milestone tag
+was created: `v5.35.0` and `v5.35.1` are the release tags.
+
 ## v5.34 Operator Surfaces Truth (Shipped: 2026-12-27 — tags `v5.34.0`, `v5.34.1`; opened 2026-12-24, closed 2026-12-27)
 
 **Phases completed:** 8 phases (268–275), 48 plans (+ 274 and 275 inline), 50 SUMMARY files
