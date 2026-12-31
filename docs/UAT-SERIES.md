@@ -47060,7 +47060,7 @@ cd .. && .venv/bin/python -m pytest -q -m "" tests/test_lab_host_port_vars_282.p
 
 **Pass Criteria:** One hardware row on 20221 (HPE iLO5, http_mgmt) and a HIGH plaintext HTTP finding on 80; with the default ports and `--enable-snmp` the row is Cisco with firmware 15.2(4)M3; the cited nodes pass.
 
-**Result:** - [x] PASS (2026-12-30 live on macOS Docker Desktop in Phase 282: one hardware row on 20221 with confidence partial and a HIGH plaintext HTTP finding on 80, and the slow hwcompat idempotency case passed -- covered by `tests/test_lab_host_port_vars_282.py::test_compose_port_is_parameterised` and `tests/test_lab_host_port_vars_282.py::test_defaults_resolve_to_todays_published_ports` and `tests/test_lab_host_port_vars_282.py::test_shell_value_beats_env_file` and `tests/test_lab_host_port_vars_282.py::test_hwcompat_guide_config_lists_port_80_and_the_ssh_port`)  - [ ] FAIL  - [ ] SKIP
+**Result:** - [x] PASS (2026-12-30 live on macOS Docker Desktop in Phase 282: one hardware row on 20221 with confidence high and pqc_status partial, and a HIGH plaintext HTTP finding on 80, and the slow hwcompat idempotency case passed -- covered by `tests/test_lab_host_port_vars_282.py::test_compose_port_is_parameterised` and `tests/test_lab_host_port_vars_282.py::test_defaults_resolve_to_todays_published_ports` and `tests/test_lab_host_port_vars_282.py::test_shell_value_beats_env_file` and `tests/test_lab_host_port_vars_282.py::test_hwcompat_guide_config_lists_port_80_and_the_ssh_port`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-30  **Tester:** Automated (Phase 282)
 **Notes:** Evidence files 04-hw-after and 04-slow. The default host port stays 20222, so a default scan returns no HPE row. Never publish hwcompat-http on 80 by default.
 
