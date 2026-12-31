@@ -599,6 +599,61 @@ def test_unexpired_cert_for_another_key_regenerates_the_set(stepca_lab, served):
     assert after["mtls-stepca.key"] != before["mtls-stepca.key"]
 
 
+# --- 282 review WR-03: a running gateway keeps the certificate it started with -----
+
+
+def _expire_stepca(lab: Path) -> None:
+    stepca = _stepca(lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=True)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+
+
+def _recreate_command(lab: Path, project: str) -> str:
+    return (
+        f'cd "{lab}" && docker compose -p "{project}" -f "docker-compose.yml" '
+        "--profile pki up -d --force-recreate mtls-stepca-gateway"
+    )
+
+
+@pytest.mark.parametrize("project", [None, "other-lab"])
+def test_replacing_a_set_prints_the_gateway_recreate_command_without_docker(
+    stepca_lab, tmp_path, monkeypatch, project
+):
+    _expire_stepca(stepca_lab)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    monkeypatch.delenv("PROJECT_NAME", raising=False)
+    if project:
+        monkeypatch.setenv("PROJECT_NAME", project)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    calls = tmp_path / "docker.log"
+    (bindir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\nexit 127\n')
+    (bindir / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _recreate_command(stepca_lab, project or "chaoslab") in result.stdout
+    assert not calls.exists(), "the generator must not call docker"
+
+
+def test_lab_sh_passes_its_project_name_to_the_hint(stepca_lab, monkeypatch):
+    _expire_stepca(stepca_lab)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    monkeypatch.setenv("PROJECT_NAME", "other-lab")
+    result = _run_certs(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _recreate_command(stepca_lab, "other-lab") in result.stdout
+
+
+def test_no_recreate_hint_on_first_generation_or_on_a_kept_set(stepca_lab, tmp_path):
+    kept = _run_gen(stepca_lab)
+    fresh = _run_gen(copy_lab(tmp_path / "fresh"))
+    for result in (kept, fresh):
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "--force-recreate" not in result.stdout + result.stderr
+
+
 # --- fuzz-target-tls leaf (ORACLE-06, D-10) ----------------------------------------
 # The TLS front needs a certificate with an Authority Key Identifier: Python's strict
 # X.509 checks (the default in 3.13 and later) reject a leaf without one, and the

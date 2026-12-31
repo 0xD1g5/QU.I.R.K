@@ -320,6 +320,10 @@ fi
 
 # --- (8) step-ca placeholder set (absent, expired or mismatched) ----------
 STEPCA_WHY=""
+STEPCA_HAD_SET=0  # a gateway may be serving these files right now
+for f in mtls-stepca.key mtls-stepca.crt mtls-stepca-fullchain.crt; do
+  if [[ -f "$STEPCA/$f" ]]; then STEPCA_HAD_SET=1; fi
+done
 if [[ ! -f "$STEPCA/mtls-stepca.key" ]]; then
   STEPCA_WHY="absent"
 elif [[ ! -f "$STEPCA/mtls-stepca.crt" ]]; then
@@ -388,4 +392,9 @@ if [[ -n "$STEPCA_WHY" ]]; then
     [[ "$(basename "$f")" == mtls-stepca.key ]] || mv -f "$f" "$STEPCA/"
   done
   mv -f "$SS/mtls-stepca.key" "$STEPCA/mtls-stepca.key"
+  if [[ "$STEPCA_HAD_SET" == "1" ]]; then
+    # nginx reads its certificates once, at start. Printed only: this script never calls Docker.
+    echo "ℹ️  If mtls-stepca-gateway is already running, it still serves the old certificate. Recreate it with:"
+    echo "     cd \"$LAB_DIR\" && docker compose -p \"${PROJECT_NAME:-chaoslab}\" -f \"${COMPOSE_FILE:-docker-compose.yml}\" --profile pki up -d --force-recreate mtls-stepca-gateway"
+  fi
 fi

@@ -196,7 +196,8 @@ ensure_lab_certs() {
   _clear_stub_dir "${_lab}/simplesamlphp/cert/server.crt"
   _clear_stub_dir "${_lab}/certs/fuzz-target.key"
   _clear_stub_dir "${_lab}/certs/fuzz-target.crt"
-  bash "${_lab}/scripts/gen_lab_certs.sh"
+  # The generator names the project and file in the gateway-recreate hint it prints.
+  PROJECT_NAME="${PROJECT_NAME}" COMPOSE_FILE="${COMPOSE_FILE}" bash "${_lab}/scripts/gen_lab_certs.sh"
 }
 
 # Idempotently materialize the per-profile self-signed certs consumed by the
