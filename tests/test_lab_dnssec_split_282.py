@@ -183,16 +183,50 @@ def test_generator_reads_the_bind_pin_and_names_the_split():
     assert "separate" in text.lower()
 
 
+def _tracked_private_keys(repo: Path, directory: str) -> list[str]:
+    """Tracked files under directory named like, or holding, a private key."""
+    names = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", directory],
+        capture_output=True, check=True, close_fds=False,
+    ).stdout.decode()
+    assert names.strip(), f"no tracked file under {directory}"
+    found = {n for n in names.splitlines() if re.fullmatch(r"K.+\.(private|key)", Path(n).name)}
+    # --cached reads the committed content, not the working tree. Exit 1 means no match.
+    grep = subprocess.run(
+        ["git", "-C", str(repo), "grep", "--cached", "-l", "-E",
+         "-e", "Private-key-format:|-----BEGIN [A-Z ]*PRIVATE KEY-----", "--", directory],
+        capture_output=True, close_fds=False,
+    )
+    assert grep.returncode in (0, 1), grep.stderr.decode()
+    return sorted(found | set(grep.stdout.decode().splitlines()))
+
+
 def test_no_private_key_material_in_the_split_directory():
     for path in SPLIT.rglob("*"):
         if path.is_file():
             assert not re.fullmatch(r"K.+\.(private|key)", path.name), path
             assert b"Private-key-format:" not in path.read_bytes(), path
-    out = subprocess.run(
-        ["git", "-C", str(REPO), "ls-files", "quantum-chaos-enterprise-lab/bind9-split"],
-        capture_output=True, check=True, close_fds=False,
-    ).stdout.decode()
-    assert "Private-key-format" not in out
+    assert _tracked_private_keys(REPO, "quantum-chaos-enterprise-lab/bind9-split") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("notes.txt", "Private-key-format: v1.3\n"),
+        ("notes.txt", "-----BEGIN EC PRIVATE" + " KEY-----\n"),
+        ("Kweak.chaos.local.+005+00001.private", "x\n"),
+        ("Kweak.chaos.local.+005+00001.key", "x\n"),
+    ],
+)
+def test_tracked_key_check_sees_a_planted_key(tmp_path, name, content):
+    """282 review IN-04: the old check searched file NAMES for a content marker."""
+    (tmp_path / "split").mkdir()
+    (tmp_path / "split" / name).write_text(content)
+    (tmp_path / "split" / "ok.zone").write_text("safe IN DNSKEY 257 3 13 abc\n")
+    for args in (["init", "-q"], ["add", "-f", "split"]):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, close_fds=False)
+    (tmp_path / "split" / name).write_text("clean in the working tree\n")  # the index still has it
+    assert _tracked_private_keys(tmp_path, "split") == [f"split/{name}"]
 
 
 # --- the generator replaces the zone set whole or not at all (282 review WR-05) -----
