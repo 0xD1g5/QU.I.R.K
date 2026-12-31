@@ -493,3 +493,94 @@ def test_unexpired_cert_for_another_key_regenerates_the_set(stepca_lab, served):
     assert after["mtls-stepca.crt"] != before["mtls-stepca.crt"] or served == "mtls-stepca-fullchain.crt"
     assert after["mtls-stepca-fullchain.crt"] != before["mtls-stepca-fullchain.crt"]
     assert after["mtls-stepca.key"] != before["mtls-stepca.key"]
+
+
+# --- fuzz-target-tls leaf (ORACLE-06, D-10) ----------------------------------------
+# The TLS front needs a certificate with an Authority Key Identifier: Python's strict
+# X.509 checks (the default in 3.13 and later) reject a leaf without one, and the
+# fuzzer's requests session fails the handshake. The shared lab leaves carry none, so
+# the front has its own and no other leaf changes.
+
+
+def _load(lab: Path, name: str) -> x509.Certificate:
+    return x509.load_pem_x509_certificate((lab / "certs" / name).read_bytes())
+
+
+def _ext(cert: x509.Certificate, cls):
+    try:
+        return cert.extensions.get_extension_for_class(cls).value
+    except x509.ExtensionNotFound:
+        return None
+
+
+def test_fuzz_target_leaf_has_the_expected_identity(generated_lab):
+    cert = _load(generated_lab, "fuzz-target.crt")
+    assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == (
+        "fuzz-target.chaos.local"
+    )
+    san = _ext(cert, x509.SubjectAlternativeName)
+    assert "localhost" in san.get_values_for_type(x509.DNSName)
+    assert [str(ip) for ip in san.get_values_for_type(x509.IPAddress)] == ["127.0.0.1"]
+    assert _ext(cert, x509.AuthorityKeyIdentifier) is not None
+    assert _ext(cert, x509.SubjectKeyIdentifier) is not None
+
+
+def test_fuzz_target_leaf_verifies_against_the_lab_ca(generated_lab):
+    ca = _load(generated_lab, "ca.crt")
+    cert = _load(generated_lab, "fuzz-target.crt")
+    cert.verify_directly_issued_by(ca)
+    aki = _ext(cert, x509.AuthorityKeyIdentifier)
+    assert aki.key_identifier == _ext(ca, x509.SubjectKeyIdentifier).digest
+
+
+def test_fuzz_target_leaf_passes_a_strict_in_process_handshake(generated_lab):
+    import socket
+    import ssl
+    import threading
+
+    certs = generated_lab / "certs"
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(certs / "fuzz-target.crt", certs / "fuzz-target.key")
+    client_ctx = ssl.create_default_context(cafile=str(certs / "ca.crt"))
+    client_ctx.verify_flags |= ssl.VERIFY_X509_STRICT
+    left, right = socket.socketpair()
+    errors: list[BaseException] = []
+
+    def _serve() -> None:
+        try:
+            with server_ctx.wrap_socket(left, server_side=True) as tls:
+                tls.recv(1)
+        except BaseException as exc:  # noqa: BLE001 - report it on the main thread
+            errors.append(exc)
+
+    thread = threading.Thread(target=_serve)
+    thread.start()
+    try:
+        with client_ctx.wrap_socket(right, server_hostname="localhost") as tls:
+            tls.sendall(b"x")
+    finally:
+        thread.join(10)
+    assert not errors, errors
+
+
+def test_modern_leaf_is_unchanged_and_has_no_authority_key_identifier(generated_lab):
+    cert = _load(generated_lab, "modern.crt")
+    assert _ext(cert, x509.AuthorityKeyIdentifier) is None
+
+
+def test_fuzz_target_pair_is_stable_on_a_second_run(generated_lab, tmp_path):
+    shutil.copytree(generated_lab.parent, tmp_path / "copy", symlinks=True)
+    lab = tmp_path / "copy" / generated_lab.name
+    before = {n: hashlib.sha256((lab / "certs" / n).read_bytes()).hexdigest()
+              for n in ("fuzz-target.key", "fuzz-target.crt")}
+    result = _run_gen(lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = {n: hashlib.sha256((lab / "certs" / n).read_bytes()).hexdigest()
+             for n in before}
+    assert before == after
+
+
+@pytest.mark.parametrize("name", ["fuzz-target.key", "fuzz-target.crt"])
+def test_fuzz_target_pair_stays_gitignored(name):
+    path = f"quantum-chaos-enterprise-lab/certs/{name}"
+    assert _git("check-ignore", "--no-index", "-q", path).returncode == 0, path

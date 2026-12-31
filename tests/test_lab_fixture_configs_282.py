@@ -6,6 +6,7 @@ idempotency case plus the scans recorded in the phase evidence.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -233,3 +234,58 @@ def test_mtls_stepca_gateway_has_one_tls_server_and_requires_client_certs():
 def test_cloud_gateways_keep_their_reject_server_out_of_scope_control():
     for name in _CLOUD_GATEWAYS:
         assert "ssl_reject_handshake" in _command_text(name), name
+
+
+# --- fuzz-target-tls (ORACLE-06, D-10) ---------------------------------------------
+
+
+def test_fuzz_target_tls_service_is_in_the_fuzz_target_profile():
+    svc = _services()["fuzz-target-tls"]
+    assert svc["profiles"] == ["fuzz-target"]
+    assert svc["ports"] == ["20143:443"]
+
+
+def test_fuzz_target_tls_restarts_with_its_upstream():
+    dep = _services()["fuzz-target-tls"]["depends_on"]["fuzz-target"]
+    assert dep["condition"] == "service_started"
+    assert dep["restart"] is True
+
+
+def test_fuzz_target_tls_config_is_deliberately_weak_and_uses_its_own_cert():
+    svc = _services()["fuzz-target-tls"]
+    mounts = [str(v) for v in svc["volumes"]]
+    assert any(m.startswith("./fuzz-target/tls/nginx.conf:") for m in mounts), mounts
+    text = (_LAB / "fuzz-target" / "tls" / "nginx.conf").read_text(encoding="utf-8")
+    assert "NULL-SHA256" in text
+    assert "TLSv1.1" in text
+    assert "fuzz-target.crt" in text and "fuzz-target.key" in text
+    assert "legacy." not in text
+    assert "proxy_pass http://fuzz-target:8000" in text
+    for m in mounts:
+        assert "fuzz-target.crt" in m or "fuzz-target.key" in m or "nginx.conf" in m, m
+    assert any("fuzz-target.crt" in m for m in mounts) and any("fuzz-target.key" in m for m in mounts)
+
+
+def test_fuzz_target_app_service_keeps_its_port_and_stays_http():
+    svc = _services()["fuzz-target"]
+    assert svc["ports"] == ["20100:8000"]
+
+
+def test_documented_fuzz_config_lists_the_tls_port_host_before_localhost(tmp_path):
+    """The CLI fuzzes https://<first target host>, so the order is load-bearing (D-10)."""
+    from quirk.config import load_config
+
+    guide = (_ROOT / "docs" / "chaos-lab.md").read_text(encoding="utf-8")
+    section = guide[guide.index("### 3.21 fuzz-target Profile"):]
+    section = section[: section.find("\n### ", 10)]
+    match = re.search(r"```yaml\n# config-fuzz.yaml\n(.*?)```", section, re.DOTALL)
+    assert match, "section 3.21 has no `# config-fuzz.yaml` yaml block"
+    path = tmp_path / "c.yaml"
+    path.write_text(match.group(1), encoding="utf-8")
+    cfg = load_config(str(path))
+    assert list(cfg.targets.fqdns) == ["localhost:20143", "localhost"]
+    assert 20143 in cfg.scan.ports_tls
+    command = re.search(r"```bash\n(?:export [^\n]*\n)?(REQUESTS_CA_BUNDLE=[^\n]*quirk --config config-fuzz\.yaml[^\n]*)\n```", section)
+    assert command, "section 3.21 has no documented fuzz command"
+    for flag in ("--fuzz", "--fuzz-jwt-alg-confusion", "--auth-bearer LABTOK", "--allow-internal-targets"):
+        assert flag in command.group(1), flag

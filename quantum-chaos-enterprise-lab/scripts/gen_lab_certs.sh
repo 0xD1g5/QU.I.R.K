@@ -167,6 +167,18 @@ for spec in modern:modern.chaos.local legacy:legacy.chaos.local \
   fi
 done
 
+# fuzz-target-tls leaf (Phase 282 D-10). Python's strict X.509 checks (the default in
+# 3.13 and later) reject a leaf without an Authority Key Identifier, and the fuzzer's
+# requests session fails the handshake with it. The shared leaves above carry none,
+# so this one has its own extension text and no other leaf changes.
+if ! leaf_ok "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" "$CA_CRT"; then
+  say "fuzz-target.{key,crt} (CN=fuzz-target.chaos.local, with Authority Key Identifier)"
+  issue "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" \
+    "$SUBJ_BASE/OU=Server/CN=fuzz-target.chaos.local" \
+    "$(server_ext fuzz-target.chaos.local)"$'\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid' \
+    "$CA_CRT" "$CA_KEY" 825 2048 sha256
+fi
+
 # --- (3) mTLS client ------------------------------------------------------
 if ! leaf_ok "$CERT_ROOT/client.key" "$CERT_ROOT/client.crt" "$CA_CRT"; then
   say "client.{key,crt} (CN=quirk-lab-client)"

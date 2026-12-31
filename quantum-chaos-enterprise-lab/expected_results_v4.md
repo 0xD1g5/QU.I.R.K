@@ -1602,24 +1602,61 @@ _base_evidence = {"finding_severity_counts": {"HIGH": 2}}
 **Requirements:** PQC-01 (lab profile), PQC-02 (detection), PQC-03 (scoring).
 ## Profile: fuzz-target
 
-*Deliberately-weak FastAPI REST service for Phase 96 / LAB-01 active REST fuzzer validation. All weaknesses are intentional (T-96-11 — isolated compose profile, off by default, never production).*
+*Deliberately-weak FastAPI REST service for Phase 96 / LAB-01 active REST fuzzer validation, with a weak TLS front added in Phase 282 (D-09, D-10). All weaknesses are intentional (T-96-11 — isolated compose profile, off by default, never production).*
 
 ```bash
-PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
+PROFILE_ARGS="--profile fuzz-target" ./lab.sh up --build
 ```
 
-| Port | Service | Probe | Expected Finding | Severity | Notes |
-|-----:|---------|-------|-----------------|----------|-------|
-| 20100 | fuzz-target | HSTS missing | HSTS_MISSING | not expected | No `Strict-Transport-Security` header on any response (deliberate fixture trait), but not expected since Phase 271 (D-04.1): the target is plain HTTP and RFC 6797 section 8.1 makes the header meaningless there. Pre-271 oracle: HIGH |
-| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Finding title "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
-| 20100 | fuzz-target | TLS downgrade | TLS_DOWNGRADE | HIGH | Service binds plain HTTP only; TLS downgrade probe fires if TLS later configured |
-| 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | not expected | Since the Phase 271 review (A-11) the fuzzer records `alg_confusion` only when a bad-signature control token is refused with 401/403 and the forged token is accepted. `/probe` returns 200 to every token, so the control is accepted too and no row is written. Pre-review oracle: CRITICAL, title "JWT algorithm confusion: server accepted a forged HS256 token" |
+Two services: `fuzz-target` (the app, plain HTTP on 20100) and `fuzz-target-tls` (nginx, TLS on 20143, proxying to the app). Use `--build` once after upgrading: an image built before Phase 282 has no `/token` and accepts every token.
+
+### Scan command (measured 2026-12-30, Phase 282)
+
+The CLI fuzzes `https://<first target host>`. Put `localhost:20143` first in `fqdns` so the base URL carries the TLS port, and keep `localhost` second so the TLS and spec scanners see the plain host name:
+
+```yaml
+assessment: {name: fuzz, data_classification: internal, report_owner: Lab, timezone: UTC}
+targets: {fqdns: ["localhost:20143", "localhost"]}
+scan: {concurrency: 5, ports_tls: [20143]}
+connectors: {enable_email: false, enable_broker: false}
+security: {allow_internal_targets: true}
+output: {directory: "./fuzz-out/rep", db_path: "./fuzz-out/q.db"}
+```
+
+```bash
+export LABTOK=$(curl -s http://127.0.0.1:20100/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+REQUESTS_CA_BUNDLE="$PWD/quantum-chaos-enterprise-lab/certs/ca.crt" quirk --config config-fuzz.yaml \
+  --openapi-spec http://localhost:20100/openapi.json --allow-internal-targets \
+  --fuzz --fuzz-jwt-alg-confusion --auth-bearer LABTOK
+```
+
+`--auth-bearer` takes the variable name (`LABTOK`), not the token. The run needs a terminal and waits at `Type CONFIRM`; type `CONFIRM`. `REQUESTS_CA_BUNDLE` must be an absolute path to the lab CA, because the fuzzer's HTTP session verifies the front's certificate.
+
+| Port | Service | Probe | Expected row (`service_detail`) | Severity | Notes |
+|-----:|---------|-------|--------------------------------|----------|-------|
+| 20143 | fuzz-target-tls | JWT alg-confusion | `alg_confusion` | CRITICAL | `rest_fuzz_observed:control=401;forged=200`. Finding title "JWT algorithm confusion: server accepted a forged HS256 token". Needs a valid RS256 token (see below) |
+| 20143 | fuzz-target-tls | Weak cipher | `cipher_weak` | HIGH | `negotiated=NULL-SHA256` |
+| 20143 | fuzz-target-tls | HSTS missing | `hsts_missing` | MEDIUM | HTTPS response without `Strict-Transport-Security`. Finding title "HSTS header missing on HTTPS API". Needs the token too |
+| 20143 | fuzz-target-tls | TLS downgrade | `tls_downgrade_accepted` | LOW | `accepted=TLSv1.1` |
+| 20143 | fuzz-target-tls | HTTP-only cred | `http_creds` | MEDIUM | An endpoint row only. It is not a finding here: the spec names the loopback server `http://localhost:20100`, so the finding is suppressed (scoring 4.3) |
+
+The full run also lists these findings on `localhost:20143` from the generic TLS scanner (it reads the port because `ports_tls` names it): HIGH "Weak TLS cipher suites accepted", MEDIUM "TLS certificate issued by untrusted CA", MEDIUM "TLS certificate uses quantum-vulnerable RSA key", LOW "Legacy TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)". Count findings per scanner, not per port. Two side rows come from reading `localhost:20143` as a host name: a `CLOSED` / `UNREACHABLE` row, and a `BEARER_TOKEN` INFO row (`declared_algorithm (unverified)`). Ignore both.
+
+**Without a valid token the oracle shrinks, and nothing reports an error.** With no `--auth-bearer` (run `no-token`, `05-fuzz-no-token.txt`), `alg_confusion` and `hsts_missing` do not appear: the fuzzer skips both probes silently. `cipher_weak`, `tls_downgrade_accepted` and `http_creds` still appear. A token from a different key behaves the same way, because `/probe` returns 401 for it.
+
+**Without `REQUESTS_CA_BUNDLE`** (run `no-ca-bundle`, `05-fuzz-no-ca.txt`) the fuzzer's HTTP request fails certificate verification (`CERTIFICATE_VERIFY_FAILED`), logs `Fuzz request failed (failure 1/3)` and records a `probe_skipped` INFO row. `alg_confusion` and `hsts_missing` are lost again, and `cipher_weak`, `tls_downgrade_accepted` and `http_creds` remain.
+
+The CA bundle also needs a leaf with an Authority Key Identifier: the front uses its own certificate (`certs/fuzz-target.crt`, made by `scripts/gen_lab_certs.sh`), because Python's strict X.509 check rejects the shared lab leaves, which have none.
 
 **Weak-target design:**
-- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); schemathesis can consume this spec to enumerate `/probe`. Since Phase 266 the global `security` also means the OpenAPI scanner no longer reports `/probe` as an unauthenticated endpoint. Rebuild the image after upgrading (`docker compose build fuzz-target`), or the old spec without the security scheme is served
-- `GET /.well-known/jwks.json` — exposes RS256 public key (JWKS fetch for alg-confusion probe)
-- `GET /probe` — accepts ANY `Authorization: Bearer <token>` without algorithm verification (alg-confusion probe target — returns `200 OK` for legitimate RS256, forged HS256 and bad-signature tokens alike, so it does not satisfy the fuzzer's control check)
-- No `Strict-Transport-Security` header on any response (fixture trait; since Phase 271 not reported because the target is plain HTTP)
+- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); `/probe` documents 200 and 401. `/token` is deliberately not listed: a listed unauthenticated operation adds a MEDIUM "API operations without authentication" finding. Since Phase 266 the global `security` means the OpenAPI scanner does not report `/probe` as unauthenticated.
+- `GET /.well-known/jwks.json` — exposes the RS256 public key (JWKS fetch for the alg-confusion probe)
+- `GET /token` — issues a valid RS256 token signed by the app's key (generated at start, lab only, not in the spec)
+- `GET /probe` — returns 200 for an RS256 token signed by the app's key and for an HS256 token whose HMAC secret is the public key PEM (the deliberate alg-confusion flaw); returns 401 for no token, garbage, another key's RS256 token, a wrong-secret HS256 token, `alg: none` and a tampered payload. The 401 is the control the fuzzer needs before it counts the forged token as accepted
+- No `Strict-Transport-Security` header on any response. On 20100 (plain HTTP) it is not reported; on 20143 (HTTPS) it is `hsts_missing`
+- `fuzz-target-tls` offers `NULL-SHA256` and TLS 1.0 / 1.1 (`fuzz-target/tls/nginx.conf`), so the cipher and downgrade probes have something to find
+
+**Correction (2026-12-30, Phase 282).** Before Phase 282 this section said that the TLS downgrade probe could not fire (the profile had no TLS listener), that the CLI could not reach the profile, and that `/probe` accepted every token. None of these holds now: the measured table above replaces them. Direct plain-HTTP fuzzing of port 20100 still gives only `http_creds`.
 
 **lab.sh note:** `_derive_all_profiles()` discovers `fuzz-target` dynamically by parsing `docker-compose.yml` — **no `ALL_PROFILES` edit to `lab.sh` was needed** (LAB-01 rationale: dynamic discovery via `yq` or `grep` fallback, per `_derive_all_profiles` at line 58 of `lab.sh`).
 
@@ -1629,8 +1666,8 @@ replaced the base URL) stored one OPENAPI `plaintext_server` HIGH row at api.exa
 REST_FUZZ row, and both derivers listed the HIGH once and no `http_creds` finding. The CLI run then failed in
 `write_reports` (offset-naive and offset-aware datetimes), so no CLI report was produced. The loopback INFO row (D-07) was not run.
 
-**Scanner validation command:** none through the CLI. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is set), so it never fuzzes the plain-HTTP port 20100, and a targets file containing `http://localhost:20100` is rejected as an invalid target. The profile can only be exercised by calling `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)` directly; the expectation below has not been reproduced.
+**Scanner validation command (corrected 2026-12-30, Phase 282):** the CLI command in the "Scan command" block above, run for the first time against this profile in Phase 282. The earlier text here ("none through the CLI") held while the fixture had no TLS listener and `/probe` accepted every token. A direct call, `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)`, still reaches the plain-HTTP port and gives only `http_creds` (MEDIUM): no `alg_confusion`, no `hsts_missing`, no TLS rows.
 
-**Expected:** REST fuzzer returns 1 finding: HTTP_ONLY_CRED (MEDIUM). No ALG_CONFUSION, even with `--fuzz-jwt-alg-confusion` and a Bearer RS256 token supplied via `CredentialContext`, because `/probe` also accepts the bad-signature control token (Phase 271 review A-11; the earlier oracle expected ALG_CONFUSION CRITICAL). No HSTS_MISSING since Phase 271 (plain HTTP); the pre-Phase-271 oracle expected HSTS_MISSING (HIGH) here.
+**Expected (CLI command above, with token and CA bundle):** five REST_FUZZ rows on `localhost:20143`: `alg_confusion` CRITICAL, `cipher_weak` HIGH, `hsts_missing` MEDIUM, `tls_downgrade_accepted` LOW and `http_creds` MEDIUM (endpoint row only). History: before Phase 282 the oracle expected no `alg_confusion` (the control token was accepted too), no `hsts_missing` (plain HTTP), and no `cipher_weak` / `tls_downgrade_accepted` (no TLS listener).
 
 **Requirements:** LAB-01 (Phase 96 chaos lab fuzz-target profile).

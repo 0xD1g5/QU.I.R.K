@@ -74,6 +74,7 @@ def test_expected_state_covers_phase_profiles():
         "redis-tls",
         "broker",
         "kafka-tls",
+        "fuzz-target",
     }
 
 

@@ -1349,7 +1349,9 @@ services:
   # =========================
   # PHASE 96 / LAB-01 — FUZZ-TARGET PROFILE (profile: fuzz-target)
   # Deliberately-weak REST service for active REST fuzzer validation.
-  # INTENTIONAL WEAKNESSES: no HSTS, http:// server URL, /probe accepts forged JWT.
+  # INTENTIONAL WEAKNESSES: no HSTS, http:// server URL, /probe accepts an HS256 token
+  # keyed with the public key PEM (it rejects other tokens with 401; GET /token issues a
+  # valid RS256 one, Phase 282 D-09).
   # Port: 20100 (safe range — no conflicts with existing lab profiles).
   # lab.sh ALL_PROFILES needs NO edit — _derive_all_profiles discovers this
   # profile dynamically by parsing docker-compose.yml at runtime.
@@ -1361,6 +1363,25 @@ services:
     ports:
       - "20100:8000"
     restart: unless-stopped
+
+  # Phase 282 D-10: weak TLS front for the fuzz-target app (profile: fuzz-target).
+  # INTENTIONAL WEAKNESSES: a NULL suite (NULL-SHA256) and TLS 1.0 / 1.1, so the REST
+  # fuzzer's cipher_weak and tls_downgrade_accepted probes fire. Own certificate
+  # (certs/fuzz-target.*, with an Authority Key Identifier). Port 20143.
+  # restart: true re-resolves the app after `up --build` recreates it.
+  fuzz-target-tls:
+    image: nginx:1.28.0
+    profiles: ["fuzz-target"]
+    depends_on:
+      fuzz-target:
+        condition: service_started
+        restart: true
+    volumes:
+      - ./fuzz-target/tls/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs/fuzz-target.crt:/etc/nginx/certs/fuzz-target.crt:ro
+      - ./certs/fuzz-target.key:/etc/nginx/certs/fuzz-target.key:ro
+    ports:
+      - "20143:443"
 
   # =========================
   # PHASE 127 / HWCOMPAT-02 — HWCOMPAT PROFILE (profile: hwcompat)
