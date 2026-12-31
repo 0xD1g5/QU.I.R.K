@@ -17,6 +17,7 @@ EXPECTED_STATE: dict[str, dict[str, str]] = {
     "kerberos": {"samba-dc": "healthy"},
     "multihost": {"mh-kdc": "healthy"},
     "redis-tls": {"redis-tls": "healthy"},
+    "kafka-tls": {"kafka-tls": "healthy"},
     "broker": {
         "kafka-broker": "healthy",
         "rabbitmq-broker": "healthy",

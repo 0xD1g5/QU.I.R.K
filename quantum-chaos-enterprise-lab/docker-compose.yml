@@ -1280,12 +1280,15 @@ services:
       - "39093:9093"
       - "39092:9092"
     volumes:
-      - ../labs/kafka-tls/server.properties:/etc/kafka/server.properties:ro
+      # apache/kafka reads a mounted config only from /mnt/shared/config (Phase 257 A-02);
+      # the old /etc/kafka/server.properties mount was ignored (Phase 282 ORACLE-01).
+      - ../labs/kafka-tls/server.properties:/mnt/shared/config/server.properties:ro
       - ../labs/kafka-tls/certs/kafka-tls.crt:/etc/kafka/secrets/kafka-tls.crt:ro
       - ../labs/kafka-tls/certs/kafka-tls.key:/etc/kafka/secrets/kafka-tls.key:ro
     healthcheck:
-      # Healthcheck uses PLAINTEXT port 9092 — avoids needing truststore/client-cert.
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      # Probes the TLS listener itself: a handshake succeeds only when the mounted config
+      # is read, so a config that is silently ignored again turns the service unhealthy.
+      test: ["CMD-SHELL", "echo | openssl s_client -connect localhost:9093 >/dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 6

@@ -1360,28 +1360,43 @@ profile providing an isolated Redis-TLS target (D-02).
 *Phase 89 / LAB-04. Standalone Kafka (apache/kafka:3.9.0) with intentionally weak TLS — RSA
 key-exchange ciphers, TLS 1.2 only. KRaft mode. Scanner probe:
 `broker_scanner.py scan_kafka_targets()` on host port **39092** (PLAINTEXT) and **39093** (TLS).
-Expected total: 2 HIGH + 1 MEDIUM finding.*
+Expected total: 2 HIGH findings from the broker probe; 3 more (HIGH, MEDIUM, LOW) when 39093 is also
+in `scan.ports_tls`.*
+
+**Corrected 2026-12-30 (Phase 282 ORACLE-01).** Until this date the broker ran on the image's default
+config: compose mounted `server.properties` at `/etc/kafka/`, a path the image never reads, so the broker listened in
+plaintext only and port 39093 answered no TLS handshake. A scan before the fix (`282-evidence/02-kafka-before.txt`)
+returned `KAFKA-PLAIN` for both ports and no TLS row. The config now mounts at
+`/mnt/shared/config/server.properties`, uses the `DirectoryConfigProvider` for the PEM files, and sets the
+controller map to `CONTROLLER:PLAINTEXT` with a `PLAINTEXT` inter-broker listener, as the `broker` profile's twin does.
+The healthcheck probes the TLS listener, so a config that is ignored again turns the service unhealthy.
 
 ```bash
 PROFILE_ARGS="--profile kafka-tls" ./lab.sh up
 ```
 
+Measured 2026-12-30 with `connectors.enable_broker: true`, `broker_targets: [localhost:39092, localhost:39093]` and
+`scan.ports_tls: [39093]` (`282-evidence/02-kafka-after.txt`):
+
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:9092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
-| 39093 | kafka-tls (SSL) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:9093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | TLS_RSA_WITH_AES_128/256_CBC_SHA (RSA-KX, no PFS) |
-| 39093 | kafka-tls (cert) | KAFKA-TLS | `protocol=KAFKA-TLS`; risk: "RSA-2048 certificate (quantum-vulnerable)" (MEDIUM, TLS-02) | Self-signed RSA-2048 cert CN=kafka-tls.chaos.local |
+| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:39092`; risk: "Plaintext Kafka listener detected" (HIGH) | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
+| 39093 | kafka-tls (SSL) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:39093`, `tls_suite_check=weak`, cipher `TLS_RSA_WITH_AES_128_CBC_SHA`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH) | Accepted: TLS_RSA_WITH_AES_128_CBC_SHA, TLS_RSA_WITH_AES_256_CBC_SHA (RSA-KX, no PFS) |
+| 39093 | kafka-tls (generic TLS row) | TLS | host `127.0.0.1`; only when `scan.ports_tls` lists 39093: "TLS certificate is self-signed" (HIGH), "TLS certificate uses quantum-vulnerable RSA key" (MEDIUM), "Legacy TLS cipher suites accepted" (LOW) | Self-signed RSA-2048 cert CN=kafka-tls.chaos.local; TLSv1.2 only |
+
+The MEDIUM RSA finding sits on the generic `TLS` row, not on the `KAFKA-TLS` row. Without `ports_tls` the scan returns
+the first two rows (2 HIGH).
 
 **Weak TLS knobs (`labs/kafka-tls/server.properties`):**
 - `ssl.cipher.suites=TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_AES_256_CBC_SHA` — RSA key exchange, no PFS
 - `ssl.enabled.protocols=TLSv1.2` — TLS 1.2 only
-- `ssl.keystore.type=PEM` — PEM keystore (separate crt + key files)
+- `ssl.keystore.type=PEM` — PEM keystore (separate crt + key files, read through `DirectoryConfigProvider`)
 - Both PLAINTEXT listener (9092) and SSL listener (9093) active
 
-**Healthcheck note:** Uses PLAINTEXT port 9092 — avoids needing truststore or client cert.
+**Healthcheck note:** `echo | openssl s_client -connect localhost:9093`. It exits 0 on the TLS listener and 1 on the
+plaintext one (measured inside the container, `282-evidence/02-kafka-healthcheck-proof.txt`: port 9093 exit 0, port 9092 exit 1).
 
-**Image upgrade:** `apache/kafka:3.9.0` (vs `3.7.0` in the `broker` profile). The `broker`
-profile's `kafka-broker` service is **unchanged**.
+**Image:** `apache/kafka:3.9.0` (the `broker` profile's `kafka-broker` service is a separate service).
 
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Config: `labs/kafka-tls/server.properties`. Requirement: LAB-04.
 

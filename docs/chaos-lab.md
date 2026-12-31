@@ -1315,7 +1315,7 @@ dedicated broker-scanner target separate from the `broker` profile's combined st
 |-------|------------|--------------------|---------------------------------------------------------------------|----------|
 | 39092 | kafka-tls  | apache/kafka:3.9.0 | Plaintext Kafka listener detected                                | HIGH     |
 | 39093 | kafka-tls  | apache/kafka:3.9.0 | Weak cipher suite on broker TLS endpoint (RSA-KX, no PFS)        | HIGH     |
-| 39093 | kafka-tls  | apache/kafka:3.9.0 | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=kafka-tls.chaos.local`) — oracle target, see below | MEDIUM |
+| 39093 | kafka-tls  | apache/kafka:3.9.0 | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=kafka-tls.chaos.local`), only with `scan.ports_tls: [39093]`, see below | MEDIUM |
 
 **Start:**
 
@@ -1327,9 +1327,12 @@ PROFILE_ARGS="--profile kafka-tls" ./lab.sh up
 `lab.sh` generates this profile's certificate on first run; `make -C labs/kafka-tls certs` regenerates it by hand.
 
 **Expected scanner findings:** `broker_scanner.py`'s Kafka probe returns 1 HIGH
-plaintext-listener finding on port 39092 and 1 HIGH weak-cipher finding on port 39093. The oracle also expects 1 MEDIUM
-RSA-2048-certificate finding on port 39093, but the broker probe does not emit it: the RSA-certificate rule applies only to
-endpoints of protocol `TLS`, not `KAFKA-TLS`, so that finding would have to come from the generic TLS scan (`scan.ports_tls`), which this guide has not run against this port.
+plaintext-listener finding on port 39092 and 1 HIGH weak-cipher finding on port 39093 (cipher `TLS_RSA_WITH_AES_128_CBC_SHA`, `tls_suite_check=weak`).
+The MEDIUM RSA-2048-certificate finding comes from the generic TLS scan, not the broker probe: the RSA-certificate rule applies only to
+endpoints of protocol `TLS`, not `KAFKA-TLS`. Measured on 2026-12-30 with `scan.ports_tls: [39093]`, the generic row (host `127.0.0.1`) adds
+`TLS certificate is self-signed` (HIGH), `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM) and `Legacy TLS cipher suites accepted` (LOW), so that config returns 5 findings and the broker probe alone returns 2.
+Before Phase 282 the config mounted at a path the image never reads, so the broker ran in plaintext and none of the TLS rows existed;
+the healthcheck now probes the TLS listener, so an ignored config goes unhealthy.
 These ports are not the Kafka defaults (9092/9093), so set
 `connectors.broker_targets` to `localhost:39092` and `localhost:39093` as in §3.19.
 
