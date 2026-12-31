@@ -398,11 +398,30 @@ def test_server_image_matches_the_bind9_dockerfile_pin():
         assert services[name]["image"] == pin, name
 
 
-def test_healthchecks_need_a_non_empty_answer():
+def test_healthchecks_need_an_answer_line():
     services = _services()
     for name in ("dnssec-parent", "dnssec-child", "dnssec-resolver"):
         test = " ".join(services[name]["healthcheck"]["test"])
-        assert "dig +short" in test and "grep -q ." in test, name
+        assert "dig +short" in test and "grep -q '^[^;]'" in test, name
+
+
+@pytest.mark.parametrize("name", ["dnssec-parent", "dnssec-child", "dnssec-resolver"])
+def test_healthcheck_fails_when_named_does_not_answer(tmp_path, name):
+    """282 review WR-06: a refused query makes ``dig +short`` print a ``;;`` line to stdout."""
+    kind, command = _services()[name]["healthcheck"]["test"]
+    assert kind == "CMD-SHELL"
+    dig = tmp_path / "dig"
+    env = {"PATH": f"{tmp_path}{os.pathsep}/usr/bin:/bin"}
+    codes = {}
+    for case, body in {
+        "up": 'echo "ns1. admin. 1 2 3 4 5"',
+        "refused": 'echo ";; communications error to 127.0.0.1#53: connection refused"\nexit 9',
+    }.items():
+        dig.write_text(f"#!/bin/sh\n{body}\n")
+        dig.chmod(0o755)
+        codes[case] = run_fork_safe(["/bin/sh", "-c", command.replace("$$", "$")], env=env).returncode
+    assert codes["up"] == 0
+    assert codes["refused"] != 0
 
 
 def test_child_healthcheck_fails_when_any_one_child_zone_is_missing(tmp_path):
