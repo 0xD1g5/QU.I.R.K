@@ -31,12 +31,14 @@ connectors:
   aws_endpoint_url: http://localhost:29000
 ```
 
-Set ambient AWS credentials to the lab's test creds (throwaway values; Renamed 2026-12: services `minio` and `minio-seed` are now `s3` and `s3-seed`, and the credentials `minioadmin` / `minioadmin` are now `labaccess` / `labsecret` Phase 282):
+Set ambient AWS credentials to the lab's test credentials (throwaway values):
 
 ```sh
 export AWS_ACCESS_KEY_ID=labaccess
 export AWS_SECRET_ACCESS_KEY=labsecret
 ```
+
+Renamed in Phase 282 (2026-12): the services `minio` and `minio-seed` are now `s3` and `s3-seed`, and the credentials `minioadmin` / `minioadmin` are now `labaccess` / `labsecret`.
 
 These must be in the environment of the process that scans (for the dashboard, the shell that started
 `quirk serve`, because jobs inherit its environment). Without them a dashboard scan reads
