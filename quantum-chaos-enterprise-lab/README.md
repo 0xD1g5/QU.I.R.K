@@ -23,9 +23,11 @@ throwaway fixtures with **no production trust path** and must never be reused
 outside the chaos lab. The step-ca gateway set under `certs/stepca/` is a
 placeholder set (its own placeholder root and intermediate, valid for years) until
 `./scripts/phaseC_stepca_issue.sh` runs against the running `identity` profile
-and replaces it with certs issued for 24 hours. `./lab.sh certs` keeps a valid
-set and replaces the whole set once the leaf has expired or does not match its
-key; `--project <name>` points the script at another compose project.
+and replaces it with certs issued for 24 hours. The script builds and checks the new
+set first, so a failed run leaves the old one as it was. `./lab.sh certs` keeps a valid
+set and replaces the whole set once the leaf has expired, does not match its key or
+does not verify against `root_ca.crt`, or a CA file is unreadable;
+`--project <name>` points the script at another compose project.
 
 Keys committed before Phase 246 remain in git history by decision (no history
 rewrite). They are retired: no freshly generated lab trusts any of them. To

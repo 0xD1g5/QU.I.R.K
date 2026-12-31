@@ -74,9 +74,24 @@ exit 0
     path.chmod(0o755)
 
 
-def _run(tmp_path: Path, *args: str, running: str, fail_on: str | None = None):
+def _run(
+    tmp_path: Path,
+    *args: str,
+    running: str,
+    fail_on: str | None = None,
+    existing: dict[str, bytes] | None = None,
+    stub_dir: str | None = None,
+    fail_mv: str | None = None,
+):
     lab = tmp_path / "lab"
     (lab / "scripts").mkdir(parents=True)
+    if existing or stub_dir:
+        (lab / "certs" / "stepca").mkdir(parents=True)
+    for name, data in (existing or {}).items():
+        (lab / "certs" / "stepca" / name).write_bytes(data)
+    if stub_dir:
+        (lab / "certs" / "stepca" / stub_dir).unlink(missing_ok=True)
+        (lab / "certs" / "stepca" / stub_dir).mkdir()
     shutil.copy2(_SCRIPT, lab / "scripts" / "phaseC_stepca_issue.sh")
     ca = tmp_path / "ca"
     _write_ca(ca)
@@ -84,6 +99,12 @@ def _run(tmp_path: Path, *args: str, running: str, fail_on: str | None = None):
     bindir.mkdir()
     log = tmp_path / "docker.log"
     _stub_docker(bindir, ca, log, fail_on=fail_on)
+    if fail_mv:
+        (bindir / "mv").write_text(
+            f'#!/bin/sh\ncase "$*" in *{fail_mv}*) echo stub-mv-failure >&2; exit 1;; esac\n'
+            'exec /bin/mv "$@"\n'
+        )
+        (bindir / "mv").chmod(0o755)
     env = {
         "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
         "HOME": str(tmp_path),
@@ -142,3 +163,95 @@ def test_gateway_restart_needs_only_the_pki_profile(tmp_path):
     assert compose, calls
     assert all("--profile identity" not in c for c in compose), compose
     assert all("--profile pki" in c for c in compose), compose
+
+
+# --- 282 review WR-02: the set is replaced whole or not at all -------------------
+
+SET = (
+    "root_ca.crt",
+    "intermediate_ca.crt",
+    "ca-bundle.crt",
+    "client1.crt",
+    "client1.key",
+    "client1-chain.crt",
+    "mtls-stepca.crt",
+    "mtls-stepca-fullchain.crt",
+    "mtls-stepca.key",
+)
+OLD_SET = {name: f"old {name}\n".encode() for name in SET}
+
+
+def _read_set(lab: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in (lab / "certs" / "stepca").iterdir() if p.is_file()}
+
+
+@pytest.mark.parametrize(
+    "fail_on", ["root_ca.crt", "intermediate_ca.crt", "intermediate_ca_key", "password"]
+)
+def test_failed_run_leaves_the_existing_set_byte_identical(tmp_path, fail_on):
+    lab, result, _ = _run(
+        tmp_path, "--recreate", "0", running="chaoslab-step-ca-1", fail_on=fail_on, existing=OLD_SET
+    )
+    assert result.returncode != 0
+    assert _read_set(lab) == OLD_SET
+    assert not (lab / "certs" / "stepca" / "_tmp").exists()
+
+
+def test_ca_that_does_not_sign_the_leaf_changes_nothing(tmp_path, monkeypatch):
+    """The root handed over is unrelated to the issuing CA, so the new leaf does not chain."""
+    real = _write_ca
+
+    def _mixed(dest: Path) -> None:
+        real(dest)
+        real(dest.with_name("ca-other"))
+        shutil.copy2(dest.with_name("ca-other") / "root_ca.crt", dest / "root_ca.crt")
+
+    monkeypatch.setitem(globals(), "_write_ca", _mixed)
+    lab, result, _ = _run(
+        tmp_path, "--recreate", "0", running="chaoslab-step-ca-1", existing=OLD_SET
+    )
+    assert result.returncode != 0
+    assert "does not verify" in result.stderr
+    assert _read_set(lab) == OLD_SET
+    assert not (lab / "certs" / "stepca" / "_tmp").exists()
+
+
+def test_directory_at_a_destination_changes_nothing(tmp_path):
+    lab, result, _ = _run(
+        tmp_path,
+        "--recreate",
+        "0",
+        running="chaoslab-step-ca-1",
+        existing=OLD_SET,
+        stub_dir="client1.crt",
+    )
+    assert result.returncode != 0
+    assert "is a directory" in result.stderr
+    assert _read_set(lab) == {k: v for k, v in OLD_SET.items() if k != "client1.crt"}
+
+
+def test_successful_run_replaces_every_file(tmp_path):
+    lab, result, _ = _run(
+        tmp_path, "--recreate", "0", running="chaoslab-step-ca-1", existing=OLD_SET
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    got = _read_set(lab)
+    assert set(got) == set(SET)
+    assert [n for n in SET if got[n] == OLD_SET[n]] == []
+    modes = {n: (lab / "certs" / "stepca" / n).stat().st_mode & 0o777 for n in SET}
+    assert set(modes.values()) == {0o644}, modes  # as gen_lab_certs.sh writes them
+
+
+def test_interrupted_move_leaves_no_key_so_the_set_is_not_taken_for_whole(tmp_path):
+    """mtls-stepca.key is the "set exists" marker of gen_lab_certs.sh and moves last."""
+    lab, result, _ = _run(
+        tmp_path,
+        "--recreate",
+        "0",
+        running="chaoslab-step-ca-1",
+        existing=OLD_SET,
+        fail_mv="client1.crt",
+    )
+    assert result.returncode != 0
+    assert not (lab / "certs" / "stepca" / "mtls-stepca.key").exists()
+    assert not (lab / "certs" / "stepca" / "_tmp").exists()

@@ -21,7 +21,8 @@
 # written when mtls-stepca.key is absent. scripts/phaseC_stepca_issue.sh
 # replaces it from a live step-ca with 24-hour certs; a valid set (issued or
 # placeholder) is kept here, and the whole set is replaced once the served leaf
-# has expired, is missing, or does not match its key (Phase 282 D-07).
+# has expired, is missing, or does not match its key (Phase 282 D-07), or once a
+# CA file is unreadable or a leaf does not verify against root_ca.crt.
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -329,6 +330,23 @@ elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca.crt"; then
   STEPCA_WHY="leaf certificate does not match mtls-stepca.key"
 elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca-fullchain.crt"; then
   STEPCA_WHY="mtls-stepca-fullchain.crt missing or does not match mtls-stepca.key"
+else
+  # The gateway also loads root_ca.crt, and clients use the rest: one damaged or foreign file
+  # breaks the set even when the served leaf is fine.
+  for f in root_ca.crt intermediate_ca.crt ca-bundle.crt client1.crt client1-chain.crt; do
+    if ! openssl x509 -in "$STEPCA/$f" -noout >/dev/null 2>&1; then
+      STEPCA_WHY="$f missing or unreadable"; break
+    fi
+  done
+  if [[ -n "$STEPCA_WHY" ]]; then
+    :
+  elif ! vfy -CAfile "$STEPCA/root_ca.crt" -untrusted "$STEPCA/intermediate_ca.crt" "$STEPCA/mtls-stepca.crt"; then
+    STEPCA_WHY="mtls-stepca.crt does not verify against root_ca.crt"
+  elif ! vfy -CAfile "$STEPCA/root_ca.crt" -untrusted "$STEPCA/intermediate_ca.crt" "$STEPCA/client1.crt"; then
+    STEPCA_WHY="client1.crt does not verify against root_ca.crt"
+  elif ! keymatch "$STEPCA/client1.key" "$STEPCA/client1.crt"; then
+    STEPCA_WHY="client1.crt does not match client1.key"
+  fi
 fi
 if [[ -n "$STEPCA_WHY" ]]; then
   echo "🔐 Replacing the step-ca set: $STEPCA_WHY"
@@ -362,6 +380,7 @@ if [[ -n "$STEPCA_WHY" ]]; then
   cat "$SS/client1.crt" "$SS/intermediate_ca.crt" > "$SS/client1-chain.crt"
   cat "$SS/root_ca.crt" "$SS/intermediate_ca.crt" > "$SS/ca-bundle.crt"
   chmod 644 "$SS"/*.key "$SS"/*.crt
+  for f in "$SS"/*; do refuse_dirs "$STEPCA/$(basename "$f")"; done
   # The key is the "set exists" marker. Remove the old one just before the new
   # set lands, so an interrupted replacement cannot leave an old key that hides it.
   rm -f "$STEPCA/mtls-stepca.key"

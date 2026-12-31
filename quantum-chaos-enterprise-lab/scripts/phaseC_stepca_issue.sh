@@ -46,14 +46,43 @@ if [[ "${ROTATE_LOOP}" -eq 1 && "${ROTATE_EVERY_MINUTES}" -le 0 ]]; then
   exit 2
 fi
 
+# The nine files of the set, in the order they are moved in. mtls-stepca.key is last:
+# gen_lab_certs.sh takes it as the sign that the set is whole.
+SET_FILES="root_ca.crt intermediate_ca.crt ca-bundle.crt client1.crt client1.key client1-chain.crt mtls-stepca.crt mtls-stepca-fullchain.crt mtls-stepca.key"
+
+# check_set: every file is non-empty, both leaves chain to root_ca.crt and match their keys,
+# and no destination is a directory. Runs before anything in certs/stepca is touched.
+check_set() {
+  local f name
+  for f in ${SET_FILES}; do
+    [[ -s "$SET_DIR/$f" ]] || { echo "ERROR: $f was not produced; $OUT_DIR is unchanged" >&2; return 1; }
+    [[ ! -d "$OUT_DIR/$f" ]] || { echo "ERROR: $OUT_DIR/$f is a directory; move it away and run again" >&2; return 1; }
+  done
+  for name in mtls-stepca client1; do
+    if ! openssl verify -CAfile "$SET_DIR/root_ca.crt" -untrusted "$SET_DIR/intermediate_ca.crt" \
+         "$SET_DIR/$name.crt" >/dev/null; then
+      echo "ERROR: $name.crt does not verify against root_ca.crt; $OUT_DIR is unchanged" >&2
+      return 1
+    fi
+    if [[ "$(openssl pkey -in "$SET_DIR/$name.key" -pubout)" != "$(openssl x509 -in "$SET_DIR/$name.crt" -noout -pubkey)" ]]; then
+      echo "ERROR: $name.crt does not match $name.key; $OUT_DIR is unchanged" >&2
+      return 1
+    fi
+  done
+}
+
 issue_once() {
   local STEPCA_CONTAINER="${PROJECT_NAME}-step-ca-1"
   OUT_DIR="certs/stepca"  # not local: the EXIT trap reads TMP_DIR
   TMP_DIR="${OUT_DIR}/_tmp"
+  SET_DIR="${TMP_DIR}/set"  # the new set, built whole here and moved in at the end
 
   # Remove the named temp files, then the directory itself (no recursive delete).
   # Runs on every exit so a failed run does not leave the decrypted CA key behind.
   cleanup_tmp() {
+    local f
+    for f in ${SET_FILES}; do rm -f "$SET_DIR/$f" || true; done
+    rmdir "$SET_DIR" 2>/dev/null || true
     rm -f "$TMP_DIR/intermediate_ca.crt" "$TMP_DIR/intermediate_ca_key" "$TMP_DIR/password" \
       "$TMP_DIR/intermediate_ca_key_plain" "$TMP_DIR/server.key" "$TMP_DIR/server.csr" \
       "$TMP_DIR/server.ext" "$TMP_DIR/intermediate_ca.srl" "$TMP_DIR/client1.key" \
@@ -62,7 +91,7 @@ issue_once() {
   }
   trap cleanup_tmp EXIT
 
-  mkdir -p "$OUT_DIR" "$TMP_DIR"
+  mkdir -p "$OUT_DIR" "$TMP_DIR" "$SET_DIR"
   echo "==> Output directory: $OUT_DIR"
 
   echo "==> Checking step-ca container..."
@@ -78,7 +107,7 @@ issue_once() {
   openssl version
 
   echo "==> Copying CA material from step-ca container to temp dir..."
-  docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/certs/root_ca.crt' > "$OUT_DIR/root_ca.crt"
+  docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/certs/root_ca.crt' > "$SET_DIR/root_ca.crt"
   docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/certs/intermediate_ca.crt' > "$TMP_DIR/intermediate_ca.crt"
   docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/secrets/intermediate_ca_key' > "$TMP_DIR/intermediate_ca_key"
   docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/secrets/password' > "$TMP_DIR/password"
@@ -101,11 +130,11 @@ EOT
 
   openssl x509 -req -in "$TMP_DIR/server.csr" \
     -CA "$TMP_DIR/intermediate_ca.crt" -CAkey "$TMP_DIR/intermediate_ca_key_plain" -CAcreateserial \
-    -out "$OUT_DIR/mtls-stepca.crt" -days 1 -sha256 -extfile "$TMP_DIR/server.ext"
+    -out "$SET_DIR/mtls-stepca.crt" -days 1 -sha256 -extfile "$TMP_DIR/server.ext"
 
   # Server fullchain (leaf + intermediate) for clients
-  cat "$OUT_DIR/mtls-stepca.crt" "$TMP_DIR/intermediate_ca.crt" > "$OUT_DIR/mtls-stepca-fullchain.crt"
-  cp "$TMP_DIR/server.key" "$OUT_DIR/mtls-stepca.key"
+  cat "$SET_DIR/mtls-stepca.crt" "$TMP_DIR/intermediate_ca.crt" > "$SET_DIR/mtls-stepca-fullchain.crt"
+  cp "$TMP_DIR/server.key" "$SET_DIR/mtls-stepca.key"
 
   # ---- Client cert (client1), 24h ----
   echo "==> Issuing client certificate client1 (24h)..."
@@ -121,15 +150,23 @@ EOT
 
   openssl x509 -req -in "$TMP_DIR/client1.csr" \
     -CA "$TMP_DIR/intermediate_ca.crt" -CAkey "$TMP_DIR/intermediate_ca_key_plain" -CAcreateserial \
-    -out "$OUT_DIR/client1.crt" -days 1 -sha256 -extfile "$TMP_DIR/client1.ext"
+    -out "$SET_DIR/client1.crt" -days 1 -sha256 -extfile "$TMP_DIR/client1.ext"
 
-  cp "$TMP_DIR/client1.key" "$OUT_DIR/client1.key"
+  cp "$TMP_DIR/client1.key" "$SET_DIR/client1.key"
 
   # Intermediate + client chain + CA bundle
   echo "==> Writing intermediate CA, client chain, and CA bundle..."
-  docker exec "$STEPCA_CONTAINER" sh -lc 'cat /home/step/certs/intermediate_ca.crt' > "$OUT_DIR/intermediate_ca.crt"
-  cat "$OUT_DIR/client1.crt" "$OUT_DIR/intermediate_ca.crt" > "$OUT_DIR/client1-chain.crt"
-  cat "$OUT_DIR/root_ca.crt" "$OUT_DIR/intermediate_ca.crt" > "$OUT_DIR/ca-bundle.crt"
+  cp "$TMP_DIR/intermediate_ca.crt" "$SET_DIR/intermediate_ca.crt"
+  cat "$SET_DIR/client1.crt" "$SET_DIR/intermediate_ca.crt" > "$SET_DIR/client1-chain.crt"
+  cat "$SET_DIR/root_ca.crt" "$SET_DIR/intermediate_ca.crt" > "$SET_DIR/ca-bundle.crt"
+
+  echo "==> Checking the new set, then moving it into $OUT_DIR..."
+  check_set
+  local f
+  for f in ${SET_FILES}; do chmod 644 "$SET_DIR/$f"; done  # throwaway fixtures, as gen_lab_certs.sh
+  # Drop the old key first, so an interrupted move leaves no key and ./lab.sh certs repairs the set.
+  rm -f "$OUT_DIR/mtls-stepca.key"
+  for f in ${SET_FILES}; do mv -f "$SET_DIR/$f" "$OUT_DIR/$f"; done
 
   echo "✅ Phase C artifacts ready:"
   ls -la "$OUT_DIR/root_ca.crt" "$OUT_DIR/intermediate_ca.crt" \

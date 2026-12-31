@@ -475,15 +475,89 @@ def test_expired_stepca_leaf_replaces_the_whole_set(stepca_lab):
     assert "expired" in (result.stdout + result.stderr)
 
 
+def _issue_stepca_set(stepca: Path) -> None:
+    """The nine files phaseC_stepca_issue.sh writes: root > intermediate > 24-hour leaves."""
+    import datetime
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def _cert(cn: str, issuer, ca: bool):
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+        issuer_name, issuer_key = issuer if issuer else (subject, key)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer_name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(hours=24))
+            .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+            .sign(issuer_key, hashes.SHA256())
+        )
+        pem_key = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        return (subject, key), cert.public_bytes(serialization.Encoding.PEM), pem_key
+
+    root, root_pem, _ = _cert("Issued Root", None, True)
+    inter, inter_pem, _ = _cert("Issued Intermediate", root, True)
+    _, leaf_pem, leaf_key = _cert("mtls-stepca.chaos.local", inter, False)
+    _, client_pem, client_key = _cert("client1", inter, False)
+    for name, data in {
+        "root_ca.crt": root_pem,
+        "intermediate_ca.crt": inter_pem,
+        "ca-bundle.crt": root_pem + inter_pem,
+        "mtls-stepca.crt": leaf_pem,
+        "mtls-stepca.key": leaf_key,
+        "mtls-stepca-fullchain.crt": leaf_pem + inter_pem,
+        "client1.crt": client_pem,
+        "client1.key": client_key,
+        "client1-chain.crt": client_pem + inter_pem,
+    }.items():
+        (stepca / name).write_bytes(data)
+
+
 def test_valid_issued_stepca_leaf_is_left_alone(stepca_lab):
+    _issue_stepca_set(_stepca(stepca_lab))
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "step-ca" not in result.stdout + result.stderr
+    assert _stepca_hashes(stepca_lab) == before
+
+
+@pytest.mark.parametrize(
+    "name", ["root_ca.crt", "intermediate_ca.crt", "ca-bundle.crt", "client1.crt", "client1-chain.crt"]
+)
+def test_damaged_file_in_a_stepca_set_replaces_the_whole_set(stepca_lab, name):
+    """282 review WR-02: an empty root_ca.crt stops nginx, yet the set used to count as valid."""
+    stepca = _stepca(stepca_lab)
+    _issue_stepca_set(stepca)
+    (stepca / name).write_bytes(b"")
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert name in result.stdout
+    after = _stepca_hashes(stepca_lab)
+    assert [n for n in _STEPCA_FILES if after[n] == before[n]] == []
+
+
+def test_leaf_from_another_ca_replaces_the_set(stepca_lab):
     stepca = _stepca(stepca_lab)
     pem = _self_signed(stepca / "mtls-stepca.key", expired=False)
     (stepca / "mtls-stepca.crt").write_bytes(pem)
     (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
-    before = _stepca_hashes(stepca_lab)
     result = _run_gen(stepca_lab)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _stepca_hashes(stepca_lab) == before
+    assert "root_ca.crt" in result.stdout
+    assert (stepca / "mtls-stepca.crt").read_bytes() != pem
 
 
 def test_missing_stepca_leaf_with_key_present_regenerates_the_set(stepca_lab):
