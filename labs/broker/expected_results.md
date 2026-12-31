@@ -53,7 +53,7 @@ quirk --targets-file targets.txt --config config.yaml
 | 25672 | 5672 | RabbitMQ AMQP | AMQP-PLAIN | Intentionally listening |
 | 25671 | 5671 | RabbitMQ AMQPS | AMQPS | Weak ciphers: DES-CBC3-SHA etc. (3DES is enumerated on this port) |
 | 26379 | 6379 | Redis plaintext | REDIS-PLAIN | Intentionally listening |
-| 26380 | 6380 | Redis TLS | REDIS-TLS | RSA key exchange, no PFS (AES128-SHA, AES256-SHA; 3DES is not offered by this image, measured 2026-12-28) |
+| 26380 | 6380 | Redis TLS | REDIS-TLS | RSA key exchange, no PFS (AES128-SHA, AES256-SHA, the two suites this image offers; measured 2026-12-28) |
 
 ## Expected Scan Output
 
@@ -122,7 +122,7 @@ one host. Redis 26380 changed at run time through `CONFIG SET` (the lab file is 
 
 | Redis state | `tls-protocols` / `tls-ciphers` | Row | Finding |
 |-------------|---------------------------------|-----|---------|
-| A, committed | `TLSv1.2` / `DES-CBC3-SHA:AES128-SHA:AES256-SHA` | TLSv1.2, `TLS_RSA_WITH_AES_128_CBC_SHA`, `weak` | HIGH raised |
+| A, committed | `TLSv1.2` / `AES128-SHA:AES256-SHA` | TLSv1.2, `TLS_RSA_WITH_AES_128_CBC_SHA`, `weak` | HIGH raised |
 | B | `TLSv1.2 TLSv1.3` / unchanged | TLSv1.3, `TLS_AES_256_GCM_SHA384`, still `weak` with both RSA suites | HIGH still raised, text adds "A stronger suite is also offered ...", nothing closed |
 | C | `TLSv1.2 TLSv1.3` / `ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384` | TLSv1.3, `clean` | HIGH closed (`two_sided_verified`); 25671 and 29093 stayed open as controls |
 
@@ -195,10 +195,9 @@ weak ciphers (DES-CBC3-SHA, AES128-SHA, AES256-SHA) is sufficient to trigger wea
 
 ### Redis TLS cipher availability
 
-`DES-CBC3-SHA` may not be negotiable if the scanner host's OpenSSL 3.x has disabled 3DES via the
-security policy. In that case the scanner falls back to `AES128-SHA` or `AES256-SHA` — both still
-fire weak-cipher HIGH. The `DES-CBC3-SHA` cipher is offered by the server and detected by sslyze's
-cipher enumeration regardless of client-side policy.
+The Redis config lists only `AES128-SHA` and `AES256-SHA`, the two suites `redis:7.4.1-alpine` offers. Both fire
+the weak-cipher HIGH. Phase 282 (ORACLE-04) removed `DES-CBC3-SHA`, which the image never offered; the RabbitMQ
+config keeps it, and sslyze enumerates 3DES there.
 
 ### Port binding on macOS
 

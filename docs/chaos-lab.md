@@ -107,6 +107,8 @@ No `--profile` flag required. Started by default with `./lab.sh up`.
 | 2222  | ssh-alt              | SSH               | SSH_BANNER                   |
 | 5555  | unknown-port         | UNKNOWN           | UNKNOWN_OPEN_PORT            |
 
+`MODERN_TLS` on port 443 is a lab label. A scan of `127.0.0.1:443` returns TLSv1.3, `TLS certificate issued by untrusted CA` (MEDIUM) and `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM), and no `Legacy TLS cipher suites accepted` finding, because `tls-modern` mounts its own `nginx/core-modern/nginx.conf` (ECDHE key exchange with GCM or ChaCha20 only; AES128-SHA is refused, ECDHE-RSA-AES256-GCM-SHA384 is accepted). Other services that clone `tls-modern` still use the shared `nginx/modern/nginx.conf`.
+
 **Start:**
 
 ```bash
@@ -223,6 +225,8 @@ PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
 > **Note:** The `pki` profile starts the `whoami` service itself and needs no other profile; the start command above is enough. The gateway proxies to `whoami` and never calls the `step-ca` service at runtime (its certificates under `certs/stepca/` are a generated self-signed placeholder until `./scripts/phaseC_stepca_issue.sh` issues step-ca-signed ones).
+
+**Measured findings (2026-12-30).** `MTLS_STEPCA` is a lab label. An IP-target scan of `127.0.0.1` with `scan.ports_tls: [17443]` returns TLSv1.3 and `mTLS required` (INFO), `TLS certificate issued by untrusted CA` (MEDIUM) and `TLS certificate uses quantum-vulnerable ECDSA key` (MEDIUM) on the default placeholder set, on a fresh checkout and after `down -v`. After `./scripts/phaseC_stepca_issue.sh` (24-hour certs; needs the `identity` profile running) the same scan adds `TLS certificate expiring within 30 days` (MEDIUM) and `Legacy TLS cipher suites accepted` (LOW), and the key finding names RSA. A client with no certificate gets `400 No required SSL certificate was sent`. The gateway has no default server that rejects handshakes without SNI, so a scan by IP reaches it. `./lab.sh certs` keeps a valid set and replaces the whole step-ca set once its leaf has expired or the set is damaged. A gateway that is already running keeps serving the old certificate, because nginx reads it only at start and `lab.sh` does not restart it. When `lab.sh` replaces a set it prints the command that recreates the gateway; run it from `quantum-chaos-enterprise-lab/`: `docker compose -p chaoslab --profile pki up -d --force-recreate mtls-stepca-gateway`. The issue script recreates the gateway itself unless you pass `--recreate 0`.
 
 ---
 
@@ -427,12 +431,16 @@ assessment:
 targets:
   cidrs: [127.0.0.1]
 scan:
+  concurrency: 50
   ports_tls: [443, 8443, 9443, 10443, 11443, 12443, 8444, 8000, 2222, 5555, 636]
 connectors:
   codesign_targets:
     - "ldaps://localhost:636"
   codesign_search_base: "dc=chaos,dc=local"
   codesign_timeout: 10
+output:
+  directory: "./quirk-output/ldaps-codesign"
+  db_path: "./quirk-output/ldaps-codesign/quirk.db"
 ```
 
 ```bash
@@ -464,8 +472,10 @@ NSEC records and a SHA-1 DS record in the parent); the unsigned-zone finding com
 `DS MISMATCH` comes from `broken.chaos.local`, whose parent DS record names a key the zone does not publish.
 `safe.chaos.local` gives no finding. The scanner only reaches
 port 15353 when `connectors.dnssec_resolver` is set to `127.0.0.1:15353`; without it, queries go to port 53.
-The zone files are generated when the image is built (`bind9/generate-zones.sh`), so key tags change on every
-rebuild, and a running container keeps its old zones until you rebuild with `./lab.sh up --build`.
+The zone files are committed under `bind9/zones/` and the image copies them, so a rebuild does not change them. Only a
+manual run of `bind9/generate-zones.sh` writes new zones, and that changes every key tag. A running container keeps the
+zones it started with, so rebuild with `./lab.sh up --build` after you regenerate them. Apple silicon runs the BIND image
+under amd64 emulation.
 
 **Start:**
 
@@ -487,10 +497,31 @@ zone that answers SERVFAIL is a target that did not answer, not an unsigned zone
 "Informational protocol observation" error row (one scan error) when another zone answered, and the
 DNSSEC phase is skipped when none did.
 
-The lab's single server hosts the parent zone `chaos.local` and every child, so it shows the DS findings
-but does not prove that the scanner reads DS from the parent; the unit tests with separate servers in
-`tests/test_dnssec_truth_276.py` do. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the
-other three zones to see `DNSSEC: DS MISMATCH`.
+The `bind9-dnssec` server hosts the parent zone `chaos.local` and every child, so a scan of port 15353 shows the DS
+findings but does not prove that the scanner reads DS from the parent: the same server would answer a DS query asked of
+the child's own name. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the other three zones to see
+`DNSSEC: DS MISMATCH`.
+
+**Split servers (Phase 282):** correction of 2026-12-30. The same profile also starts three servers that hold the
+parent and the children apart, plus a prober, so a scan can show where DS is read. They sit on their own network
+(10.90.0.0/24) and publish no host port, so the scan runs from inside it, with the profile up as shown above:
+
+| Address | Service | Holds |
+|---------|---------|-------|
+| 10.90.0.10 | dnssec-parent | `chaos.local` only: NS, glue at the child server and the DS records |
+| 10.90.0.11 | dnssec-child | `weak`, `safe`, `broken` and `unsigned` `.chaos.local`, with no DS records |
+| 10.90.0.12 | dnssec-resolver | no zone; forwards `chaos.local` to the parent |
+| 10.90.0.20 | dnssec-prober | the QU.I.R.K. image built from `sensor.Dockerfile`; the scan runs here |
+
+```bash
+docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /scan-config.yaml
+```
+
+The prober mounts `dnssec-split-scan-config.yaml` and writes its report and database inside the container, never to
+`quirk-output`. The first `up` builds the prober image (about five minutes cold on a laptop). `./lab.sh up dnssec-prober` starts the three split servers with it. The image holds the scanner code, so run `up --build` after scanner changes; `lab.sh up` warns when the image is older than the newest commit under `quirk/`. The split zones live in
+`bind9-split/zones/`, signed by `bind9-split/generate-zones.sh`; they are separate from `bind9/zones/`, which stays as
+it was. The scan records the same five findings as the host scan, and every DNSSEC row has `ds_queried` equal to
+`10.90.0.10` (the parent) and `ns_queried` equal to `10.90.0.11` (the child); the oracle has the rows.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-dnssec`
 
@@ -614,14 +645,14 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-database`
 
 The `storage-s3` profile (introduced in Phase 28) ships an S3-compatible object storage server: moto since Phase 220, MinIO before. A seed container creates two buckets on startup: one encrypted (SSE-S3) and one unencrypted, providing QU.I.R.K.'s S3 connector with a clean positive/negative pair for encryption-at-rest detection.
 
-**Image source (Phase 220): moto, not MinIO.** `minio` and `minio-seed` run `motoserver/moto:5.2.3` (Apache-2.0, Docker Hub, amd64+arm64). MinIO's pinned images are no longer pullable from the places the lab used to get them: as of 2026-10-12 Docker Hub returns 404 for `minio/minio:RELEASE.2025-09-07T16-13-09Z`, quay.io answers an anonymous manifest request with 401, and dl.min.io returns 410 for the pinned release. The scanner's S3 path needs only three S3 behaviours (`list_buckets`, `get_bucket_encryption`, and the `ServerSideEncryptionConfigurationNotFoundError` for an unencrypted bucket); the lab's compose file records that all three were verified against moto 5.2.3. The endpoint is unchanged (`localhost:29000`, via `MOTO_PORT=9000`). The seed is `storage/s3-seed.py` (boto3, run from the same image). The service names, the `minio` hostname and the `minioadmin` credentials are historical names, kept deliberately. MinIO's admin console (29001) no longer exists. See `quantum-chaos-enterprise-lab/README.md`'s "Phase 220: MinIO replaced by moto" note. The scanner itself still supports real MinIO endpoints as a customer target; only the lab stopped running one.
+**Image source (Phase 220): moto, not MinIO.** `s3` and `s3-seed` (named `minio` and `minio-seed` until Phase 282) run `motoserver/moto:5.2.3` (Apache-2.0, Docker Hub, amd64+arm64). MinIO's pinned images are no longer pullable from the places the lab used to get them: as of 2026-10-12 Docker Hub returns 404 for `minio/minio:RELEASE.2025-09-07T16-13-09Z`, quay.io answers an anonymous manifest request with 401, and dl.min.io returns 410 for the pinned release. The scanner's S3 path needs only three S3 behaviours (`list_buckets`, `get_bucket_encryption`, and the `ServerSideEncryptionConfigurationNotFoundError` for an unencrypted bucket); the lab's compose file records that all three were verified against moto 5.2.3. The endpoint is unchanged (`localhost:29000`, via `MOTO_PORT=9000`). The seed is `storage/s3-seed.py` (boto3, run from the same image). Phase 282 renamed the services, the hostname and the credentials to S3 names (see the rename note below). MinIO's admin console (29001) no longer exists. See `quantum-chaos-enterprise-lab/README.md`'s "Phase 220: MinIO replaced by moto" note. The scanner itself still supports real MinIO endpoints as a customer target; only the lab stopped running one.
 
 | Port  | Service       | Bucket              | SSE Mode | Expected Finding     | Severity |
 |-------|---------------|---------------------|----------|----------------------|----------|
-| 29000 | minio         | encrypted-bucket    | SSE-S3   | `S3/sse-s3`          | (none)   |
-| 29000 | minio         | unencrypted-bucket  | None     | `S3/unencrypted`     | HIGH     |
+| 29000 | s3            | encrypted-bucket    | SSE-S3   | `S3/sse-s3`          | (none)   |
+| 29000 | s3            | unencrypted-bucket  | None     | `S3/unencrypted`     | HIGH     |
 
-Credentials: access key `minioadmin`, secret key `minioadmin` (historical MinIO-era values, kept so the seed and the scanner configs need no edit). Export them (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) in the shell that runs the CLI scan (`quirk --config <file>.yaml`) or `quirk serve`: without a usable credential the S3 phase of a dashboard scan reads `skipped` / `missing-credentials` rather than `ran` with zero rows.
+Credentials: access key `labaccess`, secret key `labsecret` (throwaway lab values; the profile used the MinIO-era pair `minioadmin` / `minioadmin` until Phase 282). Renamed 2026-12: services `minio` and `minio-seed` are now `s3` and `s3-seed`, and the credentials are now `labaccess` / `labsecret` (Phase 282). Run `./lab.sh down` before you update an existing lab, because compose no longer owns the old `*-minio-1` containers. Export them (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) in the shell that runs the CLI scan (`quirk --config <file>.yaml`) or `quirk serve`: without a usable credential the S3 phase of a dashboard scan reads `skipped` / `missing-credentials` rather than `ran` with zero rows.
 
 **Start:**
 
@@ -651,23 +682,28 @@ See: `labs/storage/expected_results.md`
 
 ### 3.18 email Profile (first released in 4.10.0)
 
-The `email` profile (introduced in Phase 32) ships a Postfix SMTP server and a Dovecot IMAP/POP3 server. Postfix is hard-capped to TLS 1.2 with non-PFS RSA cipher suites, producing weak-cipher and STARTTLS-downgrade findings. The live capture recorded in the oracle shows Dovecot negotiating TLS 1.3, so its ports do not emit weak-cipher findings under default scan invocation (see caveat below).
+The `email` profile (introduced in Phase 32) ships a Postfix SMTP server and a Dovecot IMAP/POP3 server. Postfix is hard-capped to TLS 1.2 with non-PFS RSA cipher suites, producing weak-cipher and STARTTLS-downgrade findings. Dovecot negotiates TLS 1.3 but still accepts the weak RSA key-exchange suites on TLS 1.2, so its ports also raise the weak-cipher finding (see the corrected caveat below).
 
 | Host Port | Container Port | Service              | Protocol      | Notes                                      |
 |-----------|----------------|----------------------|---------------|--------------------------------------------|
 | 30025     | 25             | postfix-email (SMTP) | SMTP-STARTTLS | STARTTLS-downgrade MEDIUM + weak-cipher HIGH |
 | 30465     | 465            | postfix-email (SMTPS)| SMTPS         | weak-cipher HIGH (implicit TLS)            |
 | 30587     | 587            | postfix-email (submission)| SMTP-STARTTLS | weak-cipher HIGH                      |
-| 30143     | 143            | dovecot-email (IMAP) | IMAP-STARTTLS | TLS 1.3 — no weak-cipher finding           |
-| 30993     | 993            | dovecot-email (IMAPS)| IMAPS         | TLS 1.3 — no weak-cipher finding           |
-| 30110     | 110            | dovecot-email (POP3) | POP3-STARTTLS | TLS 1.3 — no weak-cipher finding           |
-| 30995     | 995            | dovecot-email (POP3S)| POP3S         | TLS 1.3 — no weak-cipher finding           |
+| 30143     | 143            | dovecot-email (IMAP) | IMAP-STARTTLS | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30993     | 993            | dovecot-email (IMAPS)| IMAPS         | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30110     | 110            | dovecot-email (POP3) | POP3-STARTTLS | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30995     | 995            | dovecot-email (POP3S)| POP3S         | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
 
-**Start:**
+**Start:** QUIRK probes mail on the standard ports only (25, 465, 587, 143, 993, 110, 995), so the 30xxx host ports above are never scanned. Publish the seven container ports on loopback at the standard ports with the opt-in variables (defaults are the 30xxx ports; a bare value such as `25` would publish a weak mail server on every interface, so bind `127.0.0.1`). Check first that nothing else listens on those ports (`lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(25|110|143|465|587|993|995) '`):
 
 ```bash
-PROFILE_ARGS="--profile email" ./lab.sh up
+EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
 ```
+
+Without the variables, `PROFILE_ARGS="--profile email" ./lab.sh up` publishes the 30xxx ports from the table.
 
 Allow ~30 seconds for both containers to reach healthy status before scanning.
 
@@ -679,11 +715,31 @@ Allow ~30 seconds for both containers to reach healthy status before scanning.
 - `Weak cipher suite on email TLS endpoint` — port 25 — HIGH (EMAIL-09)
 - `Weak cipher suite on email TLS endpoint` — port 465 — HIGH (EMAIL-09)
 - `Weak cipher suite on email TLS endpoint` — port 587 — HIGH (EMAIL-09)
+- `Weak cipher suite on email TLS endpoint` — ports 143, 993, 110, 995 — HIGH (EMAIL-09; Dovecot stores TLS 1.3 but accepts `TLS_RSA_WITH_AES_128_CBC_SHA` and `TLS_RSA_WITH_AES_256_CBC_SHA` on TLS 1.2)
 - `STARTTLS downgrade risk on SMTP` — port 25 — MEDIUM (EMAIL-08)
 
-> **Reachability note.** These findings are what `evaluate_email_endpoints` returns for the 25, 465 and 587 endpoints once the lab's host ports are mapped back to the standard ports (30025 to 25, 30465 to 465, 30587 to 587); the oracle in `labs/email/expected_results.md` records that rewrite. The product's email scan probes only the fixed ports 25, 465, 587, 143, 993, 110 and 995 on each scanned host, so a scan of `127.0.0.1` does not reach this profile's 30xxx ports. For an end-to-end scan use the `multihost` profile (§3.32), whose `mh-postfix` and `mh-dovecot` listen on the standard ports.
+**Counts (measured 2026-12-30 on the standard ports):** the email findings are 7 HIGH (weak cipher on 25, 465, 587, 143, 993, 110, 995) and 1 MEDIUM (STARTTLS downgrade on 25). The scan needs at least one open port in `scan.ports_tls`, so the documented config below lists 993; that also makes the generic TLS scanner see 993 once, which adds a HIGH self-signed certificate, a MEDIUM quantum-vulnerable RSA key and a LOW legacy-suite finding on 993. The whole scan therefore totals 8 HIGH, 2 MEDIUM and 1 LOW.
 
-> **Dovecot caveat:** Dovecot 2.3.16 (Ubuntu 22.04) negotiates TLS 1.3 when the client offers it, bypassing the TLS 1.2 weak-cipher restriction in the lab's config. Ports 30143/30993/30110/30995 emit **no** weak-cipher findings under the default scan path. To exercise the TLS 1.2 weak-cipher path on Dovecot, pin the client: `openssl s_client -tls1_2 -connect localhost:30143 -starttls imap`. The lab also sets `OPENSSL_CONF` on `dovecot-email` to `labs/email/dovecot/openssl-tls12-only.cnf`, which is meant to cap Dovecot at TLS 1.2 with non-PFS suites; the live capture recorded in `labs/email/expected_results.md` still shows TLS 1.3 on these ports, and this guide has not re-captured it, so treat that file as the reference for Dovecot's behaviour.
+```yaml
+# config-email.yaml
+assessment: {name: "email lab", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [993]}
+connectors:
+  enable_email: true
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./email-out/rep", db_path: "./email-out/q.db"}
+```
+
+```bash
+quirk --config config-email.yaml
+```
+
+> **Reachability note.** The product's email scan probes only the fixed ports 25, 465, 587, 143, 993, 110 and 995 on each scanned host, so a scan of `127.0.0.1` does not reach this profile's 30xxx default ports. Publish the lab on the standard ports with the seven `EMAIL_*_HOST_PORT` variables above and scan with the documented config. Two alternatives: forward the standard ports to the 30xxx ones (for example `sudo socat tcp-listen:25,fork tcp:localhost:30025` per port), or use the `multihost` profile (§3.32), whose `mh-postfix` and `mh-dovecot` listen on the standard ports. `labs/email/expected_results.md` records how the 30xxx ports map to the standard ones.
+
+> **Dovecot caveat (corrected 2026-12-30, Phase 282).** Dovecot 2.3.16 (Ubuntu 22.04) negotiates TLS 1.3 when the client offers it, and the lab's `OPENSSL_CONF` cap (`labs/email/dovecot/openssl-tls12-only.cnf`) does not limit it to TLS 1.2. Measured on port 993 on 2026-12-30: `openssl s_client -tls1_3` negotiates `TLS_AES_256_GCM_SHA384`, and `openssl s_client -tls1_2 -cipher AES128-SHA` also completes (`AES128-SHA`, TLSv1.2). So the stored suite is TLS 1.3, yet the scanner also enumerates TLS 1.2 and flags the weak RSA key-exchange suites, and Dovecot's four ports DO raise the weak-cipher HIGH. This guide used to say they emit no weak-cipher finding; that was wrong. To see the TLS 1.2 path by hand: `openssl s_client -tls1_2 -cipher AES128-SHA -connect 127.0.0.1:993`.
 
 > **STARTTLS not offered, unreachable ports and email hosts (Phase 265).** A mail server that answers without offering STARTTLS is recorded as `STARTTLS_NOT_OFFERED` (assessed, no scan error) and raises HIGH "Mail service does not offer STARTTLS" on 25, 587, 143 or 110. An unreachable mail port (no route, host or network down, DNS failure) is recorded as `UNREACHABLE`: unanswered like a refused port, never plaintext, with no finding, no CBOM component and no Data in Motion row. The email scanner probes the TLS-candidate hosts plus every target host with an open scanned port, and names any other target host in an INFO "Email scanner did not probe some target hosts". This profile exercises neither failure case, because every Postfix and Dovecot STARTTLS port offers STARTTLS and every port answers; the unit tests named in `labs/email/expected_results.md` cover them.
 
@@ -837,18 +893,22 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-tls-cert-defec
 
 The `fuzz-target` profile is a deliberately-weak FastAPI REST service designed as the
 canonical validation target for QU.I.R.K.'s active REST fuzzer (`--fuzz`). It exposes
-three intentional weaknesses: no `Strict-Transport-Security` header (a fixture trait QUIRK does not report on plain HTTP since Phase 271), an
+three intentional weaknesses: no `Strict-Transport-Security` header (reported on the HTTPS front, not on plain HTTP), an
 `http://` server URL in an OpenAPI spec that also declares a bearer security scheme (HTTP-only
 credential transmission, read from the spec), and a
-`/probe` endpoint that accepts JWT tokens **without algorithm verification** (RS256→HS256
-alg-confusion acceptance). All weaknesses are intentional and isolated to this profile.
+`/probe` endpoint that accepts an HS256 token keyed with the public key (RS256→HS256
+alg-confusion acceptance) and returns 401 for every other bad token. A second service, `fuzz-target-tls`
+(nginx, port 20143), fronts the app with a NULL suite and TLS 1.0/1.1. All weaknesses are intentional and isolated to this profile.
 
-| Port  | Service      | Expected Finding (`service_detail`) | Severity |
-|-------|--------------|-------------------------------------|----------|
-| 20100 | fuzz-target  | `http_creds`                        | MEDIUM   |
-| 20100 | fuzz-target  | `alg_confusion`                     | not expected (see below) |
+| Port  | Service         | Expected Finding (`service_detail`) | Severity |
+|-------|-----------------|-------------------------------------|----------|
+| 20143 | fuzz-target-tls | `alg_confusion`                     | CRITICAL |
+| 20143 | fuzz-target-tls | `cipher_weak`                       | HIGH     |
+| 20143 | fuzz-target-tls | `hsts_missing`                      | MEDIUM   |
+| 20143 | fuzz-target-tls | `tls_downgrade_accepted`            | LOW      |
+| 20143 | fuzz-target-tls | `http_creds`                        | MEDIUM (endpoint row only; not a finding, because the spec names a loopback server) |
 
-The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. (Scoring 4.3: this fixture's spec names `http://localhost:20100`, a loopback server, so a full scan that also reads the spec with `--openapi-spec` shows the loopback server as an INFO row and neither the HIGH "API spec declares a plaintext HTTP server" nor the `http_creds` finding. The expectation below is for a direct fuzzer call without the spec scanner.) The `http_creds` finding title is "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". `ALG_CONFUSION` is not expected from this fixture as built: since the Phase 271 review the fuzzer records `alg_confusion` only when a control token with a bad signature is refused with 401 or 403 and the forged token is accepted, and `/probe` answers 200 to every token, so the control is accepted too and no row is written. History: before that change the oracle expected `alg_confusion` CRITICAL here, titled "JWT algorithm confusion: server accepted a forged HS256 token". `HSTS_MISSING` is no longer expected on 20100: since Phase 271 the fuzzer reports a missing HSTS header only for HTTPS responses (a browser ignores the header over plain HTTP, RFC 6797 section 8.1), so this plain-HTTP fixture gives no `hsts_missing` row. History: before Phase 271 the oracle expected `hsts_missing` HIGH here. Since Phase 271 fuzz rows are findings in the findings list on every surface (scoring v4.2). `cipher_weak` and `tls_downgrade_accepted` have no lab oracle because the fixture has no TLS listener. Since Phase 266 `http_creds` is a MEDIUM, spec-level row: it fires once per run because the spec has an `http://` server and declares authentication, whether or not a credential was given, and no credential is sent to test it. The fuzzer's TLS-downgrade and weak-cipher probes (`tls_downgrade_accepted`, `cipher_weak`) need a TLS listener, and this fixture serves plain HTTP, so they do not fire here.
+The oracle labels these `ALG_CONFUSION`, `CIPHER_WEAK`, `HSTS_MISSING`, `TLS_DOWNGRADE` and `HTTP_ONLY_CRED`. Measured 2026-12-30 (Phase 282): the documented run below gives all five rows on `localhost:20143`, and the full run also lists generic TLS findings for that port (HIGH weak suites, MEDIUM untrusted CA, MEDIUM RSA key, LOW legacy suites, LOW legacy versions), because the config's `ports_tls` names it. The `http_creds` finding title is "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; this fixture's spec names `http://localhost:20100`, a loopback server, so the full scan shows it as an endpoint row and as no finding (Scoring 4.3). `alg_confusion` needs a bad-signature control token that the server refuses with 401 or 403 while it accepts the forged token; `/probe` does exactly that since Phase 282. Port 20100 (plain HTTP) alone gives only `http_creds`, with no `hsts_missing` (a browser ignores the header over plain HTTP, RFC 6797 section 8.1).
 
 **Start:**
 
@@ -856,26 +916,47 @@ The oracle labels these `HTTP_ONLY_CRED` and `ALG_CONFUSION`. (Scoring 4.3: this
 PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
 ```
 
-**Rebuild after upgrading:** the fixture's spec gained its bearer security scheme in Phase 266. An
-image built before that still serves the old spec, which gives no `http_creds` row. Rebuild it
-with `docker compose build fuzz-target` in `quantum-chaos-enterprise-lab/` before starting the
-profile.
+**Rebuild after upgrading:** the fixture's spec gained its bearer security scheme in Phase 266, and
+Phase 282 added `GET /token` and real token checks. An image built before that still serves the old
+spec (no `http_creds` row), has no `/token`, and accepts every token. Run
+`PROFILE_ARGS="--profile fuzz-target" ./lab.sh up --build` once to rebuild it.
 
-**Validation scan:** the `quirk` CLI cannot aim `--fuzz` at this fixture. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is configured), so a plain-HTTP service on port 20100 is never the fuzz target, and a targets file containing `http://localhost:20100` is rejected as an invalid target because any token containing `/` is parsed as a CIDR. The endpoints below are for a direct `run_fuzz_scan(base_url="http://localhost:20100", ...)` call; this guide has not run one.
+**Validation scan:** put `localhost:20143` first in `targets.fqdns`, because the CLI fuzzes `https://<first target host>`, and keep `localhost` second. Save this as `config-fuzz.yaml`:
 
-When `--fuzz` is used against an HTTPS target, it needs the `[api]` extra (`pip install 'quirk-scanner[api]'`, which brings schemathesis), refuses to run without an interactive terminal, and waits for you to type `CONFIRM` before it sends any request. The fuzzer validates every request URL through the same scope gate as other scanners, so a loopback target needs `--allow-internal-targets`. To exercise the alg-confusion probe, also pass `--fuzz-jwt-alg-confusion` and an RS256 bearer token via `--auth-bearer`.
+```yaml
+# config-fuzz.yaml
+assessment: {name: "fuzz lab", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets: {fqdns: ["localhost:20143", "localhost"]}
+scan: {concurrency: 5, ports_tls: [20143]}
+connectors: {enable_email: false, enable_broker: false}
+security: {allow_internal_targets: true}
+output: {directory: "./fuzz-out/rep", db_path: "./fuzz-out/q.db"}
+```
 
-> **Expected (the oracle's expectation for a direct `run_fuzz_scan` call, not reproduced here):** one
-> `http_creds` (MEDIUM) row from the spec itself. No `alg_confusion` row, even with the alg-confusion probe
-> enabled and an RS256 bearer token, because `/probe` also accepts the bad-signature control token (before the
-> Phase 271 review this block expected `alg_confusion` CRITICAL). No `hsts_missing` row (plain HTTP, Phase 271;
-> before Phase 271 this block expected `hsts_missing` HIGH).
+Fetch a token from the app, point the fuzzer's HTTP session at the lab CA, and run the scan from the repository root. `--auth-bearer` takes the variable name, not the token, and `REQUESTS_CA_BUNDLE` must be an absolute path:
+
+```bash
+export LABTOK=$(curl -s http://127.0.0.1:20100/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+REQUESTS_CA_BUNDLE="$PWD/quantum-chaos-enterprise-lab/certs/ca.crt" quirk --config config-fuzz.yaml --openapi-spec http://localhost:20100/openapi.json --allow-internal-targets --fuzz --fuzz-jwt-alg-confusion --auth-bearer LABTOK
+```
+
+When `--fuzz` is used it needs the `[api]` extra (`pip install 'quirk-scanner[api]'`, which brings schemathesis), refuses to run without an interactive terminal, and waits for you to type `CONFIRM` before it sends any request. The fuzzer validates every request URL through the same scope gate as other scanners, so a loopback target needs `--allow-internal-targets`.
+
+> **Expected (measured 2026-12-30, Phase 282):** five `REST_FUZZ` rows on `localhost:20143`: `alg_confusion` CRITICAL
+> (`control=401;forged=200`), `cipher_weak` HIGH (`NULL-SHA256`), `hsts_missing` MEDIUM, `tls_downgrade_accepted` LOW
+> (`TLSv1.1`) and `http_creds` MEDIUM (an endpoint row only). **Without a valid token (no `--auth-bearer`),
+> `alg_confusion` and `hsts_missing` disappear and nothing reports an error.** Without `REQUESTS_CA_BUNDLE` the
+> fuzzer's request fails certificate verification, logs a warning and records a `probe_skipped` INFO row, and the same two
+> rows are lost. Two side rows for the host name `localhost:20143` (a `CLOSED` row and a `BEARER_TOKEN` INFO row) are expected
+> and can be ignored. Before Phase 282 this block expected only `http_creds`: the fixture had no TLS listener and `/probe` accepted every token.
 
 **Available endpoints:**
 
 - `GET /openapi.json` — Minimal OpenAPI 3.0 spec with `http://localhost:20100` server URL and a bearer security scheme with global `security` (spec-level `http_creds`)
 - `GET /.well-known/jwks.json` — Exposes RS256 public key for alg-confusion probe
-- `GET /probe` — Accepts any `Authorization: Bearer <token>` without algorithm verification (always returns 200 OK, so the fuzzer's bad-signature control is accepted too and no `alg_confusion` row is written)
+- `GET /token` — Issues a valid RS256 token signed by the app's key (not in the OpenAPI spec, on purpose)
+- `GET /probe` — Returns 200 for an RS256 token signed by the app's key and for an HS256 token keyed with the public key PEM (the deliberate flaw); returns 401 for every other token, which is the control the fuzzer needs
+- `fuzz-target-tls` on port 20143 — nginx TLS front with `NULL-SHA256`, TLS 1.0/1.1 and its own certificate (`certs/fuzz-target.crt`)
 
 > **Lab note:** `lab.sh` requires no `ALL_PROFILES` edit for this profile —
 > `_derive_all_profiles()` discovers `fuzz-target` dynamically from `docker-compose.yml`
@@ -899,7 +980,7 @@ and in the Hardware Inventory table on the dashboard's CBOM page, but do not aff
 | Host Port  | Service       | Protocol | Purpose                                  | Expected Finding                                |
 |------------|---------------|----------|------------------------------------------|-------------------------------------------------|
 | 20221      | hwcompat-ssh  | SSH      | OpenSSH banner → unrecognized pattern    | vendor=Unknown, fingerprint_method=ssh_banner   |
-| 20222      | hwcompat-http | HTTP     | nginx with HPE-iLO5 mgmt headers         | vendor=HPE, model=iLO5, fingerprint_method=http_mgmt (only when served on 443/8443/8080/80; see below) |
+| 20222      | hwcompat-http | HTTP     | nginx with HPE-iLO5 mgmt headers         | vendor=HPE, model=iLO5, fingerprint_method=http_mgmt (only when served on 443/8443/8080/80; set `HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80` and see "Scan the HTTP service" below) |
 | 20223/udp (and 161/udp) | hwcompat-snmp | SNMP/UDP | Net-SNMP serving Cisco IOS sysDescr OID  | vendor=Cisco, fingerprint_method=snmp, confidence=medium |
 
 **Start:**
@@ -907,6 +988,43 @@ and in the Hardware Inventory table on the dashboard's CBOM page, but do not aff
 ```bash
 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 ```
+
+**Scan the HTTP service (HPE iLO5).** The scanner probes HTTP management only on ports 443, 8443, 8080 and 80, so
+the default host port 20222 never produces the HPE row. Publish `hwcompat-http` on loopback port 80 with the
+opt-in variable `HWCOMPAT_HTTP_HOST_PORT` (default `20222`; the value goes into the compose port mapping, so
+`127.0.0.1:80` binds loopback only, and a bare `80` would publish the page on every interface). Check first that
+nothing else listens on port 80:
+
+```bash
+lsof -nP -iTCP:80 -sTCP:LISTEN
+HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
+```
+
+Scan ports 80 and 20221 together, with **SNMP off**:
+
+```yaml
+# config-hwcompat-http.yaml
+assessment: {name: "hwcompat http", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [80, 20221]}
+connectors:
+  enable_email: false
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep", db_path: "./hwcompat-out/q.db"}
+```
+
+```bash
+quirk --config config-hwcompat-http.yaml
+```
+
+Measured result: one hardware row on **port 20221**, `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`,
+`confidence=high`, `pqc_status=partial`, plus a HIGH "Plaintext HTTP service detected" finding on port 80. The row
+carries the SSH port because hardware fingerprinting runs only for hosts that have an SSH endpoint; port 80 supplies
+the identity. With `ports_tls: [80]` alone there is no hardware row. Do not add `--enable-snmp` here: with SNMP on, the
+HPE row takes the Cisco firmware `15.2(4)M3` from `hwcompat-snmp`, which is wrong for an iLO. That is scanner
+behaviour, recorded and not fixed. On the default port 20222 no scan returns the HPE row.
 
 **SNMP scan command (v2c):** point a config at `127.0.0.1` (as in §3.1) and add `--enable-snmp`.
 `--enable-snmp` probes each scanned host on **UDP 161** — the scanner hardcodes that port — so it reaches
@@ -962,7 +1080,7 @@ connectors:
 **Expected scanner findings:**
 
 - **hwcompat-ssh (port 20221):** `vendor=Unknown`, `fingerprint_method=ssh_banner`, `confidence=low`, `pqc_status=unknown` — the generic OpenSSH banner does not match any vendor pattern in `HARDWARE_MATRIX`; `vendor=Unknown` rows are never suppressed (D-06)
-- **hwcompat-http (port 20222):** `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`, `pqc_status=partial` — nginx serves `X-Device-Model: HPE-iLO5` and `Server: iLO/5.0` headers matching the HPE iLO5 HARDWARE_MATRIX entry. The scanner's HTTP management probe only tries ports 443, 8443, 8080 and 80, so a scan does not reach the simulator on host port 20222; these values appear when the same headers are served on one of those ports. Check the headers directly with `curl -i http://localhost:20222/`
+- **hwcompat-http (published on 80 via `HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80`; the row is on port 20221):** `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`, `pqc_status=partial` — nginx serves `X-Device-Model: HPE-iLO5` and `Server: iLO/5.0` headers matching the HPE iLO5 HARDWARE_MATRIX entry. The scanner's HTTP management probe only tries ports 443, 8443, 8080 and 80, so a scan does not reach the simulator on the default host port 20222; these values appear in the documented scan above, on the SSH endpoint's row (port 20221). Check the headers directly with `curl -i http://localhost:20222/`
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v2c path:** `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=medium`, `pqc_status=partial`, `snmp_version="v2c"` — the vendor comes from the sysDescr text (`"Cisco IOS Software"`); the sysObjectID is stored in `snmp_sysobjectid` but is not used for the vendor match
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 auth+priv path (Phase 139):** same vendor/model match, plus `snmp_version="v3 auth+priv"`, `snmp_auth_protocol="SHA"`, `snmp_priv_protocol="AES"` when a valid `quirkv3user` credential is configured; a scan with wrong v3 credentials against this container yields `snmp_version="v3-failed-fell-back"` (D-03) rather than silently reporting v2c
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 authNoPriv path (Phase 261):** same vendor/model match, plus `snmp_version="v3 authNoPriv"`, `snmp_auth_protocol="SHA"` and no `snmp_priv_protocol` when the `quirkv3authonly` credential is configured. The dashboard Hardware tab shows an amber `v3 authNoPriv` badge. Requesting `quirkv3user` without its priv key is refused by the agent, and yields `snmp_version="v3-failed-fell-back"` with the v2c fallback still identifying Cisco; a refusal is never reported as a v3 session
@@ -1171,8 +1289,11 @@ HIGH finding on the report and on the dashboard Findings and Identity pages, tit
 alice's SHA-1 signature gives `S/MIME certificate uses a weak signature hash` (her RSA-1024 key is carried in
 the same finding's algorithm field, not raised as a second finding), and bob's RSA-1024 key gives `S/MIME certificate uses
 undersized RSA key`. The finding names the user's distinguished name (sanitised), which appears in client
-deliverables. These titles are derived from the scanner's source; the live profile was not re-run for
-Phase 256 (unverified-live). S/MIME
+deliverables. Measured live 2026-12-30 (Phase 282, `smime` profile, scanning `ldap://localhost:38900`):
+alice is HIGH `S/MIME certificate uses a weak signature hash` (sha1, RSA-1024), bob is HIGH
+`S/MIME certificate uses undersized RSA key` (RSA-1024, sha256 signature), and carol gives no row. If
+you also list 38900 in `scan.ports_tls`, the TLS probe of that plaintext LDAP port adds one INFO
+`Informational protocol observation`. S/MIME
 endpoints count toward the Identity scoring domain, and their key algorithm (RSA) is recorded in the CBOM as
 an algorithm component. No IMAP traffic, no mailbox access (privacy invariant, enforced
 by the SMIME-08 AST gate). Idempotent — the seed sidecar uses `ldapadd -c` and swallows exit code
@@ -1238,12 +1359,12 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-adcs`
 
 The `postgres-tls` profile ships a standalone PostgreSQL 16.6 instance with STARTTLS forced to
 weak, non-PFS RSA key-exchange ciphers (`AES128-SHA:AES256-SHA`, TLS 1.2 only) and a self-signed
-RSA-2048 certificate — a dedicated target for sslyze's `POSTGRES` STARTTLS probe, separate from
-the `database` profile's plaintext-only `postgres-ssl-off` target.
+RSA-2048 certificate, separate from the `database` profile's plaintext-only `postgres-ssl-off` target.
+QUIRK has no PostgreSQL STARTTLS probe, so it reaches this server only through the DB connector.
 
 | Port  | Service       | Image        | Expected Finding                                              | Severity |
 |-------|---------------|--------------|-----------------------------------------------------------------|----------|
-| 39432 | postgres-tls  | postgres:16.6 | With the DB connector configured: a `POSTGRESQL` row, `PostgreSQL/ssl-enforced` or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` — the weak ciphers and RSA-2048 certificate are not observed (see below) | none / HIGH |
+| 39432 | postgres-tls  | postgres:16.6 | With the DB connector configured: a `POSTGRESQL` endpoint row, `PostgreSQL/plaintext-connections-allowed (1 non-SSL)` — the weak ciphers and RSA-2048 certificate are not observed (see below) | HIGH |
 
 **Start:**
 
@@ -1264,9 +1385,9 @@ missing bind-mount source into a directory, the failure mode `lab.sh`'s cert hel
 **What QUIRK observes:** QUIRK has no PostgreSQL STARTTLS probe (its only sslyze STARTTLS use is the email
 scanner), so it never sees this profile's cipher suites, protocol version or certificate. With
 `connectors.enable_db: true`, `pg_targets: ["127.0.0.1:39432"]` and the lab credentials (`chaos` / `chaos`),
-the DB connector records SSL posture only: one `POSTGRESQL` row, `PostgreSQL/ssl-enforced` (no severity) or
-`PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH), depending on whether any non-SSL backend exists
-when the scan runs. Treat the weak-TLS settings as a fixture for manual probing, for example
+the DB connector records SSL posture only: one `POSTGRESQL` endpoint row, `PostgreSQL/plaintext-connections-allowed (1 non-SSL)` (HIGH),
+measured on 2026-12-30. The server accepts plaintext sessions (the image's default `pg_hba.conf` applies) and the connector connects with
+`sslmode="disable"`, so its own session is the non-SSL backend. The row sits on the endpoint and is not in the findings JSON; the dashboard view is unchecked. Treat the weak-TLS settings as a fixture for manual probing, for example
 `openssl s_client -starttls postgres -connect localhost:39432`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
@@ -1276,8 +1397,8 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
 ### 3.28 redis-tls Profile (first released in 5.0.0 — Phase 89 LAB-02)
 
 The `redis-tls` profile ships a standalone Redis 7.4.1 instance with a TLS listener forced to
-weak RSA key-exchange ciphers (`tls-ciphers` lists `DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2
-only; the pinned image negotiates only `AES128-SHA` and `AES256-SHA`, not 3DES) alongside a plaintext
+weak RSA key-exchange ciphers (`tls-ciphers` lists `AES128-SHA:AES256-SHA`, TLS 1.2
+only; the pinned image offers no 3DES, so the config no longer lists it) alongside a plaintext
 listener — a dedicated broker-scanner target separate from the `broker` profile's combined
 Kafka/RabbitMQ/Redis stack.
 
@@ -1315,7 +1436,7 @@ dedicated broker-scanner target separate from the `broker` profile's combined st
 |-------|------------|--------------------|---------------------------------------------------------------------|----------|
 | 39092 | kafka-tls  | apache/kafka:3.9.0 | Plaintext Kafka listener detected                                | HIGH     |
 | 39093 | kafka-tls  | apache/kafka:3.9.0 | Weak cipher suite on broker TLS endpoint (RSA-KX, no PFS)        | HIGH     |
-| 39093 | kafka-tls  | apache/kafka:3.9.0 | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=kafka-tls.chaos.local`) — oracle target, see below | MEDIUM |
+| 39093 | kafka-tls  | apache/kafka:3.9.0 | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=kafka-tls.chaos.local`), only with `scan.ports_tls: [39093]`, see below | MEDIUM |
 
 **Start:**
 
@@ -1327,9 +1448,12 @@ PROFILE_ARGS="--profile kafka-tls" ./lab.sh up
 `lab.sh` generates this profile's certificate on first run; `make -C labs/kafka-tls certs` regenerates it by hand.
 
 **Expected scanner findings:** `broker_scanner.py`'s Kafka probe returns 1 HIGH
-plaintext-listener finding on port 39092 and 1 HIGH weak-cipher finding on port 39093. The oracle also expects 1 MEDIUM
-RSA-2048-certificate finding on port 39093, but the broker probe does not emit it: the RSA-certificate rule applies only to
-endpoints of protocol `TLS`, not `KAFKA-TLS`, so that finding would have to come from the generic TLS scan (`scan.ports_tls`), which this guide has not run against this port.
+plaintext-listener finding on port 39092 and 1 HIGH weak-cipher finding on port 39093 (cipher `TLS_RSA_WITH_AES_128_CBC_SHA`, `tls_suite_check=weak`).
+The MEDIUM RSA-2048-certificate finding comes from the generic TLS scan, not the broker probe: the RSA-certificate rule applies only to
+endpoints of protocol `TLS`, not `KAFKA-TLS`. Measured on 2026-12-30 with `scan.ports_tls: [39093]`, the generic row (host `127.0.0.1`) adds
+`TLS certificate is self-signed` (HIGH), `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM) and `Legacy TLS cipher suites accepted` (LOW), so that config returns 5 findings and the broker probe alone returns 2.
+Before Phase 282 the config mounted at a path the image never reads, so the broker ran in plaintext and none of the TLS rows existed;
+the healthcheck now probes the TLS listener, so an ignored config goes unhealthy.
 These ports are not the Kafka defaults (9092/9093), so set
 `connectors.broker_targets` to `localhost:39092` and `localhost:39093` as in §3.19.
 
@@ -1384,12 +1508,13 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-oqs-nginx`
 
 The `grpc-tls` profile ships a minimal Go gRPC server (`grpc-go`, ALPN `h2`) with a self-signed
 RSA-2048 certificate and Go's default TLS 1.2+ configuration (modern ECDHE-RSA / forward-secret
-cipher suites — no weak-cipher finding expected here, only the RSA-2048 certificate finding).
+cipher suites — no weak-cipher finding expected here; the certificate findings are the HIGH self-signed one and the MEDIUM RSA-2048 one).
 D-03 empirical gate confirmed sslyze negotiates the ALPN `h2` endpoint successfully via a direct
 TLS probe.
 
 | Port  | Service   | Image                                | Expected Finding                                                       | Severity |
 |-------|-----------|----------------------------------------|----------------------------------------------------------------------------|----------|
+| 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | `TLS certificate is self-signed` (subject and issuer both `CN=grpc-tls.chaos.local`) | HIGH |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=grpc-tls.chaos.local`) | MEDIUM |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | TLS 1.2/1.3 ciphers — Go defaults (ECDHE-RSA, forward secrecy)          | Informational |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | TLS 1.3 key exchange negotiates `X25519MLKEM768` (hybrid ML-KEM, Go >= 1.24 default); QUIRK records `pqc-hybrid-detected` and `pqc_hybrid_endpoint_count = 1` | Informational |
@@ -1403,8 +1528,8 @@ PROFILE_ARGS="--profile grpc-tls" ./lab.sh up
 `labs/grpc-tls/certs/grpc-tls.{key,crt}` are auto-generated on first `up` — no manual
 cert-generation step is required (same gitignored-certs shape as the `email` profile).
 
-**Expected scanner findings:** sslyze's direct TLS probe on 39443 returns 1 MEDIUM RSA-2048
-certificate finding; TLS 1.2/1.3 cipher enumeration is informational only (Go's defaults are
+**Expected scanner findings:** sslyze's direct TLS probe on 39443 returns 1 HIGH self-signed certificate
+finding and 1 MEDIUM RSA-2048 certificate finding (measured 2026-12-30, Phase 282); TLS 1.2/1.3 cipher enumeration is informational only (Go's defaults are
 modern, forward-secret). Port 39443 is not in the default TLS port list, so add it to `scan.ports_tls`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-grpc-tls`
@@ -1712,7 +1837,7 @@ docker ps --format '{{.Names}}\t{{.Ports}}'
 
 ## 5. Complete Port Reference
 
-Every host port a compose service publishes (80 port/protocol pairs across all profiles), sorted by port number. A port appears here only if `docker-compose.yml` publishes it:
+Every host port a compose service publishes (81 port/protocol pairs across all profiles), sorted by port number. A port appears here only if `docker-compose.yml` publishes it:
 
 | Port      | Service                    | Profile          | Expected Finding                                                                              |
 |-----------|----------------------------|------------------|-----------------------------------------------------------------------------------------------|
@@ -1760,7 +1885,8 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 20005     | registry                   | registry         | OUTDATED_CRYPTO_LIB                                                                           |
 | 20006     | gitea                      | source           | SOURCE rows with bundled rule ids (quirk.python.weak-hash.md5, quirk.go.weak-cipher.des, quirk.java.ecb-mode, ...) |
 | 20022     | ssh-weak                   | ssh-weak         | SSH_WEAK_ALGORITHMS                                                                           |
-| 20100     | fuzz-target                | fuzz-target      | http_creds MEDIUM (no alg_confusion: /probe accepts every token; no hsts_missing: plain HTTP)    |
+| 20100     | fuzz-target                | fuzz-target      | http_creds MEDIUM on plain HTTP (no hsts_missing there); the REST fuzzer run is on 20143       |
+| 20143     | fuzz-target-tls            | fuzz-target      | alg_confusion CRITICAL, cipher_weak HIGH, hsts_missing MEDIUM, tls_downgrade_accepted LOW, http_creds MEDIUM (needs a token and the CA bundle, see §3.21) |
 | 20221     | hwcompat-ssh               | hwcompat         | vendor=Unknown (SSH banner)                                                                   |
 | 20222     | hwcompat-http              | hwcompat         | vendor=HPE model=iLO5 (HTTP mgmt), only on a probed port (see §3.22)                          |
 | 20223/udp | hwcompat-snmp              | hwcompat         | vendor=Cisco fingerprint_method=snmp confidence=medium                                        |
@@ -1776,16 +1902,16 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 26379     | redis-broker (plain)       | broker           | Plaintext Redis listener (no auth)                                                            |
 | 26380     | redis-broker (TLS)         | broker           | Weak cipher suite on broker TLS endpoint                                                      |
 | 28200     | vault-30                   | vault            | PKI/auth/transit DAR audit                                                                    |
-| 29000     | minio (moto)               | storage-s3       | S3/unencrypted HIGH (unencrypted-bucket)                                                      |
+| 29000     | s3 (moto)                  | storage-s3       | S3/unencrypted HIGH (unencrypted-bucket)                                                      |
 | 29092     | kafka-broker (plain)       | broker           | Plaintext Kafka listener detected                                                             |
 | 29093     | kafka-broker (TLS)         | broker           | Weak cipher suite on broker TLS endpoint                                                      |
 | 30025     | postfix-email (SMTP)       | email            | STARTTLS-downgrade MEDIUM + weak-cipher HIGH                                                  |
-| 30110     | dovecot-email (POP3)       | email            | POP3-STARTTLS (TLS 1.3 — no weak-cipher)                                                      |
-| 30143     | dovecot-email (IMAP)       | email            | IMAP-STARTTLS (TLS 1.3 — no weak-cipher)                                                      |
+| 30110     | dovecot-email (POP3)       | email            | POP3-STARTTLS (TLS 1.3; weak-cipher HIGH)                                                    |
+| 30143     | dovecot-email (IMAP)       | email            | IMAP-STARTTLS (TLS 1.3; weak-cipher HIGH)                                                    |
 | 30465     | postfix-email (SMTPS)      | email            | Weak cipher suite on email TLS endpoint                                                       |
 | 30587     | postfix-email (submission) | email            | Weak cipher suite on email TLS endpoint                                                       |
-| 30993     | dovecot-email (IMAPS)      | email            | IMAPS (TLS 1.3 — no weak-cipher)                                                              |
-| 30995     | dovecot-email (POP3S)      | email            | POP3S (TLS 1.3 — no weak-cipher)                                                              |
+| 30993     | dovecot-email (IMAPS)      | email            | IMAPS (TLS 1.3; weak-cipher HIGH)                                                            |
+| 30995     | dovecot-email (POP3S)      | email            | POP3S (TLS 1.3; weak-cipher HIGH)                                                            |
 | 38900     | smime-openldap             | smime            | S/MIME weak signature hash (alice) HIGH; undersized RSA key (bob) HIGH                        |
 | 38910     | adcs-openldap              | adcs             | AD CS weak CA signature hash HIGH; ESC1 template HIGH; coverage-gap INFO                      |
 | 39092     | kafka-tls (PLAINTEXT)      | kafka-tls        | Plaintext Kafka listener detected HIGH                                                        |

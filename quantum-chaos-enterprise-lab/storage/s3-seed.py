@@ -14,7 +14,7 @@ Usage:
            (validates the scanner's HIGH S3/unencrypted finding path)
 
 Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (default: the lab's
-historical minioadmin/minioadmin). Region is us-east-1. moto keeps state in memory,
+throwaway labaccess/labsecret pair). Region is us-east-1. moto keeps state in memory,
 so this must re-run on every `up`; it is idempotent (an existing bucket is fine).
 """
 
@@ -73,8 +73,8 @@ def main(argv):
     client = boto3.client(
         "s3",
         endpoint_url=endpoint,
-        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "minioadmin"),
-        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "minioadmin"),
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "labaccess"),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "labsecret"),
         region_name="us-east-1",
     )
     try:

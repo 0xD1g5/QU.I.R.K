@@ -24,7 +24,7 @@ These services have **no profile tag** in `docker-compose.yml` — Compose bring
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
-| 443 | tls-modern | TLS | MODERN_TLS | TLS 1.3 typically negotiates |
+| 443 | tls-modern | TLS | MODERN_TLS | TLS 1.3 typically negotiates. `MODERN_TLS` is a lab label. Measured 2026-12-30 (127.0.0.1, `scan.ports_tls: [443]`): TLSv1.3, `TLS certificate issued by untrusted CA` (MEDIUM), `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM), and no `Legacy TLS cipher suites accepted` finding. The service mounts `nginx/core-modern/nginx.conf` (ECDHE with GCM or ChaCha20 only), so AES128-SHA is refused and ECDHE-RSA-AES256-GCM-SHA384 is accepted |
 | 8443 | tls-legacy | TLS | LEGACY_TLS | May negotiate TLS 1.2 on modern OpenSSL |
 | 9443 | tls-expired | TLS | CERT_EXPIRED_OR_EXPIRING | Cert validity failure/near-expiry datapoint |
 | 10443 | tls-selfsigned | TLS | CERT_SELFSIGNED | Untrusted/self-signed datapoint |
@@ -139,7 +139,7 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 
 ## Profile: pki
 
-*step-ca-issued mTLS gateway. The `pki` profile starts `whoami` itself and needs no other profile.*
+*mTLS gateway on a placeholder step-ca certificate set. The `pki` profile starts `whoami` itself and needs no other profile.*
 
 ```bash
 PROFILE_ARGS="--profile pki" ./lab.sh up
@@ -149,7 +149,10 @@ PROFILE_ARGS="--profile pki" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
-| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | step-ca-issued mTLS gateway; proxies to whoami (started by the pki profile). |
+| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | mTLS gateway; proxies to whoami (started by the pki profile). Measured 2026-12-30 by an IP-target scan of `127.0.0.1` with `scan.ports_tls: [17443]`, fresh checkout and again after the profile's `down -v` (the default placeholder set): TLSv1.3, `mTLS required` (INFO, `tls_blocker_reason=MTLS_REQUIRED`), `TLS certificate issued by untrusted CA` (MEDIUM), `TLS certificate uses quantum-vulnerable ECDSA key` (MEDIUM). A client with no certificate gets `400 No required SSL certificate was sent`, never the `whoami` body. |
+| 17443 | mtls-stepca-gateway (after `./scripts/phaseC_stepca_issue.sh`) | TLS 1.2/1.3 | MTLS_STEPCA | Same scan with the 24-hour certs issued from a running step-ca (also unchanged after `down -v`): `mTLS required` (INFO), `TLS certificate expiring within 30 days` (MEDIUM), `TLS certificate issued by untrusted CA` (MEDIUM), `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM), `Legacy TLS cipher suites accepted` (LOW). Once the leaf expires, `./lab.sh certs` replaces the set with the placeholder set, but a running gateway keeps serving the expired leaf until it is recreated: `docker compose -p chaoslab --profile pki up -d --force-recreate mtls-stepca-gateway` (`lab.sh` prints this command when it replaces a set). |
+
+> **Why an IP scan reaches the server (2026-12-30):** the scanner sends no SNI for an IP target, so the earlier default server with `ssl_reject_handshake on` rejected every handshake and the scan returned only an INFO finding. That server is removed; the one remaining server has `ssl_verify_client on`. The four cloud gateways (localstack-tls and the three azurite gateways) still carry the reject server; they are out of scope for this change.
 
 ---
 
@@ -169,8 +172,8 @@ PROFILE_ARGS="--profile jwt" ./lab.sh up
 | 20004 | jwt-algnone | none | CRITICAL "JWKS key declares alg:none" | none recorded (empty `k`; stored key size is NULL, measured 2026-11-17) | The key declares alg none; its `k` member is empty, and rule 1 wins first in any case (Phase 238 D-02 rule 1) |
 
 **Scanner validation command:** the JWT scanner reads its targets from `connectors.jwt_targets`,
-not from `--targets-file` (see `docs/chaos-lab.md` section 3.6). Put this in the config file you
-scan with:
+not from `--targets-file` (see `docs/chaos-lab.md` section 3.6). Put this fragment in the config
+file you scan with:
 
 ```yaml
 connectors:
@@ -213,7 +216,7 @@ PROFILE_ARGS="--profile registry" ./lab.sh up
 
 **Scanner validation command:** container scanning is config-driven — there is no
 `--container` flag. Set `connectors.enable_container: true` and
-`connectors.container_targets` in `config.yaml`:
+`connectors.container_targets` in `config.yaml` (a fragment, not a whole config):
 ```yaml
 connectors:
   enable_container: true
@@ -382,11 +385,15 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 > **Profile name note:** The Docker Compose profile is `dnssec` (compose is the source of truth). The v3 oracle used the service name `bind9` — that was a drift error, corrected here.
 
 The lab serves one parent zone, `chaos.local`, and four signed or unsigned child zones from
-`bind9/zones.conf`. The zone files under `bind9/zones/` are written by `bind9/generate-zones.sh`
-when the image is built, with fresh keys each time, so **key tags change on every regeneration and
-no oracle quotes one**. A container that is already running keeps the zones it was built with:
-rebuild the image (`./lab.sh up --build`, or `docker compose --profile dnssec up -d --build`) to
-pick up new zones. `tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline.
+`bind9/zones.conf`. The zone files under `bind9/zones/` are committed and the image copies them;
+`bind9/generate-zones.sh` is run by hand, and only a manual run writes new zones with fresh keys, so
+**key tags change on every regeneration and no oracle quotes one**. (Correction of 2026-12-30: this
+paragraph used to say the zones are generated when the image is built, with new key tags on every
+rebuild. They are not: a rebuild copies the committed files.) A container that is already running keeps
+the zones it started with: rebuild the image (`./lab.sh up --build`, or
+`docker compose --profile dnssec up -d --build`) after you regenerate them.
+`tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline. Apple silicon runs the
+BIND image under amd64 emulation.
 
 | Zone | Algorithm | Algorithm ID | Denial of existence | DS in `chaos.local` | Expected Finding (dashboard title) | Severity |
 |------|-----------|-------------|---------------------|---------------------|-----------------------------------|----------|
@@ -403,7 +410,7 @@ pick up new zones. `tests/test_lab_dnssec_zones_276.py` checks the committed zon
 finding: `safe.chaos.local` stays the clean baseline above, and the readiness score does not move.
 
 **Scanner validation command:** DNSSEC scanning is config-driven — there is no DNSSEC target flag,
-and `--targets-file` does not feed it. Set these keys in the scan config (without
+and `--targets-file` does not feed it. Add this fragment to the scan config (without
 `dnssec_resolver` every query goes to port 53, not to the lab's 15353):
 ```yaml
 connectors:
@@ -433,6 +440,33 @@ quirk --config config.yaml
 
 **What this lab does and does not prove about DS (D-27).** The lab's single BIND server hosts the parent `chaos.local` and every child, so it shows the DS findings (`SHA1 DS`, `DS MISMATCH`) end to end but is **not** the proof that the scanner reads DS from the parent zone: the same server would answer a DS query asked of the child's own name too. The proof is the unit tests with a separate parent and child server, `tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone` and `::test_ds_at_the_child_is_never_used`.
 
+**Correction of 2026-12-30 (Phase 282, ORACLE-07): the lab can now prove it.** The paragraph above is right about `bind9-dnssec` and its host scan on 15353, where `ds_queried` and `ns_queried` are both `127.0.0.1`. The same profile also starts separate servers, so a scan shows where DS is read:
+
+| Address | Service | Holds |
+|---------|---------|-------|
+| 10.90.0.10 | `dnssec-parent` | `chaos.local` only: NS, glue at 10.90.0.11 and the DS records (weak: SHA-1, safe and broken: SHA-256; none for unsigned) |
+| 10.90.0.11 | `dnssec-child` | `weak`, `safe`, `broken` and `unsigned` `.chaos.local`, with no DS records |
+| 10.90.0.12 | `dnssec-resolver` | no zone; forwards `chaos.local` to the parent (the scan's `dnssec_resolver`) |
+| 10.90.0.20 | `dnssec-prober` | the sensor image from `sensor.Dockerfile`; the scan runs from here |
+
+None publishes a host port: the scanner sends every query to one port, so a host port cannot reach two servers, and the scan runs inside the network. The prober writes its report and database to `/tmp/out` inside the container and mounts nothing at `quirk-output`.
+
+```bash
+PROFILE_ARGS="--profile dnssec" ./lab.sh up
+docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /scan-config.yaml
+```
+
+**Expected (in-network scan, live run of 2026-12-30, evidence `282-evidence/06-dnssec-after.txt`):** the same five findings as the host scan, and no other DNSSEC finding. Every DNSSEC row for `weak`, `safe` and `broken` records `ds_parent_zone=chaos.local`, `ds_queried=10.90.0.10` (the parent) and `ns_queried=10.90.0.11` (the child), so the scanner asks the parent for DS and the child for everything else:
+
+| Zone | `ns_queried` | `ds_queried` | `chain_valid` | Finding |
+|------|--------------|--------------|---------------|---------|
+| weak.chaos.local | 10.90.0.11 | 10.90.0.10 | true | `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: SHA1 DS` HIGH, `DNSSEC: NSEC` MEDIUM |
+| safe.chaos.local | 10.90.0.11 | 10.90.0.10 | true | none |
+| broken.chaos.local | 10.90.0.11 | 10.90.0.10 | false (`chain_broken_at` is the child) | `DNSSEC: DS MISMATCH` HIGH |
+| unsigned.chaos.local | 10.90.0.11 | none (no DS asked) | none | `DNSSEC: NONE` HIGH |
+
+`weak.chaos.local` also gets a CLOSED row on port 443 (`CLOSED: UNREACHABLE`), because a scan config needs a target and the lab serves no TLS there. A control `dig +norec` for DS asked of the child server (10.90.0.11) returns no answer for `weak`, `safe` and `broken`, while the parent (10.90.0.10) returns the DS record (`06-ds-control.txt`); that is why a DS read from the child would find none. The split zones are in `bind9-split/zones/`, written by `bind9-split/generate-zones.sh`, separate from `bind9/zones/`. The prober image is built from the repo checkout: rebuild it (`docker compose -p chaoslab --profile dnssec build dnssec-prober`) after you change the scanner. `lab.sh up` warns when that image is older than the newest commit under `quirk/` (added in Phase 282; `tests/test_lab_prober_stale_282.py`).
+
 **A zone that answers SERVFAIL is not an unsigned zone (Phase 257).** Only a DNSKEY answer with
 rcode NOERROR and no DNSKEY record is an unsigned zone, so only `unsigned.chaos.local` may give
 `DNSSEC: NONE`. A zone whose nameserver answers SERVFAIL, REFUSED or NXDOMAIN (or does not answer)
@@ -442,7 +476,7 @@ per-target error row (port 0, protocol `ERROR`), which both surfaces show as an 
 DNSSEC phase is skipped with reason `unexpected-response` (one `ADVISORY` row; the report shows the
 INFO "Connector skipped — no target answered" and the dashboard shows no finding).
 
-**Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
+**Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec); the split servers publish none (10.90.0.10, .11, .12 and the prober at .20, on port 53 inside the network)
 
 ---
 
@@ -462,7 +496,7 @@ PROFILE_ARGS="--profile saml" ./lab.sh up
 | 8080 | simplesamlphp | SHA-1 algorithm URI | SHA-1 algorithm URI detected in SAML metadata | HIGH |
 
 **Scanner validation command:** SAML scanning is config-driven — the scanner reads
-`connectors.saml_targets`, not a targets file. Set these keys in the scan config:
+`connectors.saml_targets`, not a targets file. Add this fragment to the scan config:
 ```yaml
 connectors:
   enable_saml: true
@@ -613,7 +647,7 @@ PROFILE_ARGS="--profile database" ./lab.sh up
 | 25432 | postgres-ssl-off | PostgreSQL 15 | POSTGRESQL | partial | none | `protocol=POSTGRESQL, service_detail=PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) | `pg_stat_ssl` shows non-SSL connections; db_connector.py L137 |
 | 23306 | mysql-ssl-off | MySQL 8 | MYSQL | OFF | none | DB_MYSQL_SSL_OFF → `protocol=MYSQL, service_detail=MySQL/ssl-off` (HIGH) | `SHOW STATUS LIKE 'Ssl_cipher'` empty; db_connector.py L227 |
 
-Connector config for this profile (the database is set explicitly because the default is `postgres`; MySQL needs PyMySQL>=1.2.4):
+Connector config fragment for this profile (the database is set explicitly because the default is `postgres`; MySQL needs PyMySQL>=1.2.4):
 
 ```yaml
 connectors:
@@ -924,7 +958,7 @@ table above carries measured finding TITLES, not just counts.
 
 **Phase 220 (2026-10-01, D-01R): .50 now runs moto, not MinIO, and is HIGH:1.** MinIO's images
 became unpullable from every channel, so the lab's S3 services run `motoserver/moto:5.2.3`
-(Apache-2.0) under their historical MinIO-era names. moto has no web console, so the second
+(Apache-2.0). They kept their MinIO-era names until Phase 282 renamed them. moto has no web console, so the second
 plaintext-HTTP HIGH (MinIO's :9001 console) is gone. :9001 now reads as an INFO "Informational
 protocol observation" before Phase 256; since then a closed port yields no finding, so :9001 and every
 other closed port in `ports_tls` add nothing to a count. The `.50` row above is a
@@ -986,7 +1020,7 @@ resolver, and a connector aimed at a host that cannot answer yields silence or a
 
 ## Profile: storage-s3
 
-*S3-compatible server: moto (`motoserver/moto:5.2.3`, Apache-2.0) since Phase 220 D-01R, MinIO before. The `minio`/`minio-seed` service names and `minioadmin` creds are historical. `storage/s3-seed.py` (boto3) creates `encrypted-bucket` (SSE-S3) + `unencrypted-bucket` (no SSE) for STOR-01. MinIO's :9001 console is gone, so the profile publishes 29000 only.*
+*S3-compatible server: moto (`motoserver/moto:5.2.3`, Apache-2.0) since Phase 220 D-01R, MinIO before. Renamed 2026-12 (Phase 282): the services were `minio` and `minio-seed` and the credentials `minioadmin`; they are now `s3`, `s3-seed`, `labaccess` and `labsecret`. `storage/s3-seed.py` (boto3) creates `encrypted-bucket` (SSE-S3) + `unencrypted-bucket` (no SSE) for STOR-01. MinIO's :9001 console is gone, so the profile publishes 29000 only.*
 
 ```bash
 PROFILE_ARGS="--profile storage-s3" ./lab.sh up
@@ -994,8 +1028,8 @@ PROFILE_ARGS="--profile storage-s3" ./lab.sh up
 
 | Port | Service | Provider | Expected protocol | Encryption Mode | Public Access | KMS Key | Versioning | Expected condition / tag | Notes |
 |-----:|---------|----------|-------------------|-----------------|---------------|---------|------------|--------------------------|-------|
-| 29000 | minio (encrypted-bucket) | moto (S3 API) | S3 | SSE-S3 (AES256) | private | S3-managed | n/a | (no finding) → `protocol=S3, service_detail=S3/sse-s3` | aws_connector.py L257 |
-| 29000 | minio (unencrypted-bucket) | moto (S3 API) | S3 | none | private | none | n/a | `protocol=S3, service_detail=S3/unencrypted` (HIGH) | aws_connector.py L252,263,268 |
+| 29000 | s3 (encrypted-bucket) | moto (S3 API) | S3 | SSE-S3 (AES256) | private | S3-managed | n/a | (no finding) → `protocol=S3, service_detail=S3/sse-s3` | aws_connector.py L257 |
+| 29000 | s3 (unencrypted-bucket) | moto (S3 API) | S3 | none | private | none | n/a | `protocol=S3, service_detail=S3/unencrypted` (HIGH) | aws_connector.py L252,263,268 |
 
 **Reference:** Scanner: `quirk/scanner/aws_connector.py`. Evidence keys: `dar_storage_unencrypted_count`, `dar_storage_aws_managed_count`, `dar_storage_unencrypted_ratio`. Detail in `labs/storage/expected_results.md`.
 
@@ -1023,7 +1057,18 @@ PROFILE_ARGS="--profile vault" ./lab.sh up
 
 ## Profile: email
 
-*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25); live-measured 2026-12-28 (Phase 278-09). Before Phase 278: 3 HIGH + 1 MEDIUM.*
+*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25) email findings; live-measured 2026-12-28 (Phase 278-09) and again 2026-12-30 (Phase 282, lab itself on the standard ports). Before Phase 278: 3 HIGH + 1 MEDIUM.*
+
+**Scanning this profile (Phase 282, ORACLE-05).** The ports in the table below are the lab's defaults; a scan probes only 25, 465, 587, 143, 993, 110 and 995. Start the lab with the seven opt-in variables on loopback, after checking those ports are free (`lsof -nP -iTCP -sTCP:LISTEN`), then scan with `connectors.enable_email: true` and one open port in `scan.ports_tls`, here `[993]` (full config in `docs/chaos-lab.md` §3.18):
+
+```bash
+EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
+```
+
+Measured 2026-12-30: the email findings are the 7 HIGH and 1 MEDIUM above. With `ports_tls: [993]` the generic TLS scanner also reports 993 once (HIGH self-signed certificate, MEDIUM RSA key, LOW legacy suites), so the whole scan totals 8 HIGH, 2 MEDIUM, 1 LOW. `openssl s_client` on 993 completes with both `-tls1_3` and `-tls1_2 -cipher AES128-SHA`, so the compose `OPENSSL_CONF` cap does not limit Dovecot to TLS 1.2. The socat forwarding of the 30xxx ports remains an alternative.
 
 ```bash
 PROFILE_ARGS="--profile email" ./lab.sh up
@@ -1181,7 +1226,7 @@ PROFILE_ARGS="--profile smime" ./lab.sh up
 **Scanner validation command:** S/MIME LDAP discovery is config-driven — there
 is no `--smime-target` / `--smime-base` flag. Set
 `connectors.enable_smime: true`, `connectors.smime_targets` and
-`connectors.smime_search_base` in `config.yaml`:
+`connectors.smime_search_base` in `config.yaml` (a fragment, not a whole config):
 ```yaml
 connectors:
   enable_smime: true
@@ -1194,7 +1239,7 @@ docker compose --profile smime up -d && sleep 10
 quirk --config config.yaml
 ```
 
-**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
+**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. Measured live 2026-12-30 (Phase 282, `282-evidence/08-smime.txt`): alice HIGH "S/MIME certificate uses a weak signature hash" (sha1, RSA-1024), bob HIGH "S/MIME certificate uses undersized RSA key" (RSA-1024, sha256 signature), carol no row. A config that also lists 38900 in `ports_tls` gets one extra INFO "Informational protocol observation" from the TLS probe of the plaintext LDAP port. The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
 
 **Ports:** `38900/tcp` (LDAP) — chosen to avoid 636 (`ldaps` profile) and 389 (`kerberos`/samba-DC profile). LDAPS (38901) intentionally **not** exposed in Phase 79; deferred to Phase 82.
 
@@ -1229,7 +1274,7 @@ PROFILE_ARGS="--profile adcs" ./lab.sh up
 **Scanner validation command:** AD CS discovery is config-driven — there is no `--adcs-target` /
 `--adcs-base` CLI flag. `quirk/config.py`'s `ConnectorsCfg` declares `enable_adcs`, `adcs_targets`
 and `adcs_search_base` (added in Phase 184.2; before that the scanner was unreachable end-to-end).
-It needs the `[adcs]` extra (also part of `[all]`):
+It needs the `[adcs]` extra (also part of `[all]`). Add this fragment to the scan config:
 ```yaml
 connectors:
   enable_adcs: true
@@ -1301,7 +1346,7 @@ PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone. The healthcheck opens a brief local-socket session every 10 s, which can be one of the non-SSL backends counted |
+| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/plaintext-connections-allowed (1 non-SSL)`, severity HIGH, on the endpoint row (measured 2026-12-30, `282-evidence/02-pg-after.txt`); it is not in the findings JSON, and the dashboard view is unchecked | The server accepts plaintext sessions (the image's default `pg_hba.conf` applies) and the connector connects with `sslmode="disable"` (`db_connector.py:145`), so any session it opens proves it: the row is true, not a scanner false positive. `ssl = on`, so the `PostgreSQL/ssl-off` branch is not taken. The count is the non-SSL backends in `pg_stat_ssl` at scan time; the scan's own session is one, and the healthcheck's brief local-socket session (every 10 s) can add another. The connector records SSL posture only, so the weak suites and the certificate are not observed |
 
 **Weak TLS knobs (`labs/postgres-tls/postgresql.conf`):**
 - `ssl_ciphers = 'AES128-SHA:AES256-SHA'` — RSA key exchange, no forward secrecy
@@ -1318,14 +1363,16 @@ database is replaced by `./lab.sh down`, then `PROFILE_ARGS="--profile postgres-
 anonymous volume, so the new container gets an empty one and the named lab volumes stay (live 2026-12-30: database
 `chaos` dropped, unhealthy across a container restart, healthy again after `down` and `up`).
 
-**Reference:** Scanner: sslyze `ProtocolWithOpportunisticTlsEnum.POSTGRES`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
+**Reference:** Scanner: DB connector, `quirk/scanner/db_connector.py`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
+
+**Corrected 2026-12-30 (Phase 282 D-05).** The table row used to offer `PostgreSQL/ssl-enforced` as the first outcome. A live scan returns the plaintext row, and `ssl-enforced` would need a server that refuses plaintext, which this fixture is not. The unused `pg_hba.conf` mount (its rules were `hostssl` only and the image never read the file) is gone.
 
 ---
 
 ## Profile: redis-tls
 
 *Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — RSA key-exchange
-ciphers (3DES is configured but not offered by the pinned image), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
+ciphers (`AES128-SHA`, `AES256-SHA`; the pinned image offers no 3DES), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
 `broker_scanner.py scan_redis_targets()` on host port **39380** (TLS) + **39379** (plaintext).
 Expected total: 2 HIGH findings.*
 
@@ -1335,11 +1382,11 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored (live 2026-12-28); conf lists DES-CBC3-SHA:AES128-SHA:AES256-SHA but 3DES is not negotiated by this image |
+| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored, `tls_suite_check=weak` with both AES suites (live 2026-12-28 and 2026-12-30); the conf lists only `AES128-SHA:AES256-SHA` |
 | 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:39379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
 
 **Weak TLS knobs (`labs/redis-tls/redis.conf` — mirrors `labs/broker/redis/redis.conf`):**
-- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — RSA key exchange (3DES is listed but not negotiated by redis:7.4.1-alpine, live 2026-12-28)
+- `tls-ciphers "AES128-SHA:AES256-SHA"` — RSA key exchange. Phase 282 (ORACLE-04) removed `DES-CBC3-SHA`, which `redis:7.4.1-alpine` never offered (it refuses to start with that suite alone, `282-evidence/02-redis-ciphers.txt`)
 - `tls-protocols "TLSv1.2"` — TLS 1.2 only
 - `tls-auth-clients no` — no client certificate required
 - Both plaintext port 6379 and TLS port 6380 exposed
@@ -1360,28 +1407,43 @@ profile providing an isolated Redis-TLS target (D-02).
 *Phase 89 / LAB-04. Standalone Kafka (apache/kafka:3.9.0) with intentionally weak TLS — RSA
 key-exchange ciphers, TLS 1.2 only. KRaft mode. Scanner probe:
 `broker_scanner.py scan_kafka_targets()` on host port **39092** (PLAINTEXT) and **39093** (TLS).
-Expected total: 2 HIGH + 1 MEDIUM finding.*
+Expected total: 2 HIGH findings from the broker probe; 3 more (HIGH, MEDIUM, LOW) when 39093 is also
+in `scan.ports_tls`.*
+
+**Corrected 2026-12-30 (Phase 282 ORACLE-01).** Until this date the broker ran on the image's default
+config: compose mounted `server.properties` at `/etc/kafka/`, a path the image never reads, so the broker listened in
+plaintext only and port 39093 answered no TLS handshake. A scan before the fix (`282-evidence/02-kafka-before.txt`)
+returned `KAFKA-PLAIN` for both ports and no TLS row. The config now mounts at
+`/mnt/shared/config/server.properties`, uses the `DirectoryConfigProvider` for the PEM files, and sets the
+controller map to `CONTROLLER:PLAINTEXT` with a `PLAINTEXT` inter-broker listener, as the `broker` profile's twin does.
+The healthcheck probes the TLS listener, so a config that is ignored again turns the service unhealthy.
 
 ```bash
 PROFILE_ARGS="--profile kafka-tls" ./lab.sh up
 ```
 
+Measured 2026-12-30 with `connectors.enable_broker: true`, `broker_targets: [localhost:39092, localhost:39093]` and
+`scan.ports_tls: [39093]` (`282-evidence/02-kafka-after.txt`):
+
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:9092`; risk: "Plaintext Kafka listener detected" (HIGH, KAFKA-02); only when the port answers a Kafka ApiVersions request | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
-| 39093 | kafka-tls (SSL) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:9093`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, KAFKA-01) | TLS_RSA_WITH_AES_128/256_CBC_SHA (RSA-KX, no PFS) |
-| 39093 | kafka-tls (cert) | KAFKA-TLS | `protocol=KAFKA-TLS`; risk: "RSA-2048 certificate (quantum-vulnerable)" (MEDIUM, TLS-02) | Self-signed RSA-2048 cert CN=kafka-tls.chaos.local |
+| 39092 | kafka-tls (PLAINTEXT) | KAFKA-PLAIN | `protocol=KAFKA-PLAIN, service_detail=KAFKA-PLAIN:39092`; risk: "Plaintext Kafka listener detected" (HIGH) | broker_scanner.py `scan_one_kafka` / `_detect_kafka_plaintext` |
+| 39093 | kafka-tls (SSL) | KAFKA-TLS | `protocol=KAFKA-TLS, service_detail=KAFKA-TLS:39093`, `tls_suite_check=weak`, cipher `TLS_RSA_WITH_AES_128_CBC_SHA`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH) | Accepted: TLS_RSA_WITH_AES_128_CBC_SHA, TLS_RSA_WITH_AES_256_CBC_SHA (RSA-KX, no PFS) |
+| 39093 | kafka-tls (generic TLS row) | TLS | host `127.0.0.1`; only when `scan.ports_tls` lists 39093: "TLS certificate is self-signed" (HIGH), "TLS certificate uses quantum-vulnerable RSA key" (MEDIUM), "Legacy TLS cipher suites accepted" (LOW) | Self-signed RSA-2048 cert CN=kafka-tls.chaos.local; TLSv1.2 only |
+
+The MEDIUM RSA finding sits on the generic `TLS` row, not on the `KAFKA-TLS` row. Without `ports_tls` the scan returns
+the first two rows (2 HIGH).
 
 **Weak TLS knobs (`labs/kafka-tls/server.properties`):**
 - `ssl.cipher.suites=TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_AES_256_CBC_SHA` — RSA key exchange, no PFS
 - `ssl.enabled.protocols=TLSv1.2` — TLS 1.2 only
-- `ssl.keystore.type=PEM` — PEM keystore (separate crt + key files)
+- `ssl.keystore.type=PEM` — PEM keystore (separate crt + key files, read through `DirectoryConfigProvider`)
 - Both PLAINTEXT listener (9092) and SSL listener (9093) active
 
-**Healthcheck note:** Uses PLAINTEXT port 9092 — avoids needing truststore or client cert.
+**Healthcheck note:** `echo | openssl s_client -connect localhost:9093`. It exits 0 on the TLS listener and 1 on the
+plaintext one (measured inside the container, `282-evidence/02-kafka-healthcheck-proof.txt`: port 9093 exit 0, port 9092 exit 1).
 
-**Image upgrade:** `apache/kafka:3.9.0` (vs `3.7.0` in the `broker` profile). The `broker`
-profile's `kafka-broker` service is **unchanged**.
+**Image:** `apache/kafka:3.9.0` (the `broker` profile's `kafka-broker` service is a separate service).
 
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Config: `labs/kafka-tls/server.properties`. Requirement: LAB-04.
 
@@ -1404,6 +1466,7 @@ PROFILE_ARGS="--profile grpc-tls" ./lab.sh up
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
 | 39443 | grpc-tls | TLS direct | `cert_subject=CN=grpc-tls.chaos.local, key_size=2048`; risk: "RSA-2048 certificate (quantum-vulnerable)" (MEDIUM, TLS-02) | sslyze CERTIFICATE_INFO |
+| 39443 | grpc-tls | TLS direct, self-signed | risk: "TLS certificate is self-signed" (HIGH); subject and issuer are both `CN=grpc-tls.chaos.local` | Measured 2026-12-30 (Phase 282, `282-evidence/08-grpc.txt`): the scan gives this HIGH and the MEDIUM RSA row above, and no other finding |
 | 39443 | grpc-tls | TLS 1.2 ciphers | `accepted_ciphers=[TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256]` — Go TLS defaults (ECDHE-RSA, forward secrecy) | Informational — no HIGH weak-cipher finding (Go's TLS 1.2 defaults are modern) |
 | 39443 | grpc-tls | TLS 1.3 ciphers | `accepted_ciphers=[TLS_CHACHA20_POLY1305_SHA256, TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256]` | Informational |
 | 39443 | grpc-tls | TLS 1.3 key-exchange group | `negotiated_group=X25519MLKEM768`; second endpoint row `cipher_suite="X25519MLKEM768"`, `service_detail="pqc-hybrid-detected\|group=X25519MLKEM768"` (host OpenSSL >= 3.5 required; `capability_ok=True`). Evidence counter `pqc_hybrid_endpoint_count = 1`; CBOM gains an `X25519MLKEM768` cryptographic-asset component | Informational — a PQC-hybrid positive, no new finding (finding list unchanged: self-signed HIGH + RSA-2048 MEDIUM) |
@@ -1415,6 +1478,7 @@ The ALPN constraint does NOT prevent sslyze cipher/cert enumeration at the TLS r
 layer. The openssl s_client fallback (D-03) was NOT needed.
 
 **Expected findings summary:**
+- Self-signed certificate — HIGH (measured 2026-12-30, Phase 282)
 - RSA-2048 cert (quantum-vulnerable) — MEDIUM (TLS-02)
 - TLS cipher suites — informational (Go TLS defaults are ECDHE-RSA + PFS; no HIGH finding)
 - PQC-hybrid key exchange detected (`X25519MLKEM768`, `pqc_hybrid_endpoint_count = 1`) — measured with QUIRK against the rebuilt image on 2026-11-04 (before the bump, the pre-bump Go 1.23 build negotiated plain `X25519` and `pqc_hybrid_endpoint_count = 0`)
@@ -1422,17 +1486,19 @@ layer. The openssl s_client fallback (D-03) was NOT needed.
 **Weak TLS profile note:** The grpc-tls service uses Go's default `tls.Config` — TLS 1.2+
 with ECDHE-RSA cipher suites. The hybrid ML-KEM key exchange (`X25519MLKEM768`) is a Go
 default from Go 1.24 on; Go keys that default (GODEBUG `tlsmlkem`) to the `go` directive of the
-main module (`labs/grpc-tls/go.mod`, now `go 1.24.0`), so it is the go.mod directive together
+main module (`labs/grpc-tls/go.mod`, now `go 1.26.0`), so it is the go.mod directive together
 with the Go 1.26 builder that determines it. The intentional weakness is the RSA-2048 key size (D-02
 quantum-vulnerable MEDIUM finding). There is no deliberately weak cipher config (unlike
-redis-tls / kafka-tls which force 3DES/RSA-KX ciphers).
+redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
 
 **ALPN h2 note:** grpc-go sets `NextProtos: ["h2"]` automatically. sslyze does not have an
 ALPN ScanCommand but completes the TLS handshake and produces full cipher/cert findings.
 
 **Reference:** Scanner: sslyze direct TLS on port 39443. Lab image: built from
-`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.79.3, `go 1.24.0`). Config: `labs/grpc-tls/main.go`.
+`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.86.0, `go 1.26.0`). Config: `labs/grpc-tls/main.go`.
 Requirement: LAB-05.
+
+**Version and alert record (checked 2026-12-31, Phase 282):** `labs/grpc-tls/go.mod` pins `google.golang.org/grpc v1.86.0` and `go 1.26.0`, the latest gRPC release on that date; `tests/test_lab_text_drift_282.py` compares this text with go.mod. A read-only `gh api` query for Dependabot alerts on `labs/grpc-tls` listed nine alerts (grpc and `golang.org/x/net`), all `fixed` (`282-evidence/08-grpc-alerts.txt`). The service was rebuilt from that go.mod with `lab.sh up --build` and scanned once with the result above. The compiled `labs/grpc-tls/grpc-tls` binary in the source tree is an operator build, not a lab input, and is gitignored.
 
 ---
 
@@ -1571,24 +1637,61 @@ _base_evidence = {"finding_severity_counts": {"HIGH": 2}}
 **Requirements:** PQC-01 (lab profile), PQC-02 (detection), PQC-03 (scoring).
 ## Profile: fuzz-target
 
-*Deliberately-weak FastAPI REST service for Phase 96 / LAB-01 active REST fuzzer validation. All weaknesses are intentional (T-96-11 — isolated compose profile, off by default, never production).*
+*Deliberately-weak FastAPI REST service for Phase 96 / LAB-01 active REST fuzzer validation, with a weak TLS front added in Phase 282 (D-09, D-10). All weaknesses are intentional (T-96-11 — isolated compose profile, off by default, never production).*
 
 ```bash
-PROFILE_ARGS="--profile fuzz-target" ./lab.sh up
+PROFILE_ARGS="--profile fuzz-target" ./lab.sh up --build
 ```
 
-| Port | Service | Probe | Expected Finding | Severity | Notes |
-|-----:|---------|-------|-----------------|----------|-------|
-| 20100 | fuzz-target | HSTS missing | HSTS_MISSING | not expected | No `Strict-Transport-Security` header on any response (deliberate fixture trait), but not expected since Phase 271 (D-04.1): the target is plain HTTP and RFC 6797 section 8.1 makes the header meaningless there. Pre-271 oracle: HIGH |
-| 20100 | fuzz-target | HTTP-only cred | HTTP_ONLY_CRED | MEDIUM | Finding title "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)". Spec-level (`http_creds`): the spec declares an `http://localhost:20100` server and a bearer security scheme, so it reads "Spec sends authenticated requests to a plaintext HTTP server (declared in the spec, not tested)"; fires with or without a credential (Phase 266) — deliberate |
-| 20100 | fuzz-target | TLS downgrade | TLS_DOWNGRADE | HIGH | Service binds plain HTTP only; TLS downgrade probe fires if TLS later configured |
-| 20100 | fuzz-target | JWT alg-confusion | ALG_CONFUSION | not expected | Since the Phase 271 review (A-11) the fuzzer records `alg_confusion` only when a bad-signature control token is refused with 401/403 and the forged token is accepted. `/probe` returns 200 to every token, so the control is accepted too and no row is written. Pre-review oracle: CRITICAL, title "JWT algorithm confusion: server accepted a forged HS256 token" |
+Two services: `fuzz-target` (the app, plain HTTP on 20100) and `fuzz-target-tls` (nginx, TLS on 20143, proxying to the app). Use `--build` once after upgrading: an image built before Phase 282 has no `/token` and accepts every token.
+
+### Scan command (measured 2026-12-30, Phase 282)
+
+The CLI fuzzes `https://<first target host>`. Put `localhost:20143` first in `fqdns` so the base URL carries the TLS port, and keep `localhost` second so the TLS and spec scanners see the plain host name:
+
+```yaml
+assessment: {name: fuzz, data_classification: internal, report_owner: Lab, timezone: UTC}
+targets: {fqdns: ["localhost:20143", "localhost"]}
+scan: {concurrency: 5, ports_tls: [20143]}
+connectors: {enable_email: false, enable_broker: false}
+security: {allow_internal_targets: true}
+output: {directory: "./fuzz-out/rep", db_path: "./fuzz-out/q.db"}
+```
+
+```bash
+export LABTOK=$(curl -s http://127.0.0.1:20100/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+REQUESTS_CA_BUNDLE="$PWD/quantum-chaos-enterprise-lab/certs/ca.crt" quirk --config config-fuzz.yaml \
+  --openapi-spec http://localhost:20100/openapi.json --allow-internal-targets \
+  --fuzz --fuzz-jwt-alg-confusion --auth-bearer LABTOK
+```
+
+`--auth-bearer` takes the variable name (`LABTOK`), not the token. The run needs a terminal and waits at `Type CONFIRM`; type `CONFIRM`. `REQUESTS_CA_BUNDLE` must be an absolute path to the lab CA, because the fuzzer's HTTP session verifies the front's certificate.
+
+| Port | Service | Probe | Expected row (`service_detail`) | Severity | Notes |
+|-----:|---------|-------|--------------------------------|----------|-------|
+| 20143 | fuzz-target-tls | JWT alg-confusion | `alg_confusion` | CRITICAL | `rest_fuzz_observed:control=401;forged=200`. Finding title "JWT algorithm confusion: server accepted a forged HS256 token". Needs a valid RS256 token (see below) |
+| 20143 | fuzz-target-tls | Weak cipher | `cipher_weak` | HIGH | `negotiated=NULL-SHA256` |
+| 20143 | fuzz-target-tls | HSTS missing | `hsts_missing` | MEDIUM | HTTPS response without `Strict-Transport-Security`. Finding title "HSTS header missing on HTTPS API". Needs the token too |
+| 20143 | fuzz-target-tls | TLS downgrade | `tls_downgrade_accepted` | LOW | `accepted=TLSv1.1` |
+| 20143 | fuzz-target-tls | HTTP-only cred | `http_creds` | MEDIUM | An endpoint row only. It is not a finding here: the spec names the loopback server `http://localhost:20100`, so the finding is suppressed (scoring 4.3) |
+
+The full run also lists these findings on `localhost:20143` from the generic TLS scanner (it reads the port because `ports_tls` names it): HIGH "Weak TLS cipher suites accepted", MEDIUM "TLS certificate issued by untrusted CA", MEDIUM "TLS certificate uses quantum-vulnerable RSA key", LOW "Legacy TLS cipher suites accepted", LOW "Legacy TLS versions allowed (TLS 1.0/1.1)". Count findings per scanner, not per port. Two side rows come from reading `localhost:20143` as a host name: a `CLOSED` / `UNREACHABLE` row, and a `BEARER_TOKEN` INFO row (`declared_algorithm (unverified)`). Ignore both.
+
+**Without a valid token the oracle shrinks, and nothing reports an error.** With no `--auth-bearer` (run `no-token`, `05-fuzz-no-token.txt`), `alg_confusion` and `hsts_missing` do not appear: the fuzzer skips both probes silently. `cipher_weak`, `tls_downgrade_accepted` and `http_creds` still appear. A token from a different key behaves the same way, because `/probe` returns 401 for it.
+
+**Without `REQUESTS_CA_BUNDLE`** (run `no-ca-bundle`, `05-fuzz-no-ca.txt`) the fuzzer's HTTP request fails certificate verification (`CERTIFICATE_VERIFY_FAILED`), logs `Fuzz request failed (failure 1/3)` and records a `probe_skipped` INFO row. `alg_confusion` and `hsts_missing` are lost again, and `cipher_weak`, `tls_downgrade_accepted` and `http_creds` remain.
+
+The CA bundle also needs a leaf with an Authority Key Identifier: the front uses its own certificate (`certs/fuzz-target.crt`, made by `scripts/gen_lab_certs.sh`), because Python's strict X.509 check rejects a leaf without one, and the shared lab leaves do not ask for it (some OpenSSL builds add it anyway).
 
 **Weak-target design:**
-- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); schemathesis can consume this spec to enumerate `/probe`. Since Phase 266 the global `security` also means the OpenAPI scanner no longer reports `/probe` as an unauthenticated endpoint. Rebuild the image after upgrading (`docker compose build fuzz-target`), or the old spec without the security scheme is served
-- `GET /.well-known/jwks.json` — exposes RS256 public key (JWKS fetch for alg-confusion probe)
-- `GET /probe` — accepts ANY `Authorization: Bearer <token>` without algorithm verification (alg-confusion probe target — returns `200 OK` for legitimate RS256, forged HS256 and bad-signature tokens alike, so it does not satisfy the fuzzer's control check)
-- No `Strict-Transport-Security` header on any response (fixture trait; since Phase 271 not reported because the target is plain HTTP)
+- `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); `/probe` documents 200 and 401. `/token` is deliberately not listed: a listed unauthenticated operation adds a MEDIUM "API operations without authentication" finding. Since Phase 266 the global `security` means the OpenAPI scanner does not report `/probe` as unauthenticated.
+- `GET /.well-known/jwks.json` — exposes the RS256 public key (JWKS fetch for the alg-confusion probe)
+- `GET /token` — issues a valid RS256 token signed by the app's key (generated at start, lab only, not in the spec)
+- `GET /probe` — returns 200 for an RS256 token signed by the app's key and for an HS256 token whose HMAC secret is the public key PEM (the deliberate alg-confusion flaw); returns 401 for no token, garbage, another key's RS256 token, a wrong-secret HS256 token, `alg: none` and a tampered payload. The 401 is the control the fuzzer needs before it counts the forged token as accepted
+- No `Strict-Transport-Security` header on any response. On 20100 (plain HTTP) it is not reported; on 20143 (HTTPS) it is `hsts_missing`
+- `fuzz-target-tls` offers `NULL-SHA256` and TLS 1.0 / 1.1 (`fuzz-target/tls/nginx.conf`), so the cipher and downgrade probes have something to find
+
+**Correction (2026-12-30, Phase 282).** Before Phase 282 this section said that the TLS downgrade probe could not fire (the profile had no TLS listener), that the CLI could not reach the profile, and that `/probe` accepted every token. None of these holds now: the measured table above replaces them. Direct plain-HTTP fuzzing of port 20100 still gives only `http_creds`.
 
 **lab.sh note:** `_derive_all_profiles()` discovers `fuzz-target` dynamically by parsing `docker-compose.yml` — **no `ALL_PROFILES` edit to `lab.sh` was needed** (LAB-01 rationale: dynamic discovery via `yq` or `grep` fallback, per `_derive_all_profiles` at line 58 of `lab.sh`).
 
@@ -1598,8 +1701,8 @@ replaced the base URL) stored one OPENAPI `plaintext_server` HIGH row at api.exa
 REST_FUZZ row, and both derivers listed the HIGH once and no `http_creds` finding. The CLI run then failed in
 `write_reports` (offset-naive and offset-aware datetimes), so no CLI report was produced. The loopback INFO row (D-07) was not run.
 
-**Scanner validation command:** none through the CLI. `run_scan.py` builds the fuzzer's base URL as `https://<first configured target host>` (`https://localhost` when none is set), so it never fuzzes the plain-HTTP port 20100, and a targets file containing `http://localhost:20100` is rejected as an invalid target. The profile can only be exercised by calling `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)` directly; the expectation below has not been reproduced.
+**Scanner validation command (corrected 2026-12-30, Phase 282):** the CLI command in the "Scan command" block above, run for the first time against this profile in Phase 282. The earlier text here ("none through the CLI") held while the fixture had no TLS listener and `/probe` accepted every token. A direct call, `quirk.scanner.rest_fuzzer.run_fuzz_scan(base_url="http://localhost:20100", ...)`, still reaches the plain-HTTP port and gives only `http_creds` (MEDIUM): no `alg_confusion`, no `hsts_missing`, no TLS rows.
 
-**Expected:** REST fuzzer returns 1 finding: HTTP_ONLY_CRED (MEDIUM). No ALG_CONFUSION, even with `--fuzz-jwt-alg-confusion` and a Bearer RS256 token supplied via `CredentialContext`, because `/probe` also accepts the bad-signature control token (Phase 271 review A-11; the earlier oracle expected ALG_CONFUSION CRITICAL). No HSTS_MISSING since Phase 271 (plain HTTP); the pre-Phase-271 oracle expected HSTS_MISSING (HIGH) here.
+**Expected (CLI command above, with token and CA bundle):** five REST_FUZZ rows on `localhost:20143`: `alg_confusion` CRITICAL, `cipher_weak` HIGH, `hsts_missing` MEDIUM, `tls_downgrade_accepted` LOW and `http_creds` MEDIUM (endpoint row only). History: before Phase 282 the oracle expected no `alg_confusion` (the control token was accepted too), no `hsts_missing` (plain HTTP), and no `cipher_weak` / `tls_downgrade_accepted` (no TLS listener).
 
 **Requirements:** LAB-01 (Phase 96 chaos lab fuzz-target profile).

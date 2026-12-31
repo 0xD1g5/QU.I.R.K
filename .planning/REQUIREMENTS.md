@@ -23,19 +23,19 @@ measured live, so lab evidence can back the scanner's claims.
 
 ### Lab bring-up (LAB)
 
-- [ ] **LAB-09**: An operator running `./lab.sh all` on a fresh checkout sees postgres-tls report healthy, because its
+- [x] **LAB-09**: An operator running `./lab.sh all` on a fresh checkout sees postgres-tls report healthy, because its
   healthcheck names a database that exists (`261105-chaos-lab-full-bringup-defects` defect 3)
-- [ ] **LAB-10**: An operator sees the pki `mtls-stepca-gateway` start on a fresh `./lab.sh all` and under the pki profile
+- [x] **LAB-10**: An operator sees the pki `mtls-stepca-gateway` start on a fresh `./lab.sh all` and under the pki profile
   alone, with its upstream reachable and no DNS start race (`261105` defect 4, `261202-lab-mtls-stepca-gateway-whoami-dns-race`)
-- [ ] **LAB-11**: An operator on macOS can bring up the kerberos profile: samba-dc reports healthy with a check its image
+- [x] **LAB-11**: An operator on macOS can bring up the kerberos profile: samba-dc reports healthy with a check its image
   can run, and the profile does not collide on host port 88 (`261023-chaos-lab-kerberos-profile-healthcheck-and-port-88`)
-- [ ] **LAB-12**: Plain `./lab.sh up` starts the documented core and nothing more; README, oracle and tracked `.env` agree
+- [x] **LAB-12**: Plain `./lab.sh up` starts the documented core and nothing more; README, oracle and tracked `.env` agree
   (`261110-lab-env-makes-plain-up-start-35-services`)
-- [ ] **LAB-13**: `./lab.sh up <profile>` either starts that profile or refuses with a message naming the supported form,
+- [x] **LAB-13**: `./lab.sh up <profile>` either starts that profile or refuses with a message naming the supported form,
   and every UAT step uses the supported form (`261206-uat-lab-sh-up-positional-profile-is-a-service-name`)
-- [ ] **LAB-14**: postgres-tls starts on a Linux Docker host as well as Docker Desktop, with its key readable by the
+- [x] **LAB-14**: postgres-tls starts on a Linux Docker host as well as Docker Desktop, with its key readable by the
   container's postgres user (`261202-lab-postgres-tls-key-0600-linux-uid`)
-- [ ] **LAB-15**: Running the test suite on a fresh checkout leaves no Docker-created certificate stub directories
+- [x] **LAB-15**: Running the test suite on a fresh checkout leaves no Docker-created certificate stub directories
   (`261110-pytest-suite-creates-lab-cert-stub-dirs`)
 
 ### Fixtures and oracles (ORACLE)
@@ -123,13 +123,13 @@ measured live, so lab evidence can back the scanner's claims.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| LAB-09 | Phase 281 | Pending |
-| LAB-10 | Phase 281 | Pending |
-| LAB-11 | Phase 281 | Pending |
-| LAB-12 | Phase 281 | Pending |
-| LAB-13 | Phase 281 | Pending |
-| LAB-14 | Phase 281 | Pending |
-| LAB-15 | Phase 281 | Pending |
+| LAB-09 | Phase 281 | Complete |
+| LAB-10 | Phase 281 | Complete |
+| LAB-11 | Phase 281 | Complete |
+| LAB-12 | Phase 281 | Complete |
+| LAB-13 | Phase 281 | Complete |
+| LAB-14 | Phase 281 | Complete |
+| LAB-15 | Phase 281 | Complete |
 | ORACLE-01 | Phase 282 | Pending |
 | ORACLE-02 | Phase 282 | Pending |
 | ORACLE-03 | Phase 282 | Pending |

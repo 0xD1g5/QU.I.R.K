@@ -5,7 +5,7 @@ services:
   tls-modern:
     image: nginx:1.28.0
     volumes:
-      - ./nginx/modern/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/core-modern/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
     ports:
       # Host address is configurable, default every address (0.0.0.0).
@@ -492,7 +492,7 @@ services:
       - "16443:443"
 
   # =========================
-  # PHASE C — PKI / step-ca ISSUED mTLS (profile: pki)
+  # PHASE C — PKI / mTLS gateway on the step-ca placeholder certs (profile: pki)
   # =========================
   mtls-stepca-gateway:
     image: nginx:1.28.0
@@ -516,7 +516,6 @@ services:
         events {}
         http {
           upstream whoami_upstream { server whoami:80; }
-          server { listen 443 ssl default_server; ssl_reject_handshake on; }
 
           server {
             listen 443 ssl;
@@ -928,6 +927,96 @@ services:
       retries: 5
       start_period: 15s
 
+  # ── DNSSEC split servers (profile: dnssec, Phase 282 ORACLE-07) ─────────────
+  # The parent zone and the four child zones run on SEPARATE servers, so a scan can prove that
+  # DS is read from the parent. Addresses (10.90.0.0/24, no host port is published):
+  #   10.90.0.10 dnssec-parent    chaos.local only (NS, glue at the child, DS records)
+  #   10.90.0.11 dnssec-child     weak / safe / broken / unsigned .chaos.local
+  #   10.90.0.12 dnssec-resolver  no zone; forwards chaos.local to the parent
+  #   10.90.0.20 dnssec-prober    QU.I.R.K. sensor image, where the scan runs from
+  # `bind9-dnssec` above and its host scan on 15353 are unchanged. The BIND image is amd64 only
+  # and runs emulated on Apple silicon. The prober scans from inside, with the config at
+  # dnssec-split-scan-config.yaml; it does not write to quirk-output.
+  dnssec-parent:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/parent.conf:/etc/bind/named.conf:ro
+      - ./bind9-split/zones:/etc/bind/zones:ro
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 chaos.local SOA | grep -q '^[^;]'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.10"
+
+  dnssec-child:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/child.conf:/etc/bind/named.conf:ro
+      - ./bind9-split/zones:/etc/bind/zones:ro
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "for z in weak safe broken unsigned; do dig +short @127.0.0.1 $$z.chaos.local SOA | grep -q '^[^;]' || exit 1; done"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.11"
+
+  dnssec-resolver:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/resolver.conf:/etc/bind/named.conf:ro
+    # Its health check resolves weak.chaos.local through both servers, and `up dnssec-prober`
+    # reaches them only through here.
+    depends_on:
+      dnssec-parent:
+        condition: service_healthy
+      dnssec-child:
+        condition: service_healthy
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q '^[^;]'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.12"
+
+  dnssec-prober:
+    build:
+      context: ..
+      dockerfile: quantum-chaos-enterprise-lab/sensor.Dockerfile
+    profiles: ["dnssec"]
+    entrypoint: []
+    # NET_RAW like mh-prober; deliberately NOT --privileged. The image runs as the non-root
+    # `quirk` user, and no Docker socket is mounted.
+    cap_add:
+      - NET_RAW
+    volumes:
+      - ./dnssec-split-scan-config.yaml:/scan-config.yaml:ro
+    command: ["sh", "-c", "tail -f /dev/null"]
+    depends_on:
+      dnssec-resolver:
+        condition: service_healthy
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.20"
+
   # ── SAML Chaos Lab (profile: saml) ────────────────────────
   simplesamlphp:
     image: kenchan0130/simplesamlphp:1.19.7
@@ -994,10 +1083,10 @@ services:
 
   # ===========================================================================================
   # PHASE 28 — OBJECT STORAGE PROFILE (profile: storage-s3)
-  # S3-compatible local server (moto since Phase 220 D-01R; MinIO before) for STOR-01 validation. Distinct from "storage" profile
-  # (which already serves vault/localstack-kms/pgcrypto from earlier phases).
+  # S3-compatible local server (moto since Phase 220 D-01R; MinIO before) for STOR-01 validation.
+  # The old "storage" profile no longer exists; vault, localstack-kms and pgcrypto have their own profiles.
   # ===========================================================================================
-  minio:
+  s3:
     # Phase 220 (2026-10-01, D-01R): this service runs moto, NOT MinIO.
     # History: MinIO withdrew its server and mc client images from Docker Hub (404, verified
     # 2026-09-13); the quay.io mirror then started refusing anonymous pulls (401, measured
@@ -1009,10 +1098,9 @@ services:
     # only three S3 behaviours (list_buckets, get_bucket_encryption, and the
     # ServerSideEncryptionConfigurationNotFoundError for an unencrypted bucket, see
     # quirk/scanner/aws_connector.py), all verified live against moto 5.2.3.
-    # The service names (`minio`, `minio-seed`, `mh-storage-archive`, `mh-storage-seed`),
-    # the `minio` hostname and the minioadmin/minioadmin credentials are KEPT as historical
-    # names to bound the blast radius; the rename is a pending todo
-    # (261001-rename-chaos-lab-minio-services-to-s3.md). MinIO's :9001 console is gone.
+    # Phase 282 (2026-12, ORACLE-09): the services were renamed from `minio` and `minio-seed`
+    # to `s3` and `s3-seed`, the hostname is `s3`, and the credentials are labaccess/labsecret.
+    # `mh-storage-archive` and `mh-storage-seed` keep their names. MinIO's :9001 console is gone.
     # moto keeps state in memory, so the seed re-runs on every `up`.
     # If Docker Hub ever refuses this image too, Phase 220 D-04's checkable
     # registry-refusal skip (tests/chaos_registry_probe.py +
@@ -1031,22 +1119,26 @@ services:
       retries: 10
       start_period: 10s
 
-  minio-seed:
-    # moto, not MinIO's mc client -- see the `minio` service's comment above (D-01R).
+  s3-seed:
+    # moto, not MinIO's mc client -- see the `s3` service's comment above (D-01R).
     # The seed runs boto3 from the same moto image.
     image: motoserver/moto:5.2.3
     profiles: ["storage-s3"]
     restart: "no"
     depends_on:
-      minio:
+      s3:
         condition: service_healthy
     volumes:
       - ./storage/s3-seed.py:/s3-seed.py:ro
-    entrypoint: ["python", "/s3-seed.py", "http://minio:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"]
+    entrypoint: ["python", "/s3-seed.py", "http://s3:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"]
 
   # ===========================================================================================
   # PHASE 32 — EMAIL CHAOS LAB (profile: email)
   # Postfix + Dovecot with weak RSA-2048 TLS (non-PFS, TLS 1.2 minimum).
+  # QUIRK probes mail on the standard ports only. The default host ports (30025...) are
+  # never scanned; set EMAIL_SMTP_HOST_PORT, EMAIL_SMTPS_HOST_PORT, EMAIL_SUBMISSION_HOST_PORT,
+  # EMAIL_IMAP_HOST_PORT, EMAIL_IMAPS_HOST_PORT, EMAIL_POP3_HOST_PORT and EMAIL_POP3S_HOST_PORT
+  # to 127.0.0.1:<standard port> (loopback only) for the documented scan.
   # Generate certs first: make -C ../labs/email certs
   # Bring up:             docker compose --profile email up -d
   # ===========================================================================================
@@ -1057,9 +1149,9 @@ services:
     container_name: quirk-chaos-postfix-email
     profiles: ["email"]
     ports:
-      - "30025:25"
-      - "30465:465"
-      - "30587:587"
+      - "${EMAIL_SMTP_HOST_PORT:-30025}:25"
+      - "${EMAIL_SMTPS_HOST_PORT:-30465}:465"
+      - "${EMAIL_SUBMISSION_HOST_PORT:-30587}:587"
     volumes:
       - ../labs/email/certs/postfix.crt:/etc/postfix/certs/postfix.crt:ro
       - ../labs/email/certs/postfix.key:/etc/postfix/certs/postfix.key:ro
@@ -1078,13 +1170,14 @@ services:
     profiles: ["email"]
     command: ["/usr/sbin/dovecot", "-F"]
     environment:
-      # Cap TLS at 1.2 via OpenSSL system config — Dovecot 2.3.16 lacks ssl_max_protocol
+      # Measured 2026-12 (Phase 282): this cap does NOT limit dovecot-email to TLS 1.2. The
+      # service negotiates TLS 1.3 and still accepts weak TLS 1.2 suites. Setting kept as is.
       OPENSSL_CONF: /etc/dovecot/openssl-tls12-only.cnf
     ports:
-      - "30143:143"
-      - "30993:993"
-      - "30110:110"
-      - "30995:995"
+      - "${EMAIL_IMAP_HOST_PORT:-30143}:143"
+      - "${EMAIL_IMAPS_HOST_PORT:-30993}:993"
+      - "${EMAIL_POP3_HOST_PORT:-30110}:110"
+      - "${EMAIL_POP3S_HOST_PORT:-30995}:995"
     volumes:
       - ../labs/email/certs/dovecot.crt:/etc/dovecot/private/dovecot.crt:ro
       - ../labs/email/certs/dovecot.key:/etc/dovecot/private/dovecot.key:ro
@@ -1215,8 +1308,10 @@ services:
       - "13447:443"
 
   # ── Phase 89 / LAB-01 — postgres-tls ──────────────────────────────────────
-  # Weak-TLS PostgreSQL (RSA key-exchange ciphers, no PFS). Scanner probe:
-  # sslyze ProtocolWithOpportunisticTlsEnum.POSTGRES on port 39432.
+  # Weak-TLS PostgreSQL (RSA key-exchange ciphers, no PFS). QUIRK has no PostgreSQL STARTTLS probe;
+  # the DB connector (connectors.pg_targets, port 39432) records SSL posture only. The image's default
+  # pg_hba.conf applies, so the server accepts plaintext sessions, and the connector (sslmode=disable)
+  # connecting at all shows it (Phase 282 D-05).
   postgres-tls:
     image: postgres:16.6
     profiles: ["postgres-tls"]
@@ -1227,7 +1322,6 @@ services:
       POSTGRES_PASSWORD: chaos
     volumes:
       - ../labs/postgres-tls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
-      - ../labs/postgres-tls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ../labs/postgres-tls/certs/postgres-tls.crt:/etc/ssl/certs/postgres-tls.crt:ro
       # The key is mounted at a staging path and copied in by container root as
       # postgres:postgres 0600 before the server starts, so the host owner uid does
@@ -1247,7 +1341,7 @@ services:
       start_period: 20s
 
   # ── Phase 89 / LAB-02 — redis-tls ─────────────────────────────────────────
-  # Standalone Redis with weak TLS (3DES+RSA ciphers). Separate from broker profile.
+  # Standalone Redis with weak TLS (RSA key-exchange AES-CBC ciphers). Separate from broker profile.
   # Scanner probe: broker_scanner.py scan_redis_targets() on port 39380.
   redis-tls:
     image: redis:7.4.1-alpine
@@ -1281,12 +1375,15 @@ services:
       - "39093:9093"
       - "39092:9092"
     volumes:
-      - ../labs/kafka-tls/server.properties:/etc/kafka/server.properties:ro
+      # apache/kafka reads a mounted config only from /mnt/shared/config (Phase 257 A-02);
+      # the old /etc/kafka/server.properties mount was ignored (Phase 282 ORACLE-01).
+      - ../labs/kafka-tls/server.properties:/mnt/shared/config/server.properties:ro
       - ../labs/kafka-tls/certs/kafka-tls.crt:/etc/kafka/secrets/kafka-tls.crt:ro
       - ../labs/kafka-tls/certs/kafka-tls.key:/etc/kafka/secrets/kafka-tls.key:ro
     healthcheck:
-      # Healthcheck uses PLAINTEXT port 9092 — avoids needing truststore/client-cert.
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      # Probes the TLS listener itself: a handshake succeeds only when the mounted config
+      # is read, so a config that is silently ignored again turns the service unhealthy.
+      test: ["CMD-SHELL", "echo | openssl s_client -connect localhost:9093 >/dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 6
@@ -1342,7 +1439,9 @@ services:
   # =========================
   # PHASE 96 / LAB-01 — FUZZ-TARGET PROFILE (profile: fuzz-target)
   # Deliberately-weak REST service for active REST fuzzer validation.
-  # INTENTIONAL WEAKNESSES: no HSTS, http:// server URL, /probe accepts forged JWT.
+  # INTENTIONAL WEAKNESSES: no HSTS, http:// server URL, /probe accepts an HS256 token
+  # keyed with the public key PEM (it rejects other tokens with 401; GET /token issues a
+  # valid RS256 one, Phase 282 D-09).
   # Port: 20100 (safe range — no conflicts with existing lab profiles).
   # lab.sh ALL_PROFILES needs NO edit — _derive_all_profiles discovers this
   # profile dynamically by parsing docker-compose.yml at runtime.
@@ -1354,6 +1453,25 @@ services:
     ports:
       - "20100:8000"
     restart: unless-stopped
+
+  # Phase 282 D-10: weak TLS front for the fuzz-target app (profile: fuzz-target).
+  # INTENTIONAL WEAKNESSES: a NULL suite (NULL-SHA256) and TLS 1.0 / 1.1, so the REST
+  # fuzzer's cipher_weak and tls_downgrade_accepted probes fire. Own certificate
+  # (certs/fuzz-target.*, with an Authority Key Identifier). Port 20143.
+  # restart: true re-resolves the app after `up --build` recreates it.
+  fuzz-target-tls:
+    image: nginx:1.28.0
+    profiles: ["fuzz-target"]
+    depends_on:
+      fuzz-target:
+        condition: service_started
+        restart: true
+    volumes:
+      - ./fuzz-target/tls/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs/fuzz-target.crt:/etc/nginx/certs/fuzz-target.crt:ro
+      - ./certs/fuzz-target.key:/etc/nginx/certs/fuzz-target.key:ro
+    ports:
+      - "20143:443"
 
   # =========================
   # PHASE 127 / HWCOMPAT-02 — HWCOMPAT PROFILE (profile: hwcompat)
@@ -1379,8 +1497,11 @@ services:
   hwcompat-http:
     image: nginx:1.28.0
     profiles: ["hwcompat"]
+    # Default 20222, not 80 or 8080: QUIRK probes HTTP management on 80, 8080, 443 and
+    # 8443, and an HTTP match on 127.0.0.1 stops SNMP, which hides the Cisco row. Set
+    # HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80 (loopback only) for the documented HPE iLO5 scan.
     ports:
-      - "20222:80"
+      - "${HWCOMPAT_HTTP_HOST_PORT:-20222}:80"
     volumes:
       - ./hwcompat/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
@@ -1633,7 +1754,7 @@ services:
   # ./multihost-scan-config.yaml and is mounted read-only into the prober.
   #
   # /out is bind-mounted to ./quirk-output at the repo root, so afterwards the DB is readable
-  # from the host:  quirk serve --db-path quirk-output/quirk.db
+  # from the host:  quirk serve   (it finds ./quirk-output/quirk.db itself; `quirk serve` has no --db-path flag)
   # ===========================================================================================
 
   mh-edge-legacy:
@@ -1736,8 +1857,8 @@ services:
         ipv4_address: "10.80.0.41"
 
   mh-storage-archive:
-    # moto, NOT MinIO -- see the `minio` service's comment above (Phase 220 D-01R) for the
-    # history and why the MinIO-era names and minioadmin creds are kept. MinIO's :9001
+    # moto, NOT MinIO -- see the `s3` service's comment above (Phase 220 D-01R) for the
+    # history; Phase 282 renamed the storage-s3 services and credentials. MinIO's :9001
     # console no longer exists, so this host has one plaintext-HTTP listener (:9000).
     image: motoserver/moto:5.2.3
     profiles: ["multihost"]
@@ -1756,7 +1877,7 @@ services:
         ipv4_address: "10.80.0.50"
 
   mh-storage-seed:
-    # moto + boto3 seed -- see the `minio` service's comment above (D-01R).
+    # moto + boto3 seed -- see the `s3` service's comment above (D-01R).
     image: motoserver/moto:5.2.3
     profiles: ["multihost"]
     restart: "no"
@@ -2269,12 +2390,12 @@ services:
     cap_add:
       - NET_RAW
     environment:
-      # The S3 lab's credentials (minioadmin: historical MinIO-era names, now served by moto,
-      # Phase 220 D-01R). The S3 connector reads these from the environment; without them
+      # The S3 lab's credentials (labaccess / labsecret, throwaway lab values served by moto;
+      # renamed from the MinIO-era pair in Phase 282). The S3 connector reads these from the environment; without them
       # `aws_endpoint_url` alone cannot enumerate buckets, Data at Rest stays UNASSESSED, and the
       # readiness score is flatteringly high for the wrong reason.
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ACCESS_KEY_ID: labaccess
+      AWS_SECRET_ACCESS_KEY: labsecret
       AWS_DEFAULT_REGION: us-east-1
     volumes:
       # Bind-mounted so the scan's SQLite DB survives on the host and `quirk serve` can read it.
@@ -2325,6 +2446,15 @@ networks:
       driver: default
       config:
         - subnet: "10.71.0.0/24"
+
+  # Phase 282 ORACLE-07: network of the split DNSSEC servers (profile dnssec). Outside 10.70, 10.71,
+  # 10.80 and the distributed 10.10, 10.20, 10.30 ranges.
+  dnssec-split:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: "10.90.0.0/24"
 
   # -----------------------------------------------------------------------
   # 999.110 (thin slice) — multihost topology network

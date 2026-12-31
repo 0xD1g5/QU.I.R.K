@@ -13,7 +13,9 @@
 # Paths are container paths. /out is bind-mounted to ./quirk-output at the repo root, so after
 # the scan the DB is readable from the host:
 #
-#   quirk serve --db-path quirk-output/quirk.db
+#   quirk serve
+#
+# `quirk serve` has no --db-path flag; it finds ./quirk-output/quirk.db itself.
 #
 # Derived from the repo-root config.yaml so it inherits every other default; only `targets.cidrs`,
 # `output.directory` and `output.db_path` differ.
@@ -210,7 +212,7 @@ connectors:
   # matters for the score — `_dar_assessed()` reads protocol_counts for
   # POSTGRESQL/MYSQL/RDS/S3/AZURE_BLOB/KUBERNETES/VAULT and returns False, so the whole
   # Data at Rest domain is dropped from the rollup as UNASSESSED rather than scoring badly.
-  # Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY on the prober (minioadmin).
+  # Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY on the prober (labaccess / labsecret).
   enable_s3: true
   aws_region: us-east-1
   aws_endpoint_url: http://10.80.0.50:9000

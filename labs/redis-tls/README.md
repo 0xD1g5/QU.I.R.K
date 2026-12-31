@@ -5,9 +5,10 @@
 ## Purpose
 
 Provides an isolated Redis-TLS target that exposes RSA key-exchange cipher
-suites (no forward secrecy). `redis.conf` also lists 3DES (`DES-CBC3-SHA`), but the pinned
-`redis:7.4.1-alpine` image does not offer it: a live scan on 2026-12-28 enumerated only
-`TLS_RSA_WITH_AES_256_CBC_SHA` and `TLS_RSA_WITH_AES_128_CBC_SHA` on port 39380. The scanner exercises `broker_scanner.py scan_redis_targets()`
+suites (no forward secrecy). The pinned `redis:7.4.1-alpine` image offers only `AES128-SHA` and `AES256-SHA`
+(it refuses to start with `DES-CBC3-SHA` alone), so `redis.conf` lists just those two; a live scan on 2026-12-28 enumerated only
+`TLS_RSA_WITH_AES_256_CBC_SHA` and `TLS_RSA_WITH_AES_128_CBC_SHA` on port 39380. Earlier configs also listed `DES-CBC3-SHA`;
+Phase 282 (ORACLE-04) removed it because the image never offered it. The scanner exercises `broker_scanner.py scan_redis_targets()`
 on host port **39380** (TLS). Plaintext port **39379** is also exposed.
 
 This is a **standalone** profile — it is NOT part of the `broker` profile. The broker
@@ -17,7 +18,7 @@ profile's `redis-broker` service is separate.
 
 | Setting | Value | Why it is weak |
 |---------|-------|----------------|
-| `tls-ciphers` | `DES-CBC3-SHA:AES128-SHA:AES256-SHA` | RSA key exchange; no PFS; quantum-vulnerable (3DES is listed but not negotiated by this image) |
+| `tls-ciphers` | `AES128-SHA:AES256-SHA` | RSA key exchange; no PFS; quantum-vulnerable |
 | `tls-protocols` | `TLSv1.2` | TLS 1.2 only; TLS 1.3 disabled |
 | `tls-auth-clients` | `no` | No mutual TLS |
 | Plaintext port | `6379` | Plaintext Redis exposed (no auth) |

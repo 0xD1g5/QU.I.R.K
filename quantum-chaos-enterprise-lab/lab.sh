@@ -9,6 +9,18 @@ _KDC_SET="${KDC_HOST_PORT+1}"
 _KDC_SHELL="${KDC_HOST_PORT:-}"
 _KDC_LDAP_SET="${KDC_LDAP_HOST_PORT+1}"
 _KDC_LDAP_SHELL="${KDC_LDAP_HOST_PORT:-}"
+# Opt-in host ports for hwcompat-http and the email profile (Phase 282 ORACLE-05), same rule.
+# bash 3.2 has no namerefs, so the snapshot uses one flag and one value variable per name.
+_PORT_VARS="HWCOMPAT_HTTP_HOST_PORT EMAIL_SMTP_HOST_PORT EMAIL_SMTPS_HOST_PORT EMAIL_SUBMISSION_HOST_PORT EMAIL_IMAP_HOST_PORT EMAIL_IMAPS_HOST_PORT EMAIL_POP3_HOST_PORT EMAIL_POP3S_HOST_PORT"
+for _v in ${_PORT_VARS}; do
+  if [[ -n "${!_v+1}" ]]; then
+    printf -v "_SET_${_v}" '%s' 1
+    printf -v "_SHELL_${_v}" '%s' "${!_v}"
+  else
+    printf -v "_SET_${_v}" '%s' ""
+    printf -v "_SHELL_${_v}" '%s' ""
+  fi
+done
 _PROJECT_NAME_SHELL="${PROJECT_NAME:-}"
 _COMPOSE_FILE_SHELL="${COMPOSE_FILE:-}"
 
@@ -32,6 +44,11 @@ fi
 # Same rule for the KDC ports. An empty value stays exported, so compose's `:-` default applies.
 if [[ -n "${_KDC_SET}" ]]; then export KDC_HOST_PORT="${_KDC_SHELL}"; fi
 if [[ -n "${_KDC_LDAP_SET}" ]]; then export KDC_LDAP_HOST_PORT="${_KDC_LDAP_SHELL}"; fi
+
+for _v in ${_PORT_VARS}; do
+  _flag="_SET_${_v}"; _val="_SHELL_${_v}"
+  if [[ -n "${!_flag}" ]]; then export "${_v}=${!_val}"; fi
+done
 
 # macOS runs its own KDC on *:88, so the kerberos profile publishes the KDC on 10088 there.
 # A non-empty KDC_HOST_PORT from the shell or .env wins. Exported once so compose interpolation sees it.
@@ -57,12 +74,13 @@ Commands:
                   10-service core. Positional words are compose SERVICE names;
                   profiles go in PROFILE_ARGS, and "up <profile>" is refused.
                   Extra flags are passed
-                  straight to compose — notably --build, which rebuilds the
-                  locally-built prober. Every other service is a pinned public
-                  image, so --build only affects the prober in practice.
-                  Without it, up reuses an existing prober image no matter how
-                  far quirk/ has moved; a warning fires when that image
-                  predates the newest commit touching quirk/.
+                  straight to compose — notably --build, which rebuilds every
+                  locally built service of the chosen profiles (mh-prober,
+                  dnssec-prober, fuzz-target and the other services with a
+                  build: key). Without it, up reuses an existing image no
+                  matter how far quirk/ has moved; a warning fires when the
+                  mh-prober or dnssec-prober image predates the newest commit
+                  touching quirk/ (segnet-prober is not checked yet).
   all             Start ALL profiles at once — every service, every vulnerability
   profiles        Print all known docker-compose profiles (one per line)
   certs           Generate every lab key/cert (CA, leaves, scenarios, SAML,
@@ -101,12 +119,29 @@ Options (via env vars):
   KDC_LDAP_HOST_PORT
                   Host port the kerberos profile's LDAP (container port 389)
                   publishes on (default: 389; not remapped on macOS).
+  HWCOMPAT_HTTP_HOST_PORT
+                  Host port (or ADDRESS:PORT) hwcompat-http publishes its
+                  port 80 on (default: 20222). QUIRK probes HTTP management
+                  on 80, so 127.0.0.1:80 is the value for the documented
+                  HPE iLO5 scan.
+  EMAIL_SMTP_HOST_PORT, EMAIL_SMTPS_HOST_PORT, EMAIL_SUBMISSION_HOST_PORT,
+  EMAIL_IMAP_HOST_PORT, EMAIL_IMAPS_HOST_PORT, EMAIL_POP3_HOST_PORT,
+  EMAIL_POP3S_HOST_PORT
+                  Host ports for the email profile's container ports
+                  25, 465, 587, 143, 993, 110 and 995 (defaults: 30025,
+                  30465, 30587, 30143, 30993, 30110, 30995). QUIRK probes
+                  only the standard ports, so set each to 127.0.0.1:<standard
+                  port> for the documented scan.
+                  Bind loopback: a bare port such as 80 publishes a weak
+                  HTTP page or mail server on every interface. A value in the
+                  shell beats .env, even an empty one.
+                  Example: HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80
 
 Examples:
   ./lab.sh up
   PROFILE_ARGS= ./lab.sh up                                # bare core, ignoring .env
   PROFILE_ARGS="--profile identity" ./lab.sh up
-  PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild the prober
+  PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild every locally built service of the profile
   ./lab.sh certs
   ./lab.sh profiles
   ./lab.sh status
@@ -139,6 +174,8 @@ _clear_stub_dir() {
     echo "     sudo chown -R \"$(id -un)\" \"$(cd "$(dirname "$1")" && pwd)\"" >&2
     exit 1
   fi
+  echo "ℹ️  Removed $1, an empty directory Docker left where a key or cert belongs."
+  echo "   If its container already exists, it cannot start with the new file: run ./lab.sh down, then up again."
 }
 
 # Idempotently materialize EVERY key and certificate the compose services
@@ -154,11 +191,15 @@ _clear_stub_dir() {
 # Idempotent: a second run over an intact set changes no file.
 # Re-entrant: callable from `up`, `all`, `certs` and `reset` without side effects.
 ensure_lab_certs() {
-  local _saml
-  _saml="$(cd "$(dirname "$0")" && pwd)/simplesamlphp/cert"
-  _clear_stub_dir "${_saml}/server.key"
-  _clear_stub_dir "${_saml}/server.crt"
-  bash "$(cd "$(dirname "$0")" && pwd)/scripts/gen_lab_certs.sh"
+  local _lab
+  _lab="$(cd "$(dirname "$0")" && pwd)"
+  # The files compose mounts one by one; the other services mount the whole directory.
+  _clear_stub_dir "${_lab}/simplesamlphp/cert/server.key"
+  _clear_stub_dir "${_lab}/simplesamlphp/cert/server.crt"
+  _clear_stub_dir "${_lab}/certs/fuzz-target.key"
+  _clear_stub_dir "${_lab}/certs/fuzz-target.crt"
+  # The generator names the project and file in the gateway-recreate hint it prints.
+  PROJECT_NAME="${PROJECT_NAME}" COMPOSE_FILE="${COMPOSE_FILE}" bash "${_lab}/scripts/gen_lab_certs.sh"
 }
 
 # Idempotently materialize the per-profile self-signed certs consumed by the
@@ -335,43 +376,72 @@ PY
 # --- Stale locally-built image detection -------------------------------------
 #
 # `up` runs `compose up -d`, which reuses any existing image regardless of how
-# far the repo has moved. 24 services in this lab are built locally from this
-# checkout (every service with a `build:` key in docker-compose.yml); the rest
-# are pinned public images. Only two of the built images carry QU.I.R.K.'s own
-# scanner code: `segnet-prober` and `mh-prober`, both built from the repo root
-# with sensor.Dockerfile (`COPY . /quirk/`). A stale fixture image only serves
-# an old fixture; a stale prober silently scans with old scanner code. This
-# check covers `mh-prober` (multihost profile) only -- rebuild `segnet-prober`
-# by hand after scanner changes.
+# far the repo has moved. Every service with a `build:` key in docker-compose.yml
+# is built locally from this checkout; the rest are pinned public images. Only
+# the images built from the repo root with sensor.Dockerfile (`COPY . /quirk/`)
+# carry QU.I.R.K.'s own scanner code: `segnet-prober`, `mh-prober` and
+# `dnssec-prober`. A stale fixture image only serves an old fixture; a stale
+# prober silently scans with old scanner code. This check covers `mh-prober`
+# (multihost profile) and `dnssec-prober` (dnssec profile). It does not cover
+# `segnet-prober` yet (Phase 283, DIST-02): rebuild that one by hand after
+# scanner changes. tests/test_lab_prober_stale_282.py derives the sensor-built
+# services from compose and fails when one is neither listed here nor named in
+# that test with a reason.
 #
 # That is not hypothetical: on 2026-09-14 a multihost scan reported a confident
 # 91/100 from a prober built before the v3 scoring change. The same evidence
 # scores 15/100 under v3. Exit 0, eleven artifacts, no warning of any kind.
 #
 # This warns; it does not rebuild. A blanket rebuild would cost a 1.4 GB build
-# context on every `up` even on a cache hit. Pass `--build` (now forwarded to
-# compose) when the warning fires, or rebuild just the prober:
+# context on every `up` even on a cache hit. Pass `--build` (forwarded to
+# compose, and it rebuilds every locally built service of the chosen profiles)
+# when the warning fires, or rebuild just the prober:
 #   docker compose -p chaoslab --profile multihost build mh-prober
+#   docker compose -p chaoslab --profile dnssec build dnssec-prober
+# Each entry is profile:service.
+_PROBER_STALE_CHECKS=("multihost:mh-prober" "dnssec:dnssec-prober")
+
+# _warn_if_prober_stale [the words after `up`]: a prober counts as chosen when its profile is
+# in PROFILE_ARGS or when it is named, because compose enables a named service's own profile.
+# Naming only other services starts no prober, so there is nothing to warn about then.
 _warn_if_prober_stale() {
-  case "${PROFILE_ARGS}" in *multihost*) ;; *) return 0 ;; esac
   command -v docker >/dev/null 2>&1 || return 0
   command -v git >/dev/null 2>&1 || return 0
   command -v python3 >/dev/null 2>&1 || return 0
 
-  local image created commit_ts
-  image="${PROJECT_NAME}-mh-prober"
-  created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || return 0
-  [ -n "${created}" ] || return 0
-
-  # Newest commit touching scanner code. If the working tree is dirty this is
-  # still a lower bound -- uncommitted changes are strictly newer.
+  local entry profile service image created commit_ts repo_root word named=""
   # Derived from BASH_SOURCE, not from `..` of the CWD: the rest of this script
   # assumes it is run from the lab directory, but a warning that silently stops
   # working when it is not would be worse than no warning.
-  local repo_root
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || return 0
+  # Newest commit touching scanner code. If the working tree is dirty this is
+  # still a lower bound -- uncommitted changes are strictly newer.
   commit_ts="$(git -C "${repo_root}" log -1 --format=%ct -- quirk/ 2>/dev/null)" || return 0
   [ -n "${commit_ts}" ] || return 0
+
+  # _up_services is the service list the `up` branch derived; `all` takes no service names.
+  for word in "$@"; do
+    if grep -Fxq -- "${word}" <<<"${_up_services:-}"; then named=1; fi
+  done
+
+  for entry in "${_PROBER_STALE_CHECKS[@]}"; do
+    profile="${entry%%:*}"
+    service="${entry#*:}"
+    case " $* " in
+      *" ${service} "*) ;;
+      *)
+        [ -z "${named}" ] || continue
+        case "${PROFILE_ARGS}" in *"${profile}"*) ;; *) continue ;; esac ;;
+    esac
+    image="${PROJECT_NAME}-${service}"
+    created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || continue
+    [ -n "${created}" ] || continue
+    _warn_one_prober "${image}" "${created}" "${commit_ts}" "$*"
+  done
+}
+
+_warn_one_prober() {
+  local image="$1" created="$2" commit_ts="$3" words="$4"
 
   # Date math in python3 rather than `date`: the -j/-f vs -d split between
   # macOS and GNU makes portable epoch conversion in shell genuinely awkward,
@@ -392,7 +462,7 @@ sys.exit(0 if built < float(sys.argv[2]) else 1)
     echo "    model was current when it was built -- silently, exit 0, no warning in" >&2
     echo "    the scan itself. Check the 'Scoring model' / 'Scanner build' rows in the" >&2
     echo "    scan summary, and rebuild with:" >&2
-    echo "      PROFILE_ARGS=\"${PROFILE_ARGS}\" ./lab.sh up --build" >&2
+    echo "      PROFILE_ARGS=\"${PROFILE_ARGS}\" ./lab.sh up --build${words:+ ${words}}" >&2
   fi
 }
 
@@ -446,7 +516,7 @@ case "${cmd}" in
     # Warn BEFORE starting, so the operator can re-run with --build rather than
     # discover it after a scan has already produced a plausible wrong number.
     # Skipped when --build was passed, since that rebuild resolves it.
-    case " $* " in *" --build "*) ;; *) _warn_if_prober_stale ;; esac
+    case " $* " in *" --build "*) ;; *) _warn_if_prober_stale "$@" ;; esac
     echo "🚀 Starting lab: project=${PROJECT_NAME} file=${COMPOSE_FILE} profiles='${PROFILE_ARGS}'"
     # samba-dc is the kerberos profile's KDC service, started by name.
     case " ${PROFILE_ARGS} $* " in *kerberos*|*" samba-dc "*) _kdc_remap_notice ;; esac

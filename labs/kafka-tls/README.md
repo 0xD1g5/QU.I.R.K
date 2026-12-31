@@ -18,7 +18,7 @@ profile's `kafka-broker` service (apache/kafka:3.7.0) is unchanged.
 |---------|-------|----------------|
 | `ssl.cipher.suites` | `TLS_RSA_WITH_AES_128_CBC_SHA,TLS_RSA_WITH_AES_256_CBC_SHA` | RSA key exchange, no forward secrecy; quantum-vulnerable |
 | `ssl.enabled.protocols` | `TLSv1.2` | TLS 1.2 only; TLS 1.3 disabled |
-| `listeners` | `PLAINTEXT://:9092,SSL://:9093` | Plaintext listener exposed alongside TLS |
+| `listeners` | `PLAINTEXT://:9092,SSL://:9093,CONTROLLER://:9094` | Plaintext listener exposed alongside TLS |
 | Cert | RSA-2048 self-signed | RSA-2048 is quantum-vulnerable |
 
 **DO NOT use this configuration in production.**
@@ -27,9 +27,11 @@ profile's `kafka-broker` service (apache/kafka:3.7.0) is unchanged.
 
 | Finding | Severity | Rule |
 |---------|----------|------|
-| Kafka plaintext listener on port 39092 | HIGH | KAFKA-02 |
-| Weak cipher suite (RSA key exchange, no PFS) on TLS port 39093 | HIGH | KAFKA-01 |
-| RSA-2048 certificate (quantum-vulnerable) on port 39093 | MEDIUM | TLS-02 |
+| Plaintext Kafka listener detected, port 39092 | HIGH | KAFKA-02 |
+| Weak cipher suite on broker TLS endpoint (RSA key exchange, no PFS), port 39093 | HIGH | KAFKA-01 |
+| TLS certificate uses quantum-vulnerable RSA key, port 39093 (generic TLS row, needs `scan.ports_tls: [39093]`) | MEDIUM | TLS-02 |
+
+With `scan.ports_tls: [39093]` the generic TLS row also adds a self-signed HIGH and a legacy-suites LOW (measured 2026-12-30).
 
 ## PEM Keystore Note
 
@@ -37,13 +39,15 @@ Uses `ssl.keystore.type=PEM` with the two-property form:
 - `ssl.keystore.certificate.chain` — cert file path
 - `ssl.keystore.key` — key file path
 
-This avoids the combined-PEM ambiguity (RESEARCH Pitfall 2) and is the
-recommended form for separate cert + key files with `apache/kafka:3.9.0`.
+Both values come from `DirectoryConfigProvider` (`${dir:/etc/kafka/secrets:kafka-tls.key}`), as in the
+`broker` profile's twin config. The file mounts at `/mnt/shared/config/server.properties`, the only path
+`apache/kafka:3.9.0` reads a mounted config from; the old `/etc/kafka/` mount was ignored (Phase 282 ORACLE-01).
 
 ## Healthcheck
 
-The healthcheck uses the **PLAINTEXT port 9092** to avoid needing a truststore or
-client certificate. The SSL port 9093 is reachable but not used for healthchecks.
+The healthcheck is `echo | openssl s_client -connect localhost:9093`, which needs no truststore or
+client certificate. It exits 0 on the TLS listener and 1 on a plaintext one, so a config the image
+ignores turns the service unhealthy.
 
 ## Cert Generation
 

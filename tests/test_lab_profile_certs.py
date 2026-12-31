@@ -249,6 +249,7 @@ STUBS = [
     "labs/email/certs/dovecot.crt",
     "labs/grpc-tls/certs/grpc-tls.key",
     "labs/broker/certs/redis.key",
+    "quantum-chaos-enterprise-lab/certs/fuzz-target.key",
     "quantum-chaos-enterprise-lab/simplesamlphp/cert/server.key",
 ]
 
@@ -286,6 +287,37 @@ def test_saml_stub_directories_are_replaced(tmp_path):
     result = _run_certs(tmp_lab)
     assert result.returncode == 0, result.stdout + result.stderr
     assert key.is_file() and crt.is_file()
+
+
+# --- 282 review WR-01: every single-file cert mount recovers from Docker's stub directories ---
+
+
+def test_every_generated_cert_file_mount_recovers_from_a_stub_directory(tmp_path):
+    """The list comes from compose, so a new file-level mount cannot be forgotten."""
+    files = [rel for rel, parent in _untracked_cert_mounts() if rel != parent]
+    assert "quantum-chaos-enterprise-lab/certs/fuzz-target.crt" in files
+    tmp_lab = copy_lab(tmp_path)
+    for rel in files:
+        (tmp_path / rel).mkdir(parents=True)
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [rel for rel in files if not (tmp_path / rel).is_file()] == []
+    # Measured: a container created with the directory cannot start once the file is there.
+    assert "./lab.sh down" in result.stdout
+
+
+@pytest.mark.parametrize("name", ["fuzz-target.key", "fuzz-target.crt"])
+def test_generator_refuses_a_directory_at_a_destination(tmp_path, name):
+    """``mv`` onto a directory would put the file inside it and still exit 0."""
+    tmp_lab = copy_lab(tmp_path)
+    stub = tmp_lab / "certs" / name
+    stub.mkdir(parents=True)
+    result = _run_gen(tmp_lab)
+    assert result.returncode != 0
+    assert "is a directory" in result.stderr and str(stub) in result.stderr
+    assert list(stub.iterdir()) == []
+    other = {"fuzz-target.key", "fuzz-target.crt"} - {name}
+    assert not (tmp_lab / "certs" / other.pop()).exists(), "half a pair was placed"
 
 
 # --- 281 review WR-04 follow-up: keys a non-root container user reads straight from the host ---
@@ -339,3 +371,428 @@ def test_failed_mode_fix_warns_and_does_not_stop_the_lab(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "sudo chown" in result.stderr and "kafka.key" in result.stderr
     assert _mode(tmp_lab, "broker", "kafka") == 0o640
+
+
+# --- Phase 282 ORACLE-03 / D-07: the step-ca set renews once expired ------------
+
+_STEPCA_FILES = (
+    "root_ca.crt",
+    "intermediate_ca.crt",
+    "mtls-stepca.crt",
+    "mtls-stepca.key",
+    "mtls-stepca-fullchain.crt",
+    "client1.crt",
+    "client1.key",
+    "client1-chain.crt",
+    "ca-bundle.crt",
+)
+
+
+def _run_gen(lab: Path) -> subprocess.CompletedProcess:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
+    }
+    return run_fork_safe(
+        [shutil.which("bash"), str(lab / "scripts" / "gen_lab_certs.sh")], env=env, timeout=120
+    )
+
+
+@pytest.fixture(scope="module")
+def generated_lab(tmp_path_factory) -> Path:
+    """One generated lab; each test works on its own copy of it."""
+    lab = copy_lab(tmp_path_factory.mktemp("stepca-base"))
+    result = _run_gen(lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return lab
+
+
+@pytest.fixture
+def stepca_lab(generated_lab, tmp_path) -> Path:
+    shutil.copytree(generated_lab.parent, tmp_path / "copy", symlinks=True)
+    return tmp_path / "copy" / generated_lab.name
+
+
+def _stepca(lab: Path) -> Path:
+    return lab / "certs" / "stepca"
+
+
+def _stepca_hashes(lab: Path) -> dict[str, str]:
+    return {
+        name: hashlib.sha256((_stepca(lab) / name).read_bytes()).hexdigest()
+        for name in _STEPCA_FILES
+    }
+
+
+def _self_signed(key_path: Path, *, expired: bool) -> bytes:
+    """A self-signed cert for the key at key_path (libressl-proof: built in Python)."""
+    import datetime
+
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mtls-stepca.chaos.local")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start, end = (
+        (now - datetime.timedelta(days=3), now - datetime.timedelta(days=1))
+        if expired
+        else (now - datetime.timedelta(hours=1), now + datetime.timedelta(days=30))
+    )
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(start)
+        .not_valid_after(end)
+        .sign(key, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def _leaf_is_valid(lab: Path) -> bool:
+    crt = _stepca(lab) / "mtls-stepca.crt"
+    check = run_fork_safe(
+        [shutil.which("openssl"), "x509", "-in", str(crt), "-noout", "-checkend", "0"], timeout=30
+    )
+    return check.returncode == 0
+
+
+def test_expired_stepca_leaf_replaces_the_whole_set(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=True)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+    assert not _leaf_is_valid(stepca_lab)
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = _stepca_hashes(stepca_lab)
+    assert _leaf_is_valid(stepca_lab)
+    assert all(after[name] != before[name] for name in _STEPCA_FILES), {
+        n: after[n] == before[n] for n in _STEPCA_FILES
+    }
+    assert "expired" in (result.stdout + result.stderr)
+
+
+def _issue_stepca_set(stepca: Path) -> None:
+    """The nine files phaseC_stepca_issue.sh writes: root > intermediate > 24-hour leaves."""
+    import datetime
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def _cert(cn: str, issuer, ca: bool):
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+        issuer_name, issuer_key = issuer if issuer else (subject, key)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer_name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(hours=24))
+            .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+            .sign(issuer_key, hashes.SHA256())
+        )
+        pem_key = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        return (subject, key), cert.public_bytes(serialization.Encoding.PEM), pem_key
+
+    root, root_pem, _ = _cert("Issued Root", None, True)
+    inter, inter_pem, _ = _cert("Issued Intermediate", root, True)
+    _, leaf_pem, leaf_key = _cert("mtls-stepca.chaos.local", inter, False)
+    _, client_pem, client_key = _cert("client1", inter, False)
+    for name, data in {
+        "root_ca.crt": root_pem,
+        "intermediate_ca.crt": inter_pem,
+        "ca-bundle.crt": root_pem + inter_pem,
+        "mtls-stepca.crt": leaf_pem,
+        "mtls-stepca.key": leaf_key,
+        "mtls-stepca-fullchain.crt": leaf_pem + inter_pem,
+        "client1.crt": client_pem,
+        "client1.key": client_key,
+        "client1-chain.crt": client_pem + inter_pem,
+    }.items():
+        (stepca / name).write_bytes(data)
+
+
+def test_valid_issued_stepca_leaf_is_left_alone(stepca_lab):
+    _issue_stepca_set(_stepca(stepca_lab))
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "step-ca" not in result.stdout + result.stderr
+    assert _stepca_hashes(stepca_lab) == before
+
+
+@pytest.mark.parametrize(
+    "name", ["root_ca.crt", "intermediate_ca.crt", "ca-bundle.crt", "client1.crt", "client1-chain.crt"]
+)
+def test_damaged_file_in_a_stepca_set_replaces_the_whole_set(stepca_lab, name):
+    """282 review WR-02: an empty root_ca.crt stops nginx, yet the set used to count as valid."""
+    stepca = _stepca(stepca_lab)
+    _issue_stepca_set(stepca)
+    (stepca / name).write_bytes(b"")
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert name in result.stdout
+    after = _stepca_hashes(stepca_lab)
+    assert [n for n in _STEPCA_FILES if after[n] == before[n]] == []
+
+
+@pytest.mark.parametrize("name", ["mtls-stepca-fullchain.crt", "client1-chain.crt", "ca-bundle.crt"])
+def test_damage_after_the_first_certificate_replaces_the_set(stepca_lab, name):
+    """282 review IN-08: ``openssl x509`` reads only the first certificate of a chain file."""
+    stepca = _stepca(stepca_lab)
+    _issue_stepca_set(stepca)
+    data = (stepca / name).read_bytes()
+    (stepca / name).write_bytes(data[: data.rindex(b"-----BEGIN") + 80])
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert name in result.stdout
+    assert (stepca / name).read_bytes().count(b"-----END CERTIFICATE-----") == 2
+
+
+def test_stepca_keys_use_a_named_curve(stepca_lab):
+    """282 review WR-07: LibreSSL writes explicit curve parameters unless told not to."""
+    script = (stepca_lab / "scripts" / "gen_lab_certs.sh").read_text(encoding="utf-8")
+    ecgen = next(line for line in script.splitlines() if line.strip().startswith("ecgen()"))
+    assert "ec_param_enc:named_curve" in ecgen
+
+
+def test_set_with_explicit_curve_parameters_is_replaced(stepca_lab):
+    """282 review WR-07: OpenSSL 3 and later reject such a set, so an existing one must go."""
+    stepca = _stepca(stepca_lab)
+    script = stepca_lab / "scripts" / "gen_lab_certs.sh"
+    fixed = script.read_text(encoding="utf-8")
+    for name in _STEPCA_FILES:
+        (stepca / name).unlink()
+    line = next(x for x in fixed.splitlines() if x.strip().startswith("ecgen()"))
+    explicit = line.replace(" -pkeyopt ec_param_enc:named_curve", "").replace(
+        "ec_paramgen_curve:P-256", "ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:explicit"
+    )
+    script.write_text(fixed.replace(line, explicit), encoding="utf-8")
+    assert _run_gen(stepca_lab).returncode == 0
+    before = _stepca_hashes(stepca_lab)
+    script.write_text(fixed, encoding="utf-8")
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # LibreSSL reaches the explicit-parameter check; OpenSSL 3 and later already fail to verify.
+    assert "explicit curve parameters" in result.stdout or "does not verify" in result.stdout
+    after = _stepca_hashes(stepca_lab)
+    assert [n for n in _STEPCA_FILES if after[n] == before[n]] == []
+
+
+def test_leaf_from_another_ca_replaces_the_set(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=False)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "root_ca.crt" in result.stdout
+    assert (stepca / "mtls-stepca.crt").read_bytes() != pem
+
+
+def test_missing_stepca_leaf_with_key_present_regenerates_the_set(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    (stepca / "mtls-stepca.crt").unlink()
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (stepca / "mtls-stepca.crt").is_file()
+    assert _leaf_is_valid(stepca_lab)
+
+
+@pytest.mark.parametrize("served", ["mtls-stepca.crt", "mtls-stepca-fullchain.crt"])
+def test_unexpired_cert_for_another_key_regenerates_the_set(stepca_lab, served):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    stepca = _stepca(stepca_lab)
+    other = ec.generate_private_key(ec.SECP256R1())
+    other_key = stepca_lab.parent / "other.key"
+    other_key.write_bytes(
+        other.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    pem = _self_signed(other_key, expired=False)
+    own = _self_signed(stepca / "mtls-stepca.key", expired=False)
+    (stepca / "mtls-stepca.crt").write_bytes(pem if served == "mtls-stepca.crt" else own)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(
+        pem if served == "mtls-stepca-fullchain.crt" else own
+    )
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = _stepca_hashes(stepca_lab)
+    assert after["mtls-stepca.crt"] != before["mtls-stepca.crt"] or served == "mtls-stepca-fullchain.crt"
+    assert after["mtls-stepca-fullchain.crt"] != before["mtls-stepca-fullchain.crt"]
+    assert after["mtls-stepca.key"] != before["mtls-stepca.key"]
+
+
+# --- 282 review WR-03: a running gateway keeps the certificate it started with -----
+
+
+def _expire_stepca(lab: Path) -> None:
+    stepca = _stepca(lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=True)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+
+
+def _recreate_command(lab: Path, project: str) -> str:
+    return (
+        f'cd "{lab}" && docker compose -p "{project}" -f "docker-compose.yml" '
+        "--profile pki up -d --force-recreate mtls-stepca-gateway"
+    )
+
+
+@pytest.mark.parametrize("project", [None, "other-lab"])
+def test_replacing_a_set_prints_the_gateway_recreate_command_without_docker(
+    stepca_lab, tmp_path, monkeypatch, project
+):
+    _expire_stepca(stepca_lab)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    monkeypatch.delenv("PROJECT_NAME", raising=False)
+    if project:
+        monkeypatch.setenv("PROJECT_NAME", project)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    calls = tmp_path / "docker.log"
+    (bindir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\nexit 127\n')
+    (bindir / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _recreate_command(stepca_lab, project or "chaoslab") in result.stdout
+    assert not calls.exists(), "the generator must not call docker"
+
+
+def test_lab_sh_passes_its_project_name_to_the_hint(stepca_lab, monkeypatch):
+    _expire_stepca(stepca_lab)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    monkeypatch.setenv("PROJECT_NAME", "other-lab")
+    result = _run_certs(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _recreate_command(stepca_lab, "other-lab") in result.stdout
+
+
+def test_no_recreate_hint_on_first_generation_or_on_a_kept_set(stepca_lab, tmp_path):
+    kept = _run_gen(stepca_lab)
+    fresh = _run_gen(copy_lab(tmp_path / "fresh"))
+    for result in (kept, fresh):
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "--force-recreate" not in result.stdout + result.stderr
+
+
+# --- fuzz-target-tls leaf (ORACLE-06, D-10) ----------------------------------------
+# The TLS front needs a certificate with an Authority Key Identifier: Python's strict
+# X.509 checks (the default in 3.13 and later) reject a leaf without one, and the
+# fuzzer's requests session fails the handshake. The shared lab leaves do not ask
+# for one (some OpenSSL builds add it anyway), so the front has its own.
+
+
+def _load(lab: Path, name: str) -> x509.Certificate:
+    return x509.load_pem_x509_certificate((lab / "certs" / name).read_bytes())
+
+
+def _ext(cert: x509.Certificate, cls):
+    try:
+        return cert.extensions.get_extension_for_class(cls).value
+    except x509.ExtensionNotFound:
+        return None
+
+
+def test_fuzz_target_leaf_has_the_expected_identity(generated_lab):
+    cert = _load(generated_lab, "fuzz-target.crt")
+    assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == (
+        "fuzz-target.chaos.local"
+    )
+    san = _ext(cert, x509.SubjectAlternativeName)
+    assert "localhost" in san.get_values_for_type(x509.DNSName)
+    assert [str(ip) for ip in san.get_values_for_type(x509.IPAddress)] == ["127.0.0.1"]
+    assert _ext(cert, x509.AuthorityKeyIdentifier) is not None
+    assert _ext(cert, x509.SubjectKeyIdentifier) is not None
+
+
+def test_fuzz_target_leaf_verifies_against_the_lab_ca(generated_lab):
+    ca = _load(generated_lab, "ca.crt")
+    cert = _load(generated_lab, "fuzz-target.crt")
+    cert.verify_directly_issued_by(ca)
+    aki = _ext(cert, x509.AuthorityKeyIdentifier)
+    assert aki.key_identifier == _ext(ca, x509.SubjectKeyIdentifier).digest
+
+
+def test_fuzz_target_leaf_passes_a_strict_in_process_handshake(generated_lab):
+    import socket
+    import ssl
+    import threading
+
+    certs = generated_lab / "certs"
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(certs / "fuzz-target.crt", certs / "fuzz-target.key")
+    client_ctx = ssl.create_default_context(cafile=str(certs / "ca.crt"))
+    client_ctx.verify_flags |= ssl.VERIFY_X509_STRICT
+    left, right = socket.socketpair()
+    errors: list[BaseException] = []
+
+    def _serve() -> None:
+        try:
+            with server_ctx.wrap_socket(left, server_side=True) as tls:
+                tls.recv(1)
+        except BaseException as exc:  # noqa: BLE001 - report it on the main thread
+            errors.append(exc)
+
+    thread = threading.Thread(target=_serve)
+    thread.start()
+    try:
+        with client_ctx.wrap_socket(right, server_hostname="localhost") as tls:
+            tls.sendall(b"x")
+    finally:
+        thread.join(10)
+    assert not errors, errors
+
+
+def test_shared_leaf_extension_text_does_not_ask_for_key_identifiers(generated_lab):
+    """Only the fuzz-target leaf asks for key identifiers, so the shared leaves keep their text.
+
+    This checks the text and not the issued leaf: on the Linux CI runner OpenSSL adds an
+    Authority Key Identifier to every leaf it signs, with or without a request for one.
+    """
+    script = (generated_lab / "scripts" / "gen_lab_certs.sh").read_text(encoding="utf-8")
+    body = script.split("server_ext()", 1)[1].split("\n}", 1)[0]
+    assert "subjectAltName" in body, "server_ext() no longer builds the leaf extension text"
+    assert "KeyIdentifier" not in body
+    assert _load(generated_lab, "modern.crt").subject.rfc4514_string().startswith("CN=modern.chaos.local")
+
+
+def test_fuzz_target_pair_is_stable_on_a_second_run(generated_lab, tmp_path):
+    shutil.copytree(generated_lab.parent, tmp_path / "copy", symlinks=True)
+    lab = tmp_path / "copy" / generated_lab.name
+    before = {n: hashlib.sha256((lab / "certs" / n).read_bytes()).hexdigest()
+              for n in ("fuzz-target.key", "fuzz-target.crt")}
+    result = _run_gen(lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = {n: hashlib.sha256((lab / "certs" / n).read_bytes()).hexdigest()
+             for n in before}
+    assert before == after
+
+
+@pytest.mark.parametrize("name", ["fuzz-target.key", "fuzz-target.crt"])
+def test_fuzz_target_pair_stays_gitignored(name):
+    path = f"quantum-chaos-enterprise-lab/certs/{name}"
+    assert _git("check-ignore", "--no-index", "-q", path).returncode == 0, path

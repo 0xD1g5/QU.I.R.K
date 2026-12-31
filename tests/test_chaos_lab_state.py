@@ -73,6 +73,9 @@ def test_expected_state_covers_phase_profiles():
         "pki",
         "redis-tls",
         "broker",
+        "kafka-tls",
+        "fuzz-target",
+        "dnssec",
     }
 
 

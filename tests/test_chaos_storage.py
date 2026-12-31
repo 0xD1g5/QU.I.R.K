@@ -1,7 +1,8 @@
 """Integration tests for Phase 28 S3 chaos lab (D-08).
 
 Phase 220 D-01R: the lab's S3 server is moto (motoserver/moto), no longer MinIO; the
-`minio`/`minio-seed` service names and minioadmin creds are kept as historical names.
+services are `s3` and `s3-seed` (renamed in Phase 282, ORACLE-09) with
+labaccess / labsecret credentials.
 
 These tests run only with `pytest -m integration`. They require Docker and the
 storage-s3 compose profile to be running (`docker compose --profile storage-s3 up -d`).
@@ -20,11 +21,11 @@ LAB_DIR = Path(__file__).resolve().parent.parent / "quantum-chaos-enterprise-lab
 SEED_SCRIPT = LAB_DIR / "storage" / "s3-seed.py"
 
 
-def test_minio_seed_script_exists():
+def test_s3_seed_script_exists():
     assert SEED_SCRIPT.is_file(), f"Expected S3 (moto) seed script at {SEED_SCRIPT}"
 
 
-def test_minio_seed_creates_two_buckets():
+def test_s3_seed_creates_two_buckets():
     """The seed must create encrypted-bucket (SSE-S3) and unencrypted-bucket (plain).
 
     Phase 220 D-01R: s3-seed.py is generic (bucket specs arrive as argv), so the
@@ -38,7 +39,7 @@ def test_minio_seed_creates_two_buckets():
     assert '"SSEAlgorithm": "AES256"' in text
     compose = (LAB_DIR / "docker-compose.yml").read_text()
     assert (
-        '"http://minio:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"'
+        '"http://s3:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"'
         in compose
     )
     assert (
@@ -47,8 +48,8 @@ def test_minio_seed_creates_two_buckets():
     )
 
 
-def test_minio_compose_profile_storage_s3():
-    """docker-compose.yml must declare a storage-s3 profile with minio + minio-seed."""
+def test_s3_compose_profile_storage_s3():
+    """docker-compose.yml must declare a storage-s3 profile with s3 + s3-seed."""
     compose = (LAB_DIR / "docker-compose.yml").read_text()
     # Phase 220 D-01R: MinIO's images are unpullable from every channel (Docker Hub
     # 404, quay.io 401, dl.min.io 410) and the GHCR mirror plan (ghcr.io/0xd1g5/...)
@@ -60,7 +61,7 @@ def test_minio_compose_profile_storage_s3():
     assert "ghcr.io/0xd1g5/" not in compose
     assert "quay.io/minio/" not in compose
     assert "storage-s3" in compose
-    assert "minio-seed" in compose
+    assert "s3-seed:" in compose
 
 
 @pytest.mark.slow
@@ -68,15 +69,15 @@ def test_minio_compose_profile_storage_s3():
     not os.environ.get("QUIRK_RUN_DOCKER_IT"),
     reason="Set QUIRK_RUN_DOCKER_IT=1 to run live Docker integration",
 )
-def test_minio_unencrypted_bucket_produces_high_finding():
+def test_s3_unencrypted_bucket_produces_high_finding():
     """Live S3 (moto) scan: unencrypted-bucket → HIGH finding via _scan_s3_encryption."""
     # This test assumes `docker compose --profile storage-s3 up -d` has run successfully.
     # It is gated behind QUIRK_RUN_DOCKER_IT to keep CI deterministic.
     import boto3
     from quirk.scanner.aws_connector import _scan_s3_encryption
     session = boto3.Session(
-        aws_access_key_id="minioadmin",
-        aws_secret_access_key="minioadmin",
+        aws_access_key_id="labaccess",
+        aws_secret_access_key="labsecret",
         region_name="us-east-1",
     )
     result = _scan_s3_encryption(
@@ -95,12 +96,12 @@ def test_minio_unencrypted_bucket_produces_high_finding():
     not os.environ.get("QUIRK_RUN_DOCKER_IT"),
     reason="Set QUIRK_RUN_DOCKER_IT=1 to run live Docker integration",
 )
-def test_minio_encrypted_bucket_no_finding():
+def test_s3_encrypted_bucket_no_finding():
     import boto3
     from quirk.scanner.aws_connector import _scan_s3_encryption
     session = boto3.Session(
-        aws_access_key_id="minioadmin",
-        aws_secret_access_key="minioadmin",
+        aws_access_key_id="labaccess",
+        aws_secret_access_key="labsecret",
         region_name="us-east-1",
     )
     result = _scan_s3_encryption(

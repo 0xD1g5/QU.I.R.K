@@ -3,7 +3,7 @@
 **Lab:** Postfix + Dovecot (Docker Compose profile `email`)
 **Phase:** 32 — Email TLS Scanner
 **Requirements covered:** EMAIL-01 through EMAIL-12
-**Last updated:** 2026-12-28 (Phase 278-09 live check of the complete suite check; Phase 265 STARTTLS/unreachable rules; first live capture 2026-04-27)
+**Last updated:** 2026-12-30 (Phase 282 standard-port scan; 2026-12-28 Phase 278-09 live check of the complete suite check; Phase 265 STARTTLS/unreachable rules; first live capture 2026-04-27)
 **Captured against:** sslyze 6.3.1 (primary path), Python 3.14, OpenSSL 3.x
 
 ## Lab Setup
@@ -30,6 +30,50 @@ Expected status:
 quirk-chaos-postfix-email   Up (healthy)   0.0.0.0:30025->25/tcp, 0.0.0.0:30465->465/tcp, 0.0.0.0:30587->587/tcp
 quirk-chaos-dovecot-email   Up (healthy)   0.0.0.0:30110->110/tcp, 0.0.0.0:30143->143/tcp, 0.0.0.0:30993->993/tcp, 0.0.0.0:30995->995/tcp
 ```
+
+## Scanning the lab on the standard ports (Phase 282, ORACLE-05)
+
+The default host ports below are never probed by a scan. Publish the seven container ports on loopback at the
+standard ports with the opt-in variables, after checking that nothing else listens on them
+(`lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(25|110|143|465|587|993|995) '`). Bind `127.0.0.1`: a bare port publishes a
+weak mail server on every interface.
+
+```bash
+cd quantum-chaos-enterprise-lab
+EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
+```
+
+Scan with `connectors.enable_email: true` and one open port in `scan.ports_tls` (the scan needs at least one;
+993 here), SNMP and brokers off:
+
+```yaml
+# config-email.yaml
+assessment: {name: "email lab", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [993]}
+connectors:
+  enable_email: true
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./email-out/rep", db_path: "./email-out/q.db"}
+```
+
+```bash
+quirk --config config-email.yaml
+```
+
+Measured 2026-12-30 (default `tls_enum_mode`): eight rows (the seven mail ports plus the
+993 TLS row) and these findings. The email findings are **7 HIGH** (weak cipher on 25, 465, 587, 143, 993, 110, 995) and
+**1 MEDIUM** (STARTTLS downgrade on 25), matching the table under "Expected Findings". Because `ports_tls` lists 993,
+the generic TLS scanner also sees 993 as a `TLS` row, which adds a HIGH self-signed certificate, a MEDIUM
+quantum-vulnerable RSA key and a LOW legacy-suite finding on 993. The whole scan totals 8 HIGH, 2 MEDIUM, 1 LOW.
+Handshakes by hand on 993: `openssl s_client -tls1_3` negotiates `TLS_AES_256_GCM_SHA384`, and
+`openssl s_client -tls1_2 -cipher AES128-SHA` also completes, so the compose `OPENSSL_CONF` cap does not limit Dovecot to
+TLS 1.2.
 
 ## Port Map
 
@@ -254,11 +298,13 @@ The scanner's `EMAIL_PORTS` table is hardcoded to standard email ports
 For end-to-end run via `run_scan.py`, the scanner targets `localhost:25`
 etc. — which on macOS without sudo is closed. Two reproducible paths:
 
-- **(recommended) Direct invocation** of `scan_one_email()` with host_port
+- **(first choice since Phase 282) Opt-in host-port variables:** publish the standard ports on loopback with
+  `EMAIL_*_HOST_PORT=127.0.0.1:<port>` (see "Scanning the lab on the standard ports" above) and run `quirk` normally.
+- **Direct invocation** of `scan_one_email()` with host_port
   arguments — captures the scanner's behavior on the live lab without
   requiring privileged-port forwarding. Used to capture this document.
 - **Privileged port forwarding** (`socat tcp-listen:25,fork tcp:localhost:30025`
-  with sudo) so `run_scan.py` exercises the full pipeline.
+  with sudo; the alternative to the variables) so `run_scan.py` exercises the full pipeline.
 
 A future plan should consider parameterizing `EMAIL_PORTS` so the scanner can
 target non-standard ports without privileged forwarding (tracked as a
@@ -273,7 +319,8 @@ echo localhost > targets.txt
 quirk init   # config.yaml ships connectors.enable_email: true (the standard profile also sets it)
 quirk --targets-file targets.txt --config config.yaml
 # Without --config a targets-file run starts the interactive setup wizard.
-# Requires: sudo socat to forward 25/465/587/143/993/110/995 → 30025/...
+# Requires the lab on the standard ports: the EMAIL_*_HOST_PORT variables above (no sudo), or
+# sudo socat to forward 25/465/587/143/993/110/995 → 30025/...
 ```
 
 For lab-only validation (no privileged ports needed), invoke the scanner

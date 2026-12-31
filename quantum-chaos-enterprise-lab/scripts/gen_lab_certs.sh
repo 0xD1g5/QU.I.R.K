@@ -18,8 +18,11 @@
 # An openssl failure prints openssl's own error and exits non-zero.
 #
 # The lab CA is CN=ChaosLab-RootCA (D-21). The step-ca set is a placeholder
-# written only when mtls-stepca.key is absent; scripts/phaseC_stepca_issue.sh
-# replaces it from a live step-ca and is never overwritten here.
+# written when mtls-stepca.key is absent. scripts/phaseC_stepca_issue.sh
+# replaces it from a live step-ca with 24-hour certs; a valid set (issued or
+# placeholder) is kept here, and the whole set is replaced once the served leaf
+# has expired, is missing, or does not match its key (Phase 282 D-07), or once a
+# CA file is unreadable or a leaf does not verify against root_ca.crt.
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,8 +92,20 @@ genkey() { # genkey <out> <bits>
   ossl genpkey -algorithm RSA -pkeyopt "rsa_keygen_bits:$2" -out "$1"
 }
 
+refuse_dirs() { # refuse_dirs <dst>...: `mv` onto a directory puts the file inside it, exit 0
+  local d
+  for d in "$@"; do
+    [[ -d "$d" ]] || continue
+    echo "FATAL: $d is a directory, but a key or certificate belongs there." >&2
+    echo "       Docker creates one when a container starts before the file exists." >&2
+    echo "       ./lab.sh certs removes it when it is empty; otherwise move it away. Then run again." >&2
+    exit 1
+  done
+}
+
 place() { # place <mode> <src> <dst> [<src> <dst> ...]: chmod, then mv into place
-  local mode=$1; shift
+  local mode=$1 i; shift
+  for (( i = 2; i <= $#; i += 2 )); do refuse_dirs "${!i}"; done  # before any file moves
   while (( $# )); do
     chmod "$mode" "$1"
     mv -f "$1" "$2"
@@ -164,6 +179,18 @@ for spec in modern:modern.chaos.local legacy:legacy.chaos.local \
       "$(server_ext "$cn")" "$CA_CRT" "$CA_KEY" 825 2048 sha256
   fi
 done
+
+# fuzz-target-tls leaf (Phase 282 D-10). Python's strict X.509 checks (the default in
+# 3.13 and later) reject a leaf without an Authority Key Identifier, and the fuzzer's
+# requests session fails the handshake with it. The shared leaves above do not
+# ask for one (some OpenSSL builds add it anyway), so this one has its own extension text.
+if ! leaf_ok "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" "$CA_CRT"; then
+  say "fuzz-target.{key,crt} (CN=fuzz-target.chaos.local, with Authority Key Identifier)"
+  issue "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" \
+    "$SUBJ_BASE/OU=Server/CN=fuzz-target.chaos.local" \
+    "$(server_ext fuzz-target.chaos.local)"$'\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid' \
+    "$CA_CRT" "$CA_KEY" 825 2048 sha256
+fi
 
 # --- (3) mTLS client ------------------------------------------------------
 if ! leaf_ok "$CERT_ROOT/client.key" "$CERT_ROOT/client.crt" "$CA_CRT"; then
@@ -291,13 +318,66 @@ if ! { [[ -f "$SAML_DIR/server.key" && -f "$SAML_DIR/server.crt" ]] \
   place 644 "$TMP/saml.key" "$SAML_DIR/server.key" "$TMP/saml.crt" "$SAML_DIR/server.crt"
 fi
 
-# --- (8) step-ca placeholder set (only when absent) -----------------------
+# --- (8) step-ca placeholder set (absent, expired or mismatched) ----------
+STEPCA_WHY=""
+STEPCA_HAD_SET=0  # a gateway may be serving these files right now
+for f in mtls-stepca.key mtls-stepca.crt mtls-stepca-fullchain.crt; do
+  if [[ -f "$STEPCA/$f" ]]; then STEPCA_HAD_SET=1; fi
+done
 if [[ ! -f "$STEPCA/mtls-stepca.key" ]]; then
+  STEPCA_WHY="absent"
+elif [[ ! -f "$STEPCA/mtls-stepca.crt" ]]; then
+  STEPCA_WHY="leaf certificate missing"
+elif ! openssl x509 -in "$STEPCA/mtls-stepca.crt" -noout -checkend 0 >/dev/null 2>&1; then
+  STEPCA_WHY="leaf certificate expired or unreadable"
+elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca.crt"; then
+  STEPCA_WHY="leaf certificate does not match mtls-stepca.key"
+elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca-fullchain.crt"; then
+  STEPCA_WHY="mtls-stepca-fullchain.crt missing or does not match mtls-stepca.key"
+else
+  # The gateway also loads root_ca.crt, and clients use the rest: one damaged or foreign file
+  # breaks the set even when the served leaf is fine.
+  for f in root_ca.crt intermediate_ca.crt ca-bundle.crt client1.crt client1-chain.crt; do
+    if ! openssl x509 -in "$STEPCA/$f" -noout >/dev/null 2>&1; then
+      STEPCA_WHY="$f missing or unreadable"; break
+    fi
+  done
+  if [[ -n "$STEPCA_WHY" ]]; then
+    :
+  elif ! vfy -CAfile "$STEPCA/root_ca.crt" -untrusted "$STEPCA/intermediate_ca.crt" "$STEPCA/mtls-stepca.crt"; then
+    STEPCA_WHY="mtls-stepca.crt does not verify against root_ca.crt"
+  elif ! vfy -CAfile "$STEPCA/root_ca.crt" -untrusted "$STEPCA/intermediate_ca.crt" "$STEPCA/client1.crt"; then
+    STEPCA_WHY="client1.crt does not verify against root_ca.crt"
+  elif ! keymatch "$STEPCA/client1.key" "$STEPCA/client1.crt"; then
+    STEPCA_WHY="client1.crt does not match client1.key"
+  else
+    # The checks above use this host's openssl. LibreSSL accepts explicit curve parameters,
+    # which the gateway's OpenSSL rejects.
+    for f in root_ca intermediate_ca mtls-stepca client1; do
+      if openssl x509 -in "$STEPCA/$f.crt" -noout -text 2>/dev/null | grep 'Field Type:' >/dev/null; then
+        STEPCA_WHY="$f.crt uses explicit curve parameters"; break
+      fi
+    done
+    # `openssl x509` reads only the first certificate of a file, so compare each chain whole.
+    while read -r f first second; do
+      if ! cat "$STEPCA/$first" "$STEPCA/$second" | cmp -s - "$STEPCA/$f"; then
+        STEPCA_WHY="$f is not $first followed by $second"
+      fi
+    done <<'CHAINS'
+mtls-stepca-fullchain.crt mtls-stepca.crt intermediate_ca.crt
+client1-chain.crt client1.crt intermediate_ca.crt
+ca-bundle.crt root_ca.crt intermediate_ca.crt
+CHAINS
+  fi
+fi
+if [[ -n "$STEPCA_WHY" ]]; then
+  echo "🔐 Replacing the step-ca set: $STEPCA_WHY"
   say "step-ca placeholder set (replace with scripts/phaseC_stepca_issue.sh)"
   # Built whole in $TMP/stepca, then moved in with mtls-stepca.key last: that
   # file is the "set exists" marker, so an interrupted run regenerates.
   SS="$TMP/stepca"; mkdir -p "$SS" "$STEPCA"
-  ecgen() { ossl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1"; }
+  # LibreSSL writes explicit curve parameters by default, and OpenSSL 3 and later reject them.
+  ecgen() { ossl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -out "$1"; }
   ecgen "$TMP/sroot.key"
   ossl req -x509 -new -key "$TMP/sroot.key" -sha256 -days 3650 \
     -subj "/O=ChaosLab Placeholder/CN=ChaosLab Step CA Root (placeholder)" \
@@ -323,8 +403,17 @@ if [[ ! -f "$STEPCA/mtls-stepca.key" ]]; then
   cat "$SS/client1.crt" "$SS/intermediate_ca.crt" > "$SS/client1-chain.crt"
   cat "$SS/root_ca.crt" "$SS/intermediate_ca.crt" > "$SS/ca-bundle.crt"
   chmod 644 "$SS"/*.key "$SS"/*.crt
+  for f in "$SS"/*; do refuse_dirs "$STEPCA/$(basename "$f")"; done
+  # The key is the "set exists" marker. Remove the old one just before the new
+  # set lands, so an interrupted replacement cannot leave an old key that hides it.
+  rm -f "$STEPCA/mtls-stepca.key"
   for f in "$SS"/*; do
     [[ "$(basename "$f")" == mtls-stepca.key ]] || mv -f "$f" "$STEPCA/"
   done
   mv -f "$SS/mtls-stepca.key" "$STEPCA/mtls-stepca.key"
+  if [[ "$STEPCA_HAD_SET" == "1" ]]; then
+    # nginx reads its certificates once, at start. Printed only: this script never calls Docker.
+    echo "ℹ️  If mtls-stepca-gateway is already running, it still serves the old certificate. Recreate it with:"
+    echo "     cd \"$LAB_DIR\" && docker compose -p \"${PROJECT_NAME:-chaoslab}\" -f \"${COMPOSE_FILE:-docker-compose.yml}\" --profile pki up -d --force-recreate mtls-stepca-gateway"
+  fi
 fi

@@ -11,18 +11,29 @@ _LAB_NAME = "quantum-chaos-enterprise-lab"
 _LAB_DIR = Path(__file__).resolve().parent.parent / _LAB_NAME
 
 # Cites LAB-09/10/11/14 and 281 review WR-04 (redis, kafka, rabbitmq). Deliberately
-# narrow: only the fixtures Phase 281 repaired. Phase 282 owns the remaining fixtures.
+# narrow: the fixtures Phase 281 repaired, plus fuzz-target (Phase 282 D-10). Phase 282 owns the rest.
 EXPECTED_STATE: dict[str, dict[str, str]] = {
     "postgres-tls": {"postgres-tls": "healthy"},
     "kerberos": {"samba-dc": "healthy"},
     "multihost": {"mh-kdc": "healthy"},
     "redis-tls": {"redis-tls": "healthy"},
+    "kafka-tls": {"kafka-tls": "healthy"},
     "broker": {
         "kafka-broker": "healthy",
         "rabbitmq-broker": "healthy",
         "redis-broker": "healthy",
     },
     "pki": {"mtls-stepca-gateway": "running", "whoami": "running"},
+    # `up -d` exits 0 even when nginx dies a second later, so the front is checked too.
+    "fuzz-target": {"fuzz-target": "running", "fuzz-target-tls": "running"},
+    # Phase 282 D-11: the original single-server DNSSEC lab plus the split servers and their prober.
+    "dnssec": {
+        "bind9-dnssec": "healthy",
+        "dnssec-parent": "healthy",
+        "dnssec-child": "healthy",
+        "dnssec-resolver": "healthy",
+        "dnssec-prober": "running",
+    },
 }
 
 _CERT_SUFFIXES = (".key", ".crt", ".pem")

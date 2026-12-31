@@ -56,11 +56,17 @@ RELEASE_SMOKE_PORTS_RE = re.compile(r"ports_tls:\s*\[([^\]]*)\]")
 _SCAN_INVOCATION = re.compile(r"\bquirk\s+--|\brun_scan\.py\b")
 _QUIRK_OR_RUN_SCAN = re.compile(r"\bquirk\s+-|\brun_scan\.py\b")
 
+# `quirk serve` takes --port, --host, --no-open and --insecure; it finds the
+# canonical DB itself. A dated history sentence ("... until 2026-09-14 ...")
+# may quote the retired form, so a line with `until <date>` is exempt.
+_SERVE_LINE_LIVE = re.compile(r"^(?!.*\buntil \d{4}-\d{2}-\d{2}).*\bquirk\s+serve\b")
+
 RETIRED_PATTERNS = [
     ("--snmp-community flag", re.compile(r"--snmp-community\b"), None),
     ("run_scan.py --target/--targets", re.compile(r"run_scan\.py\s+--targets?\b"), None),
     ("--ports flag on a scan line", re.compile(r"--ports\b"), _QUIRK_OR_RUN_SCAN),
     ("sensor push --target", re.compile(r"sensor push\s+--target\b"), None),
+    ("quirk serve --db-path", re.compile(r"--db-path\b"), _SERVE_LINE_LIVE),
     ("sensor merge --output-dir", re.compile(r"sensor merge\b[^\n]*--output-dir"), None),
     (
         "--output/--output-dir on a top-level scan line",
@@ -238,6 +244,8 @@ def test_retired_patterns_self_check():
         "quirk --targets-file t --config c --output report.html",
         "quirk --config c.yaml --ports 443",
         "python run_scan.py --targets t.txt",
+        "# from the host:  quirk serve --db-path quirk-output/quirk.db",
+        "#   quirk serve --db-path quirk-output/quirk.db",
     ]
     good = [
         "quirk --targets-file t.txt --config config.yaml",
@@ -248,6 +256,9 @@ def test_retired_patterns_self_check():
         "quirk --config config.yaml --enable-snmp",
         "quirk sensor push --config /quirk/sensor.yaml --scan-config /quirk/sensor-config.yaml",
         "quirk sensor merge --db /quirk/console.db",
+        "**`quirk serve` has no `--db-path` flag** (its only options are `--port`)",
+        "`quirk serve --db-path quirk-output/quirk.db` until 2026-09-14 — that command exits 2",
+        "quirk serve --port 8000",
     ]
     missed = [b for b in bad if not retired_hits(b)]
     flagged = [(g, retired_hits(g)) for g in good if retired_hits(g)]

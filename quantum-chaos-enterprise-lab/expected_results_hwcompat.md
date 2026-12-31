@@ -23,7 +23,7 @@ PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 | Service | Host Port | Container Port | Protocol | Purpose |
 |---------|-----------|----------------|----------|---------|
 | hwcompat-ssh | 20221 | 2222 | SSH | OpenSSH banner — unrecognized pattern → vendor=Unknown |
-| hwcompat-http | 20222 | 80 | HTTP | HPE-iLO5 management headers → vendor=HPE, model=iLO5 |
+| hwcompat-http | 20222 (default; `HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80` for the documented scan) | 80 | HTTP | HPE-iLO5 management headers → vendor=HPE, model=iLO5 (only when the scanner reaches it on port 80) |
 | hwcompat-snmp | 20223 and 161 | 161/udp | SNMP | Cisco IOS sysDescr → vendor=Cisco, fingerprint_method=snmp (the scanner reaches it on 161) |
 
 ---
@@ -45,7 +45,7 @@ PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 | vendor | Unknown |
 | model | null |
 | fingerprint_method | ssh_banner |
-| confidence | unknown |
+| confidence | low |
 | pqc_status | unknown |
 | eol_date | null |
 
@@ -55,7 +55,7 @@ The `lscr.io/linuxserver/openssh-server:10.2_p1-r0-ls225` image emits a banner o
 matches this generic pattern — Cisco, Juniper, HPE, and Palo Alto entries require vendor-specific
 substrings in the SSH version string that OpenSSH does not include.
 
-Result: `vendor="Unknown"`, `confidence="unknown"`, `fingerprint_method="ssh_banner"`.
+Result: `vendor="Unknown"`, `confidence="low"`, `fingerprint_method="ssh_banner"`.
 
 Per D-06, `vendor=Unknown` rows are **never suppressed** — operators see this device in the
 advisory report so they can track unidentified endpoints in their environment.
@@ -65,20 +65,68 @@ advisory report so they can track unidentified endpoints in their environment.
 `vendor=Cisco`, `fingerprint_method=snmp` (see the hwcompat-snmp section); the live Phase 259 scan
 produced no separate Unknown row for 20221.
 
+**Corrected 2026-12-30 (Phase 282).** `confidence` read `unknown` here, but the scanner stores `low` for
+this row. Measured live on 2026-12-30: scan of `ports_tls: [20221]`, SNMP off, hwcompat on its default ports:
+`vendor=Unknown`, `model=null`, `confidence=low`, `pqc_status=unknown`, `fingerprint_method=ssh_banner`
+(evidence: `04-hw-after.txt`, Phase 282, untracked). Run it a few seconds after `lab.sh up`: the OpenSSH
+container needs a moment, and a scan that starts too early sees an `UNKNOWN` open port instead of SSH.
+
 This service exercises the **unknown-banner code path** (unrecognized SSH banner → fallback Unknown).
 A future phase can substitute a custom-built container with a spoofed Cisco banner string
 (`SSH-2.0-Cisco-1.25`) for high-confidence positive-path Cisco testing.
 
 ---
 
-### hwcompat-http — Port 20222 (HTTP, HPE positive-vendor path)
+### hwcompat-http — port 80 for the scanner, 20222 by default (HTTP, HPE positive-vendor path)
 
-**Expected result:**
+**Scan it like this (Phase 282, ORACLE-05).** The scanner probes HTTP management only on ports 80, 443, 8080
+and 8443, so the default host port 20222 can never produce this row. Publish the container on loopback port 80
+and scan 80 together with the SSH port, with SNMP off:
+
+```bash
+HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
+```
+
+```yaml
+# config-hwcompat-http.yaml
+assessment: {name: "hwcompat http", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [80, 20221]}
+connectors:
+  enable_email: false
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep", db_path: "./hwcompat-out/q.db"}
+```
+
+```bash
+quirk --config config-hwcompat-http.yaml
+```
+
+Check first that nothing else listens on port 80 (`lsof -nP -iTCP:80 -sTCP:LISTEN`). Bind loopback, as above: a bare
+`80` publishes the page on every interface.
+
+**The row lands on port 20221, not 80.** Hardware fingerprinting runs only for hosts that have an SSH endpoint,
+so the row carries the SSH port, and the HTTP management headers on port 80 supply the identity. With HTTP alone
+(`ports_tls: [80]`) there is no hardware row. Measured 2026-12-30 (`04-hw-after.txt`): one hardware row,
+`127.0.0.1:20221`, `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`,
+`pqc_status=partial`, plus a HIGH "Plaintext HTTP service detected" finding on port 80 and an INFO SSH advisory on 20221.
+
+**Do not add `--enable-snmp` to this scan.** With SNMP on, `hwcompat-snmp` also answers and the HPE row takes the
+Cisco firmware `15.2(4)M3`, which is wrong for an iLO. That is scanner behaviour, recorded here and not fixed here.
+
+**On the default port 20222 no scan returns this row.** A scan of `ports_tls: [20222, 20221]` finds plaintext
+HTTP on 20222, but the HTTP-management match needs port 80, so SNMP runs and the 20221 row reads Cisco
+(`fingerprint_method=snmp`, `confidence=medium`) as in the hwcompat-snmp section. Measured 2026-12-30 with
+`--enable-snmp` (`04-hw-after.txt`).
+
+**Expected result (documented scan above):**
 
 | Field | Expected Value |
 |-------|---------------|
 | host | 127.0.0.1 |
-| port | 20222 |
+| port | 20221 (the SSH endpoint; the HTTP service is on 80) |
 | vendor | HPE |
 | model | iLO5 |
 | fingerprint_method | http_mgmt |
@@ -87,7 +135,7 @@ A future phase can substitute a custom-built container with a spoofed Cisco bann
 | eol_date | (per HARDWARE_MATRIX HPE-iLO5 entry) |
 
 **Rationale:**
-The nginx container serves the following headers on `http://127.0.0.1:20222/`:
+The nginx container serves the following headers on `http://127.0.0.1:80/` when published there (default `20222`):
 - `X-Device-Model: HPE-iLO5`
 - `Server: iLO/5.0`
 - HTML `<title>HPE Integrated Lights-Out 5</title>`
@@ -192,16 +240,21 @@ and there is no flag that points it at 20223. Any `scan.ports_tls` entry that yi
 endpoint on the host will do (for example the core lab's 443, or `hwcompat-ssh`'s 20221):
 
 ```yaml
+# config-hwcompat-snmp.yaml
+assessment: {name: "hwcompat snmp", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
 targets:
   cidrs: [127.0.0.1]
-scan:
-  concurrency: 50
-  ports_tls: [443, 20221]
+scan: {concurrency: 50, ports_tls: [443, 20221]}
 connectors:
+  enable_email: false
+  enable_broker: false
   snmp_community: public   # the default; QUIRK_SNMP_COMMUNITY also sets it
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep-snmp", db_path: "./hwcompat-out/snmp.db"}
 ```
+
 ```bash
-quirk --config config.yaml --enable-snmp
+quirk --config config-hwcompat-snmp.yaml --enable-snmp
 ```
 
 **Community string:** `public` (read-only, hardcoded in snmpd.conf for lab-only use)
@@ -370,10 +423,14 @@ ComponentType.DEVICE  (identity/summary layer)
 
 ### Example (hwcompat-http HPE iLO5)
 
-DEVICE bom_ref: `hw/device/127.0.0.1:20222`
+DEVICE bom_ref: `hw/device/127.0.0.1:20221`
 DEVICE name: `HPE iLO5`
-FIRMWARE bom_ref: `hw/firmware/127.0.0.1:20222`
-FIRMWARE name: `hw:127.0.0.1:20222`
+FIRMWARE bom_ref: `hw/firmware/127.0.0.1:20221`
+FIRMWARE name: `hw:127.0.0.1:20221`
+
+**Corrected 2026-12-30 (Phase 282).** These refs read 20222. The device row carries the SSH port 20221 (see the
+hwcompat-http section); the device bom_ref `hw/device/127.0.0.1:20221` and name `HPE iLO5` are from the CBOM of the
+documented scan, and so is the firmware child `hw/firmware/127.0.0.1:20221`.
 
 ### Example (hwcompat-snmp Cisco IOS)
 
@@ -407,7 +464,7 @@ They appear in the advisory section of the QUIRK report only.
 
 The hwcompat lab profile validates all three code paths in `hardware_scanner.py`:
 1. **Unknown path** (hwcompat-ssh): unrecognized banner → `vendor=Unknown`, never suppressed
-2. **Known-vendor path via HTTP** (hwcompat-http): HTTP header match → `vendor=HPE`, `model=iLO5`
+2. **Known-vendor path via HTTP** (hwcompat-http, published on port 80): HTTP header match → `vendor=HPE`, `model=iLO5`, on the 20221 row
 3. **Known-vendor path via SNMP** (hwcompat-snmp): sysDescr OID match → `vendor=Cisco`, `fingerprint_method=snmp`, with the
    IOS release read for firmware CVE correlation (Phase 259)
 

@@ -4,7 +4,7 @@ created: 2026-11-05
 source: 2026-11-05 full chaos-lab bring-up (all 30 profiles in four waves, 115 containers) for the 5.28.1 GUI scan walkthrough
 priority: medium
 area: quantum-chaos-enterprise-lab/docker-compose.yml, quantum-chaos-enterprise-lab/lab.sh, labs/postgres-tls/Makefile, labs/{postgres-tls,redis-tls,kafka-tls}
-status: pending
+status: completed
 resolves_phase: 281
 owner: "999.119"
 ---
@@ -64,3 +64,10 @@ collision either.
 (2) and (4), which are one line each plus the oracle and README checks. **Effort S-M** for (1) and (3),
 which touch `lab.sh` cert generation and the postgres healthcheck and need a clean-volume re-run of each
 affected profile. Owner 999.119 (CI and chaos-lab hygiene) already holds the other chaos-lab todos.
+
+## Resolution (Phase 281, closed 2026-12-30)
+
+- [x] Defects 1 and 2: `lab.sh` clears Docker-created stub directories (`b7084dd5d`) and postgres installs its own key copy (`207cfd095`).
+- [x] Defect 3: the postgres-tls health check queries database `chaos` (`207cfd095`).
+- [x] Defect 4: the pki profile starts `whoami` and the gateway depends on it (`96f18f0cc`).
+- [x] On main via PR #148 (merge `6acd6ef7`). All 30 lab profiles passed the bring-up test on the Linux CI runner.

@@ -28,6 +28,7 @@ paths = [
   "quantum-chaos-enterprise-lab/certs/ca\\.key",
   "quantum-chaos-enterprise-lab/certs/client\\.key",
   "quantum-chaos-enterprise-lab/certs/expired\\.key",
+  "quantum-chaos-enterprise-lab/certs/fuzz-target\\.key",
   "quantum-chaos-enterprise-lab/certs/keycloak\\.key",
   "quantum-chaos-enterprise-lab/certs/legacy\\.key",
   "quantum-chaos-enterprise-lab/certs/modern\\.key",

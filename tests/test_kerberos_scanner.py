@@ -392,18 +392,28 @@ def test_kerberos_scan_json_structure():
 )
 def test_samba_dc_integration():
     """UAT-25 / KERB-05: Phase 25 HUMAN-UAT closure — against the running `kerberos`
-    chaos lab profile (Samba DC), scan_kerberos_targets returns rc4-hmac (etype 23) in
-    cert_pubkey_alg results. This test is the automated equivalent of the Phase 25
-    HUMAN-UAT scenario and supersedes the manual run; closure recorded in
+    chaos lab profile (Samba DC), scan_kerberos_targets returns aes256-cts-hmac-sha1-96
+    (etype 18) in cert_pubkey_alg results. This test is the automated equivalent of the
+    Phase 25 HUMAN-UAT scenario and supersedes the manual run; closure recorded in
     .planning/STATE.md Deferred Items (plan 44-06).
 
+    Phase 282 (D-16): this test asserted rc4-hmac (etype 23) until 2026-12-30. The lab
+    KDC offers no RC4 and answers with AES256 (etype 18), measured live, so the old
+    assertion could never pass against the lab. The mocked tests above still cover the
+    rc4-hmac path.
+
     Requires: QUIRK_KERBEROS_INTEGRATION=1 env var and running chaos lab (kerberos profile).
+    The scanner probes port 88 on 127.0.0.1. On macOS the host publishes the KDC on 10088
+    (KDC_HOST_PORT), so run this test inside the KDC container's network namespace
+    (`docker run --network container:chaoslab-samba-dc-1 ...`), where 127.0.0.1:88 is the KDC.
     """
     results = scan_kerberos_targets(["127.0.0.1"], timeout=10)
     assert isinstance(results, list), "scan_kerberos_targets must return a list"
     assert len(results) > 0, "Expected at least one CryptoEndpoint from Samba DC"
     etype_names = [ep.cert_pubkey_alg for ep in results]
-    assert "rc4-hmac" in etype_names, f"Expected rc4-hmac in results, got {etype_names}"
+    assert "aes256-cts-hmac-sha1-96" in etype_names, (
+        f"Expected aes256-cts-hmac-sha1-96 (etype 18) in results, got {etype_names}"
+    )
     for ep in results:
         assert ep.protocol == "KERBEROS", f"Expected KERBEROS protocol, got {ep.protocol}"
         assert ep.port == 88, f"Expected port 88, got {ep.port}"
@@ -411,6 +421,8 @@ def test_samba_dc_integration():
         assert "realm" in scan_data, "kerberos_scan_json must contain 'realm' key"
         assert "etypes" in scan_data, "kerberos_scan_json must contain 'etypes' key"
         assert "ldap_status" in scan_data, "kerberos_scan_json must contain 'ldap_status' key"
+    aes_rows = [ep for ep in results if ep.cert_pubkey_alg == "aes256-cts-hmac-sha1-96"]
+    assert 18 in json.loads(aes_rows[0].kerberos_scan_json)["etypes"], "etype 18 must be listed"
 
 
 # ---------------------------------------------------------------------------

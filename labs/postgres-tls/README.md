@@ -4,9 +4,14 @@
 
 ## Purpose
 
-Provides a STARTTLS-negotiated PostgreSQL target that exposes RSA key-exchange
-cipher suites (no forward secrecy). The scanner exercises
-`sslyze ProtocolWithOpportunisticTlsEnum.POSTGRES` on host port **39432**.
+Provides a PostgreSQL target that exposes RSA key-exchange cipher suites (no forward
+secrecy) on host port **39432**. QUIRK has no PostgreSQL STARTTLS probe, so it never sees the
+suites; the DB connector (`connectors.enable_db`, `pg_targets: ["127.0.0.1:39432"]`, user and
+password `chaos`) records SSL posture only.
+
+The image's default `pg_hba.conf` applies (an earlier `pg_hba.conf` here was mounted but never
+read, and Phase 282 removed it). That default accepts plaintext sessions. The connector connects
+with `sslmode="disable"`, so its successful session shows the server allows plaintext.
 
 ## Intentional Weaknesses (D-02)
 
@@ -21,10 +26,10 @@ cipher suites (no forward secrecy). The scanner exercises
 
 ## Expected Findings
 
-| Finding | Severity | Rule |
-|---------|----------|------|
-| Weak cipher suite (RSA key exchange, no PFS) | HIGH | TLS-03 |
-| RSA-2048 certificate (quantum-vulnerable) | MEDIUM | TLS-02 |
+With the DB connector configured (measured 2026-12-30): one endpoint row, `POSTGRESQL`,
+`PostgreSQL/plaintext-connections-allowed (1 non-SSL)`, HIGH. The row is on the endpoint; it is not in the
+findings JSON, and the dashboard view is unchecked. The weak suites, the TLS version and the RSA-2048
+certificate are not observed by QUIRK.
 
 ## Cert Generation
 

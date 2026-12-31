@@ -56,3 +56,7 @@ README and the `expected_results_*.md` oracle to move in the same change as any 
 - Effort: S for items 1, 2, 3, 5, 6 (text edits in three lab files); item 4 needs a live Docker run.
 - Unknowns: item 4's winning side.
 - Spike needed: only for item 4 (one `--profile email` bring-up and `openssl s_client -tls1_2/-tls1_3`).
+
+## Progress (Phase 282, 2026-12-30)
+
+Fixed on branch v536-phase-282, not yet on main: items 1, 2, 4, 5 and 6 (plans 02, 04, 06 and 08; commits 0bed58964, 66cf23cdf, 65c1ea6bf, a58069ed2), gated by tests/test_lab_text_drift_282.py. Item 3, the multihost counts, is left to DIST-01 in Phase 283, so this todo stays pending.

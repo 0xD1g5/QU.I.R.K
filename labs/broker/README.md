@@ -22,7 +22,7 @@ hooks needed for cipher-suite control. See CONTEXT.md D-15 for the rationale.
 | 25672 | 5672 | RabbitMQ AMQP | AMQP-PLAIN | Intentionally listening — fires amqp-plaintext-listener HIGH |
 | 25671 | 5671 | RabbitMQ AMQPS | AMQPS | Weak ciphers: DES-CBC3-SHA, AES128-SHA, AES256-SHA |
 | 26379 | 6379 | Redis plaintext | REDIS-PLAIN | Intentionally listening — fires redis-plaintext-no-auth HIGH |
-| 26380 | 6380 | Redis TLS | REDIS-TLS | Weak RSA key-exchange ciphers: AES128-SHA, AES256-SHA (the config also lists DES-CBC3-SHA, which this Redis image does not offer) |
+| 26380 | 6380 | Redis TLS | REDIS-TLS | Weak RSA key-exchange ciphers: AES128-SHA, AES256-SHA |
 
 ## Quick Start
 
@@ -57,7 +57,7 @@ docker compose --profile broker --file quantum-chaos-enterprise-lab/docker-compo
 
 - TLS 1.2 (TLS 1.1 config present where supported by runtime OpenSSL)
 - Non-PFS RSA key exchange — ECDHE/DHE excluded
-- Cipher allowlists include 3DES (DES-CBC3-SHA) and RSA-only AES suites; RabbitMQ offers 3DES, the Redis image does not (measured 2026-12-28)
+- Cipher allowlists include 3DES (DES-CBC3-SHA) and RSA-only AES suites; RabbitMQ offers 3DES and lists it; the Redis config lists only the two AES suites the image offers (measured 2026-12-28, config trimmed in Phase 282)
 - Self-signed RSA-2048 certs (regenerate via `make certs`)
 - Plaintext ports intentionally listening on all three services
 
