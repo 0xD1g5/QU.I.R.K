@@ -106,7 +106,23 @@ def test_dnssec_targets_present_and_non_empty():
     targets = connectors.get("dnssec_targets", [])
     assert isinstance(targets, list) and len(targets) > 0, (
         "config.yaml connectors.dnssec_targets must be a non-empty list "
-        "(e.g. ['weak.example.com', 'unsigned.example.com'])"
+        "(e.g. ['weak.chaos.local', 'unsigned.chaos.local'])"
+    )
+
+
+def test_dnssec_targets_are_zones_the_lab_serves():
+    """Every dnssec_targets name must be a zone in the lab's bind9/zones.conf (ORACLE-05, D-11)."""
+    import re
+
+    zones_conf = CONFIG_PATH.parent / "quantum-chaos-enterprise-lab" / "bind9" / "zones.conf"
+    served = set(re.findall(r'^zone\s+"([^"]+)"', zones_conf.read_text(), re.M))
+    assert served, f"no zones found in {zones_conf}"
+    targets = _load_config().get("connectors", {}).get("dnssec_targets", [])
+    assert targets, "config.yaml connectors.dnssec_targets must not be empty"
+    missing = [t for t in targets if t not in served]
+    assert not missing, (
+        f"config.yaml dnssec_targets {missing} are not zones the lab serves "
+        f"(served: {sorted(served)})"
     )
 
 
@@ -165,7 +181,7 @@ def test_connectors_cfg_accepts_dnssec_resolver():
 
     cfg = ConnectorsCfg(
         enable_dnssec=True,
-        dnssec_targets=["weak.example.com"],
+        dnssec_targets=["weak.chaos.local"],
         dnssec_resolver="127.0.0.1:15353",
     )
     assert cfg.dnssec_resolver == "127.0.0.1:15353", (
