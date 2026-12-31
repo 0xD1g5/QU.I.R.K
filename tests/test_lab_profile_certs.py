@@ -724,9 +724,17 @@ def test_fuzz_target_leaf_passes_a_strict_in_process_handshake(generated_lab):
     assert not errors, errors
 
 
-def test_modern_leaf_is_unchanged_and_has_no_authority_key_identifier(generated_lab):
-    cert = _load(generated_lab, "modern.crt")
-    assert _ext(cert, x509.AuthorityKeyIdentifier) is None
+def test_shared_leaf_extension_text_does_not_ask_for_key_identifiers(generated_lab):
+    """Only the fuzz-target leaf asks for key identifiers, so the shared leaves keep their text.
+
+    This checks the text and not the issued leaf: on the Linux CI runner OpenSSL adds an
+    Authority Key Identifier to every leaf it signs, with or without a request for one.
+    """
+    script = (generated_lab / "scripts" / "gen_lab_certs.sh").read_text(encoding="utf-8")
+    body = script.split("server_ext()", 1)[1].split("\n}", 1)[0]
+    assert "subjectAltName" in body, "server_ext() no longer builds the leaf extension text"
+    assert "KeyIdentifier" not in body
+    assert _load(generated_lab, "modern.crt").subject.rfc4514_string().startswith("CN=modern.chaos.local")
 
 
 def test_fuzz_target_pair_is_stable_on_a_second_run(generated_lab, tmp_path):

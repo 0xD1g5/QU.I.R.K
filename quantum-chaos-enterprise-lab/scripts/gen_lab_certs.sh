@@ -182,8 +182,8 @@ done
 
 # fuzz-target-tls leaf (Phase 282 D-10). Python's strict X.509 checks (the default in
 # 3.13 and later) reject a leaf without an Authority Key Identifier, and the fuzzer's
-# requests session fails the handshake with it. The shared leaves above carry none,
-# so this one has its own extension text and no other leaf changes.
+# requests session fails the handshake with it. The shared leaves above do not
+# ask for one (some OpenSSL builds add it anyway), so this one has its own extension text.
 if ! leaf_ok "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" "$CA_CRT"; then
   say "fuzz-target.{key,crt} (CN=fuzz-target.chaos.local, with Authority Key Identifier)"
   issue "$CERT_ROOT/fuzz-target.key" "$CERT_ROOT/fuzz-target.crt" \
