@@ -46,3 +46,7 @@ Product text that names MinIO as a **customer** target (`quirk/config.py`, `conf
 `ConnectorsPanel.tsx`, `docs/configuration.md`, `docs/connector-field-reference.md`,
 `tests/test_s3_encryption.py`). The scanner still supports MinIO endpoints. Only the lab stopped
 running one.
+
+## Progress (Phase 282, 2026-12-30)
+
+Renamed on branch v536-phase-282, not yet on main (plan 01, commit 6e89805d9): services s3 and s3-seed, credentials labaccess and labsecret. Live: chaoslab-s3-1 healthy, s3-seed exited 0, both S3 live tests passed. Gated by tests/test_lab_s3_names_282.py. The row closes once the branch is merged.

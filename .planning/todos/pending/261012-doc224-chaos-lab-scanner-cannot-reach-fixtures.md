@@ -79,3 +79,12 @@ README/oracle rows per the CLAUDE.md chaos-lab rule.
   checked with `lsof`); whether the plaintext LDAP listener has anonymous bind enabled in the bitnami image
   (the adcs service sets `LDAP_ALLOW_ANON_BINDING`, ldaps does not).
 - Spike needed: no, except one live `docker compose up` to confirm anonymous bind on the ldaps image.
+
+## Progress (Phase 282, 2026-12-30)
+
+Fixed on branch v536-phase-282, not yet on main (the row stays OPEN until the merge, ledger rule 3):
+
+- hwcompat-http and the email profile: opt-in host-port variables, each with a documented live scan (plan 04, commit 66cf23cdf).
+- fuzz-target: the documented scan runs through the real CLI and returns five kinds (plan 05, commit 21c41118d).
+- DNSSEC: parent and child on separate servers, scanned from a container; root config.yaml names the lab zones (plans 06 and 07, commits 65c1ea6bf, 5a1fcab06).
+- The LDAPS code-signing half was fixed in Phase 281; the guide example now loads (plan 08, commit a58069ed2).
