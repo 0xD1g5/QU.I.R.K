@@ -89,7 +89,7 @@
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[broker]": 36.2,
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[cloud]": 56.5,
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[database]": 41.9,
-  "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[dnssec]": 29.7,
+  "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[dnssec]": 343.6,
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[email]": 51.1,
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[fuzz-target]": 41.9,
   "tests/test_chaos_lab_idempotency.py::test_profile_re_up_is_idempotent[grpc-tls]": 49.4,

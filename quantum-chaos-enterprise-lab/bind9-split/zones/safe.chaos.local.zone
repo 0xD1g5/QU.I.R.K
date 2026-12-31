@@ -1,0 +1,82 @@
+; File written on Thu Dec 31 03:48:59 2026
+; dnssec_signzone version 9.18.50
+safe.chaos.local.	300	IN SOA	ns1.safe.chaos.local. admin.safe.chaos.local. (
+					2026122701 ; serial
+					3600       ; refresh (1 hour)
+					900        ; retry (15 minutes)
+					604800     ; expire (1 week)
+					300        ; minimum (5 minutes)
+					)
+			300	RRSIG	SOA 13 3 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					WkRVYl9I8uS9ex/1ccr62QCmdZQmupuS2nXO
+					EQ/vD43ASXV+GxCR8DE1G869wdYuSly0UU3T
+					xnJDnx9JrSQgTg== )
+			300	NS	ns1.safe.chaos.local.
+			300	RRSIG	NS 13 3 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					zmtTcLdfrvh3MAtrLQDDMmsgCSzmrr0vK8Rd
+					JfvYvCKjARApNl4QKZr4Z670niELQ+ooFUjU
+					z9ZSuqBIhB64Cg== )
+			300	DNSKEY	256 3 13 (
+					xaf1zrMEz9N53FCXKDLNB1TjHqsvKcB50Jaf
+					pvoLbG1kZ9w28evvNVHYOOzTkrbNbBYk+2Iz
+					EN2yaNucAMM9Ug==
+					) ; ZSK; alg = ECDSAP256SHA256 ; key id = 17172
+			300	DNSKEY	257 3 13 (
+					+nT4Qy82PE3bFSkV67P9j7nC45Su5havJVxd
+					1lmSeg7FGUAHzqZPjl4tujTNjdg6h5Tya5wQ
+					dyT6Vjkm7LX4Tg==
+					) ; KSK; alg = ECDSAP256SHA256 ; key id = 37042
+			300	RRSIG	DNSKEY 13 3 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					iXIeu45lqCzNgK4SfIBPmTekEw2GBV2oRQjK
+					nPGnQcC8kb991doAvr2BgJwiZ1Bed/WdhUcw
+					E7VzzMnF23drdA== )
+			300	RRSIG	DNSKEY 13 3 300 (
+					20900101000000 20261231024859 37042 safe.chaos.local.
+					wqfQT/gA5CFkYi/P3xTaJ9mWW7DCnQjB/eJk
+					t9f8erBKq3CTPEpFbys6vfoaN3E7OIribX6U
+					fdSf6b6AilFXew== )
+			0	NSEC3PARAM 1 0 0 -
+			0	RRSIG	NSEC3PARAM 13 3 0 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					mSxV2kKMiR/RrKiVR17DsuW7ASUAwyxzuz+J
+					/IaZpSXUEWehKAEMj2L+mjpk9l3HWl9g0gon
+					HCwdvzb43+tskw== )
+ns1.safe.chaos.local.	300	IN A	10.90.0.11
+			300	RRSIG	A 13 4 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					FimuAGiyVEVewd0rMz5oxJ5/3lPUatHSQT/a
+					rPZA2oIDA3FcNrVSyPhrZS6Qix0eGeh26KcR
+					mIbhOM2H/H+rMA== )
+www.safe.chaos.local.	300	IN A	10.90.0.11
+			300	RRSIG	A 13 4 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					pYax+0QPUM54If3Wxmt/mdw7RMmhV8QZsNP8
+					1NyheyLWw+RM5VRj6VFHhLkycfWz8gST+p1n
+					kNvdZGkWds5F+w== )
+QQUG72V3ECQPC6UM7G8N23RL9RQ5BDOI.safe.chaos.local. 300 IN NSEC3	1 0 0 - (
+					JF6TMOI9DCKE7FLPRJTEKDO0G8UO705C
+					NS SOA RRSIG DNSKEY NSEC3PARAM )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					63Hhq2i0iW9YaRVDB7Hpa6qrxdDx44ihQ6a2
+					ZZTxm9eMgliDexIH0okODmxsKUaPym/gcDge
+					l0na1pOeL8jFkA== )
+JF6TMOI9DCKE7FLPRJTEKDO0G8UO705C.safe.chaos.local. 300 IN NSEC3	1 0 0 - (
+					L4PMA9VFSE7RJL8FQG8J7VQEF9A0U2OR
+					A RRSIG )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					STPptSzU+1/wBtQfYfX8DVC0b+3hjTQPRCKM
+					6K+GVeCU7pdq3+7rGtGYlhU7yAIcl2W17mE6
+					yYWUnY/bflpuxQ== )
+L4PMA9VFSE7RJL8FQG8J7VQEF9A0U2OR.safe.chaos.local. 300 IN NSEC3	1 0 0 - (
+					QQUG72V3ECQPC6UM7G8N23RL9RQ5BDOI
+					A RRSIG )
+			300	RRSIG	NSEC3 13 4 300 (
+					20900101000000 20261231024859 17172 safe.chaos.local.
+					R3icwGqjmAdBUOxSQbsZ1sXK6c0hU6hdd5K0
+					v9We97o0PFzSNK8JHfss9T4jP5ihKSD2slBQ
+					/QMSl6UMmWU0EQ== )

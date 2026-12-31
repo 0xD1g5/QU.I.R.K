@@ -385,11 +385,15 @@ PROFILE_ARGS="--profile dnssec" ./lab.sh up
 > **Profile name note:** The Docker Compose profile is `dnssec` (compose is the source of truth). The v3 oracle used the service name `bind9` — that was a drift error, corrected here.
 
 The lab serves one parent zone, `chaos.local`, and four signed or unsigned child zones from
-`bind9/zones.conf`. The zone files under `bind9/zones/` are written by `bind9/generate-zones.sh`
-when the image is built, with fresh keys each time, so **key tags change on every regeneration and
-no oracle quotes one**. A container that is already running keeps the zones it was built with:
-rebuild the image (`./lab.sh up --build`, or `docker compose --profile dnssec up -d --build`) to
-pick up new zones. `tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline.
+`bind9/zones.conf`. The zone files under `bind9/zones/` are committed and the image copies them;
+`bind9/generate-zones.sh` is run by hand, and only a manual run writes new zones with fresh keys, so
+**key tags change on every regeneration and no oracle quotes one**. (Correction of 2026-12-30: this
+paragraph used to say the zones are generated when the image is built, with new key tags on every
+rebuild. They are not: a rebuild copies the committed files.) A container that is already running keeps
+the zones it started with: rebuild the image (`./lab.sh up --build`, or
+`docker compose --profile dnssec up -d --build`) after you regenerate them.
+`tests/test_lab_dnssec_zones_276.py` checks the committed zone files offline. Apple silicon runs the
+BIND image under amd64 emulation.
 
 | Zone | Algorithm | Algorithm ID | Denial of existence | DS in `chaos.local` | Expected Finding (dashboard title) | Severity |
 |------|-----------|-------------|---------------------|---------------------|-----------------------------------|----------|
@@ -436,6 +440,33 @@ quirk --config config.yaml
 
 **What this lab does and does not prove about DS (D-27).** The lab's single BIND server hosts the parent `chaos.local` and every child, so it shows the DS findings (`SHA1 DS`, `DS MISMATCH`) end to end but is **not** the proof that the scanner reads DS from the parent zone: the same server would answer a DS query asked of the child's own name too. The proof is the unit tests with a separate parent and child server, `tests/test_dnssec_truth_276.py::test_ds_is_read_from_the_parent_zone` and `::test_ds_at_the_child_is_never_used`.
 
+**Correction of 2026-12-30 (Phase 282, ORACLE-07): the lab can now prove it.** The paragraph above is right about `bind9-dnssec` and its host scan on 15353, where `ds_queried` and `ns_queried` are both `127.0.0.1`. The same profile also starts separate servers, so a scan shows where DS is read:
+
+| Address | Service | Holds |
+|---------|---------|-------|
+| 10.90.0.10 | `dnssec-parent` | `chaos.local` only: NS, glue at 10.90.0.11 and the DS records (weak: SHA-1, safe and broken: SHA-256; none for unsigned) |
+| 10.90.0.11 | `dnssec-child` | `weak`, `safe`, `broken` and `unsigned` `.chaos.local`, with no DS records |
+| 10.90.0.12 | `dnssec-resolver` | no zone; forwards `chaos.local` to the parent (the scan's `dnssec_resolver`) |
+| 10.90.0.20 | `dnssec-prober` | the sensor image from `sensor.Dockerfile`; the scan runs from here |
+
+None publishes a host port: the scanner sends every query to one port, so a host port cannot reach two servers, and the scan runs inside the network. The prober writes its report and database to `/tmp/out` inside the container and mounts nothing at `quirk-output`.
+
+```bash
+PROFILE_ARGS="--profile dnssec" ./lab.sh up
+docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /scan-config.yaml
+```
+
+**Expected (in-network scan, live run of 2026-12-30, evidence `282-evidence/06-dnssec-after.txt`):** the same five findings as the host scan, and no other DNSSEC finding. Every DNSSEC row for `weak`, `safe` and `broken` records `ds_parent_zone=chaos.local`, `ds_queried=10.90.0.10` (the parent) and `ns_queried=10.90.0.11` (the child), so the scanner asks the parent for DS and the child for everything else:
+
+| Zone | `ns_queried` | `ds_queried` | `chain_valid` | Finding |
+|------|--------------|--------------|---------------|---------|
+| weak.chaos.local | 10.90.0.11 | 10.90.0.10 | true | `DNSSEC: RSASHA1` CRITICAL, `DNSSEC: SHA1 DS` HIGH, `DNSSEC: NSEC` MEDIUM |
+| safe.chaos.local | 10.90.0.11 | 10.90.0.10 | true | none |
+| broken.chaos.local | 10.90.0.11 | 10.90.0.10 | false (`chain_broken_at` is the child) | `DNSSEC: DS MISMATCH` HIGH |
+| unsigned.chaos.local | 10.90.0.11 | none (no DS asked) | none | `DNSSEC: NONE` HIGH |
+
+`weak.chaos.local` also gets a CLOSED row on port 443 (`CLOSED: UNREACHABLE`), because a scan config needs a target and the lab serves no TLS there. A control `dig +norec` for DS asked of the child server (10.90.0.11) returns no answer for `weak`, `safe` and `broken`, while the parent (10.90.0.10) returns the DS record (`06-ds-control.txt`); that is why a DS read from the child would find none. The split zones are in `bind9-split/zones/`, written by `bind9-split/generate-zones.sh`, separate from `bind9/zones/`. The prober image is built from the repo checkout: rebuild it (`docker compose -p chaoslab --profile dnssec build dnssec-prober`) after you change the scanner. `lab.sh` does not yet warn when that image is older than the code.
+
 **A zone that answers SERVFAIL is not an unsigned zone (Phase 257).** Only a DNSKEY answer with
 rcode NOERROR and no DNSKEY record is an unsigned zone, so only `unsigned.chaos.local` may give
 `DNSSEC: NONE`. A zone whose nameserver answers SERVFAIL, REFUSED or NXDOMAIN (or does not answer)
@@ -445,7 +476,7 @@ per-target error row (port 0, protocol `ERROR`), which both surfaces show as an 
 DNSSEC phase is skipped with reason `unexpected-response` (one `ADVISORY` row; the report shows the
 INFO "Connector skipped — no target answered" and the dashboard shows no finding).
 
-**Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec)
+**Ports:** 15353/udp, 15353/tcp (service: bind9-dnssec); the split servers publish none (10.90.0.10, .11, .12 and the prober at .20, on port 53 inside the network)
 
 ---
 

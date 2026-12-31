@@ -1,0 +1,55 @@
+# QU.I.R.K. scan config for the chaos lab's `dnssec` split servers (Phase 282, ORACLE-07).
+#
+# The parent zone (10.90.0.10) and the child zones (10.90.0.11) run on separate servers, and
+# the scan reads DS from the parent. The servers publish no host port, so the scan runs from
+# INSIDE the lab network, from the dnssec-prober container:
+#
+#   PROFILE_ARGS="--profile dnssec" ./lab.sh up
+#   docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /scan-config.yaml
+#
+# `--config` is REQUIRED: without it `quirk` drops into the interactive wizard. The prober
+# writes its report and database to /tmp/out inside the container and mounts nothing at
+# quirk-output; copy them out with `docker compose ... cp` if you want to read them.
+#
+# The prober image is built from the repo checkout (sensor.Dockerfile). Rebuild it after
+# you change the scanner: `docker compose -p chaoslab --profile dnssec build dnssec-prober`.
+#
+# `dnssec_resolver` is the lab resolver at 10.90.0.12, which forwards chaos.local to the parent.
+# `targets.fqdns` needs one entry so the scan has a target; the DNSSEC connector reads
+# `dnssec_targets`. weak.chaos.local has no TLS service, so its TLS row reads CLOSED.
+# quirk-lab-config: true
+#
+# lab-only connector exceptions:
+#   enable_email: false here — this scan checks DNSSEC only, and the template ships it true
+#   enable_broker: false here — this scan checks DNSSEC only, and the template ships it true
+#   dnssec_targets: the four child zones of the split servers; the template ships none
+#   dnssec_resolver: 10.90.0.12, the split set's resolver; the template ships none
+#
+# (End of the exception list.)
+
+assessment:
+  name: "DNSSEC split servers"
+  data_classification: "internal"
+  report_owner: "Chaos Lab"
+  timezone: "UTC"
+
+targets:
+  fqdns: [weak.chaos.local]
+
+scan:
+  concurrency: 5
+  ports_tls: [443]
+
+connectors:
+  enable_email: false
+  enable_broker: false
+  enable_dnssec: true
+  dnssec_targets: [weak.chaos.local, safe.chaos.local, broken.chaos.local, unsigned.chaos.local]
+  dnssec_resolver: "10.90.0.12"
+
+security:
+  allow_internal_targets: true
+
+output:
+  directory: "/tmp/out/rep"
+  db_path: "/tmp/out/q.db"

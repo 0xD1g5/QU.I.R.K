@@ -81,6 +81,15 @@ def profiles() -> list[str]:
     return _discover_profiles()
 
 
+# Seconds `lab.sh up` may take. The default covers an image pull or a small build. `dnssec` also
+# builds the prober image from sensor.Dockerfile (Phase 282 D-11), the same build `multihost` and
+# `segmented-network` do: 313.6 s cold, measured 2026-12-30 on Apple silicon Docker Desktop with
+# `docker build --no-cache` (evidence 282-evidence/06-build-time.txt). 300 s is under that, so
+# `dnssec` gets twice the default.
+_UP_TIMEOUT_DEFAULT = 300
+_UP_TIMEOUT = {"dnssec": 600}
+
+
 def _up(profile: str):
     env = os.environ.copy()
     env["PROFILE_ARGS"] = f"--profile {profile}"
@@ -96,7 +105,7 @@ def _up(profile: str):
     env["COMPOSE_FILE"] = str(COMPOSE)
     return run_fork_safe(
         [str(LAB_DIR / "lab.sh"), "up"],
-        timeout=300,
+        timeout=_UP_TIMEOUT.get(profile, _UP_TIMEOUT_DEFAULT),
         env=env,
     )
 

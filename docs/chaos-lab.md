@@ -468,8 +468,10 @@ NSEC records and a SHA-1 DS record in the parent); the unsigned-zone finding com
 `DS MISMATCH` comes from `broken.chaos.local`, whose parent DS record names a key the zone does not publish.
 `safe.chaos.local` gives no finding. The scanner only reaches
 port 15353 when `connectors.dnssec_resolver` is set to `127.0.0.1:15353`; without it, queries go to port 53.
-The zone files are generated when the image is built (`bind9/generate-zones.sh`), so key tags change on every
-rebuild, and a running container keeps its old zones until you rebuild with `./lab.sh up --build`.
+The zone files are committed under `bind9/zones/` and the image copies them, so a rebuild does not change them. Only a
+manual run of `bind9/generate-zones.sh` writes new zones, and that changes every key tag. A running container keeps the
+zones it started with, so rebuild with `./lab.sh up --build` after you regenerate them. Apple silicon runs the BIND image
+under amd64 emulation.
 
 **Start:**
 
@@ -491,10 +493,31 @@ zone that answers SERVFAIL is a target that did not answer, not an unsigned zone
 "Informational protocol observation" error row (one scan error) when another zone answered, and the
 DNSSEC phase is skipped when none did.
 
-The lab's single server hosts the parent zone `chaos.local` and every child, so it shows the DS findings
-but does not prove that the scanner reads DS from the parent; the unit tests with separate servers in
-`tests/test_dnssec_truth_276.py` do. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the
-other three zones to see `DNSSEC: DS MISMATCH`.
+The `bind9-dnssec` server hosts the parent zone `chaos.local` and every child, so a scan of port 15353 shows the DS
+findings but does not prove that the scanner reads DS from the parent: the same server would answer a DS query asked of
+the child's own name. Add `broken.chaos.local` to `connectors.dnssec_targets` next to the other three zones to see
+`DNSSEC: DS MISMATCH`.
+
+**Split servers (Phase 282):** correction of 2026-12-30. The same profile also starts three servers that hold the
+parent and the children apart, plus a prober, so a scan can show where DS is read. They sit on their own network
+(10.90.0.0/24) and publish no host port, so the scan runs from inside it, with the profile up as shown above:
+
+| Address | Service | Holds |
+|---------|---------|-------|
+| 10.90.0.10 | dnssec-parent | `chaos.local` only: NS, glue at the child server and the DS records |
+| 10.90.0.11 | dnssec-child | `weak`, `safe`, `broken` and `unsigned` `.chaos.local`, with no DS records |
+| 10.90.0.12 | dnssec-resolver | no zone; forwards `chaos.local` to the parent |
+| 10.90.0.20 | dnssec-prober | the QU.I.R.K. image built from `sensor.Dockerfile`; the scan runs here |
+
+```bash
+docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /scan-config.yaml
+```
+
+The prober mounts `dnssec-split-scan-config.yaml` and writes its report and database inside the container, never to
+`quirk-output`. The first `up` builds the prober image (about five minutes cold on a laptop). The split zones live in
+`bind9-split/zones/`, signed by `bind9-split/generate-zones.sh`; they are separate from `bind9/zones/`, which stays as
+it was. The scan records the same five findings as the host scan, and every DNSSEC row has `ds_queried` equal to
+`10.90.0.10` (the parent) and `ns_queried` equal to `10.90.0.11` (the child); the oracle has the rows.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-dnssec`
 

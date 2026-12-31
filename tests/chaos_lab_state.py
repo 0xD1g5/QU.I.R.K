@@ -26,6 +26,14 @@ EXPECTED_STATE: dict[str, dict[str, str]] = {
     "pki": {"mtls-stepca-gateway": "running", "whoami": "running"},
     # `up -d` exits 0 even when nginx dies a second later, so the front is checked too.
     "fuzz-target": {"fuzz-target": "running", "fuzz-target-tls": "running"},
+    # Phase 282 D-11: the original single-server DNSSEC lab plus the split servers and their prober.
+    "dnssec": {
+        "bind9-dnssec": "healthy",
+        "dnssec-parent": "healthy",
+        "dnssec-child": "healthy",
+        "dnssec-resolver": "healthy",
+        "dnssec-prober": "running",
+    },
 }
 
 _CERT_SUFFIXES = (".key", ".crt", ".pem")

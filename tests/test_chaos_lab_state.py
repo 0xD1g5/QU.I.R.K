@@ -75,6 +75,7 @@ def test_expected_state_covers_phase_profiles():
         "broker",
         "kafka-tls",
         "fuzz-target",
+        "dnssec",
     }
 
 

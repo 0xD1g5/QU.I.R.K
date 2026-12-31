@@ -1,0 +1,102 @@
+; File written on Thu Dec 31 03:48:59 2026
+; dnssec_signzone version 9.18.50
+weak.chaos.local.	300	IN SOA	ns1.weak.chaos.local. admin.weak.chaos.local. (
+					2026122701 ; serial
+					3600       ; refresh (1 hour)
+					900        ; retry (15 minutes)
+					604800     ; expire (1 week)
+					300        ; minimum (5 minutes)
+					)
+			300	RRSIG	SOA 5 3 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					Lo4u/wLHValHoMFGoslkdZHsCie4fsZDkDi+
+					750SZaLvKc3vHIYm87Q+OIQFQpCdagE+fzIF
+					+z8gtlEL2nwP85x7Nwx27ZZx6BnfY9KWtib5
+					HRhVbT4ZSi4eUEXs87zOBM6ksZ29kIKV/QOP
+					D3uKDYSOAoafUAd3ECmYLdzu35U= )
+			300	NS	ns1.weak.chaos.local.
+			300	RRSIG	NS 5 3 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					CVZZDd7ToimO+Z6jJmPySS/xj9i0ZLd5Ew2l
+					773F4cJ9LGcMk75tPX/hfqZXZDmncSLugL1Y
+					4fBSnm4yO7yXvJ0JjUmOPvDMkYp5LKvECGTg
+					ULDtkkvHHa+J7qBa/4EDoDuMxtPrlQ8lE7d4
+					mtNzV0tyXhf7i/Xv3kBfKkblQIo= )
+			300	NSEC	ns1.weak.chaos.local. NS SOA RRSIG NSEC DNSKEY
+			300	RRSIG	NSEC 5 3 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					HhUV1hq7KexhqwEKv6JlL1gXC6zfnoHpqtji
+					YGLbA92RVnV5AcS55yiWDJgnZz5DxEDonBXT
+					JXuyBbxm1yfjap+3eolUgyaRrc6yliGpDjsu
+					KqdBoj5x+7ntXix4hu2D+4WiAYfl4/+0RtFs
+					H+BS2m2xPA0YvwynwFjIDfW85pU= )
+			300	DNSKEY	256 3 5 (
+					AwEAAZ89jN26vbfjlCyETX7NwAkTEscRKNal
+					afXF+ddG7S5PQojaNzBTDqpNi0TBzDzO3CAZ
+					1ERvvKC/bLXM8+hsbzYLlngQpgE5fc7VoCqn
+					NJr805MvG7Sc51qfeOtlCAQu4ni81ScSA6SH
+					WaSrFNNyTLybYwT2PNiq7m9hRb2l9pO9
+					) ; ZSK; alg = RSASHA1 ; key id = 16042
+			300	DNSKEY	257 3 5 (
+					AwEAAZ/djOZvqjQYtGWRwnwsi3umk0ECmbJH
+					hHKf7IE7levB6ufBj8uCaVdAijmbWFN1S/BE
+					/6qlELje39hetejP/qdpdslv0yb4eyOONGSL
+					5d5ZAmnyjX3jGq/1/rXa7Hp801VzFLW2aVHG
+					wTPmAqq129KIt6F4ZVBB/HodnZ9PvY5mhcJq
+					brxDUwsvJHb1AiaEln+xXFD1uIKjLRQsPYoG
+					hKxxCW3Ug+XcARFlTr4nfaxYCr0PVzJEA+DZ
+					4CzQlmS89QHBhMfah8jomx7Acn0sU3b5QiLp
+					28JegtLZtFWJ1HmtNxTtxfMEunnPYoY9+WZr
+					q9B+a/9F3AQu6VWen9Pr8ME=
+					) ; KSK; alg = RSASHA1 ; key id = 31172
+			300	RRSIG	DNSKEY 5 3 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					XBvEwnnXUSVAP/YplSIlZAn+JxZJvfseBaXW
+					0aZ29THTFqVVK2YoRtHVl9zBLtSO35CY2mHD
+					f+fA2XI0p8B5Jw5Ut5Ki3CXYm9FNEZ5rdgQP
+					g7S8tskpPDlDe89W7CJP2OKMNuT/qZgFHyvY
+					+WScjjwQJq0RfT1hivIysBLsSII= )
+			300	RRSIG	DNSKEY 5 3 300 (
+					20900101000000 20261231024859 31172 weak.chaos.local.
+					d04jgFGsMpctkLfRhfe477eJxBm7z+M9Llc4
+					m+F2Zqc9wB1NqR3hHYFVOqsbQNXRtA2oY/ZB
+					nker+9bfvHu9jj6Z2nsay7YJzGJ1ri4S/+o8
+					gs87d3Lgfeda34hOKL8ue/EPQsNAmOzxkGH1
+					w9CY3wcd8IiTzzwE69jQP5nP5A9Rf5G5ZDuU
+					5DeVOFUnkQ/JTJ0sKgGFwey/3WHW56BK2U9Z
+					vQLkkZ/KV3xZBLTNcZJV68E+cUCF1jbUHXBP
+					CMg7J2GZ0UsTIF7M9mcAlUUMau2YBN5FAFDs
+					p5yCWCQQeBa5KKyfFsvM+GhH0qAVstT8GoUL
+					diW2sMZBFJwyAqbS9A== )
+www.weak.chaos.local.	300	IN A	10.90.0.11
+			300	RRSIG	A 5 4 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					mb4i+XusN+YmV+5NJ0C4ZEP0mCURt2OSfBg/
+					LiD6wIXFHEJD05x/pPR8KeQGenS5Ot9MHA8+
+					rD5v888kOS/TnHdGnK0xzPh18Rv4ByyGVwDW
+					6F44pyEtODjSxEBzpguYh0k3FVsi8g4Z21l+
+					lJ8LQ/oQPiB9aF0eIzlYX1KIc84= )
+			300	NSEC	weak.chaos.local. A RRSIG NSEC
+			300	RRSIG	NSEC 5 4 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					WysRr3GZZX1SNo0N9nWXN84x3biz16w4J+JY
+					S18l8QJBshECbonyxAQU3Zfg84xoToWJSNw3
+					UoWoLl3OcUPNDSzNCIXImQxAnIS7FzH90b3e
+					PkP5+bvVZzf711qOXDl+emy25lfW0YXV0Qwf
+					BtrRtX4ZxhEqzenbIlKmUb53MwY= )
+ns1.weak.chaos.local.	300	IN A	10.90.0.11
+			300	RRSIG	A 5 4 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					dluV1gj+nOHiL78azqGa3llxlLug3HiXIDI1
+					4OWWzPxZXUbA6PN2QROhCo53t3t+xsxtBLoU
+					UWuNJaHb1Xkf8ZgqJZRGWcAfae79lH1mGCUj
+					yNfWuVK++n/JBrCBKUjxxmdct1gYsa9460l4
+					IvsEBNn9GAifY8/xojuCT+pcSjM= )
+			300	NSEC	www.weak.chaos.local. A RRSIG NSEC
+			300	RRSIG	NSEC 5 4 300 (
+					20900101000000 20261231024859 16042 weak.chaos.local.
+					mHwvd2J39OGFOm/zybeYdBgFqX3flOWAKkPL
+					yYaCvQIye3vmGKeikhvkiY46BQKE3QgTrm1S
+					6Ogn7tbHi/txPr1CiNuDxmRroutw5/ZFaB9x
+					rDBXTaUsDCJ/V1Tk3I8JgJCVQovk55OKVTjL
+					04jIDZuF0qervDJJ/TbTBcKAGWI= )

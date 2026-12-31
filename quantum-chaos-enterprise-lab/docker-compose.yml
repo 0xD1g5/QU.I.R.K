@@ -927,6 +927,89 @@ services:
       retries: 5
       start_period: 15s
 
+  # ── DNSSEC split servers (profile: dnssec, Phase 282 ORACLE-07) ─────────────
+  # The parent zone and the four child zones run on SEPARATE servers, so a scan can prove that
+  # DS is read from the parent. Addresses (10.90.0.0/24, no host port is published):
+  #   10.90.0.10 dnssec-parent    chaos.local only (NS, glue at the child, DS records)
+  #   10.90.0.11 dnssec-child     weak / safe / broken / unsigned .chaos.local
+  #   10.90.0.12 dnssec-resolver  no zone; forwards chaos.local to the parent
+  #   10.90.0.20 dnssec-prober    QU.I.R.K. sensor image, where the scan runs from
+  # `bind9-dnssec` above and its host scan on 15353 are unchanged. The BIND image is amd64 only
+  # and runs emulated on Apple silicon. The prober scans from inside, with the config at
+  # dnssec-split-scan-config.yaml; it does not write to quirk-output.
+  dnssec-parent:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/parent.conf:/etc/bind/named.conf:ro
+      - ./bind9-split/zones:/etc/bind/zones:ro
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 chaos.local SOA | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.10"
+
+  dnssec-child:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/child.conf:/etc/bind/named.conf:ro
+      - ./bind9-split/zones:/etc/bind/zones:ro
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q . && dig +short @127.0.0.1 unsigned.chaos.local SOA | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.11"
+
+  dnssec-resolver:
+    image: internetsystemsconsortium/bind9:9.18
+    platform: linux/amd64
+    profiles: ["dnssec"]
+    volumes:
+      - ./bind9-split/resolver.conf:/etc/bind/named.conf:ro
+    healthcheck:
+      # dig exits 0 on SERVFAIL, so require a non-empty answer
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.12"
+
+  dnssec-prober:
+    build:
+      context: ..
+      dockerfile: quantum-chaos-enterprise-lab/sensor.Dockerfile
+    profiles: ["dnssec"]
+    entrypoint: []
+    # NET_RAW like mh-prober; deliberately NOT --privileged. The image runs as the non-root
+    # `quirk` user, and no Docker socket is mounted.
+    cap_add:
+      - NET_RAW
+    volumes:
+      - ./dnssec-split-scan-config.yaml:/scan-config.yaml:ro
+    command: ["sh", "-c", "tail -f /dev/null"]
+    depends_on:
+      dnssec-resolver:
+        condition: service_healthy
+    networks:
+      dnssec-split:
+        ipv4_address: "10.90.0.20"
+
   # ── SAML Chaos Lab (profile: saml) ────────────────────────
   simplesamlphp:
     image: kenchan0130/simplesamlphp:1.19.7
@@ -2356,6 +2439,15 @@ networks:
       driver: default
       config:
         - subnet: "10.71.0.0/24"
+
+  # Phase 282 ORACLE-07: network of the split DNSSEC servers (profile dnssec). Outside 10.70, 10.71,
+  # 10.80 and the distributed 10.10, 10.20, 10.30 ranges.
+  dnssec-split:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: "10.90.0.0/24"
 
   # -----------------------------------------------------------------------
   # 999.110 (thin slice) — multihost topology network
