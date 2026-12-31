@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,6 +22,8 @@ import dns.rdatatype
 import dns.zone
 import pytest
 import yaml
+
+from tests.cli_helpers import run_fork_safe
 
 REPO = Path(__file__).resolve().parent.parent
 LAB = REPO / "quantum-chaos-enterprise-lab"
@@ -189,6 +193,86 @@ def test_no_private_key_material_in_the_split_directory():
         capture_output=True, check=True, close_fds=False,
     ).stdout.decode()
     assert "Private-key-format" not in out
+
+
+# --- the generator replaces the zone set whole or not at all (282 review WR-05) -----
+
+_ZONE_FILES = [f"{z}.zone" for z in [PARENT, *(f"{c}.{PARENT}" for c in CHILDREN)]]
+
+# ``docker run`` stand-in: runs the container script here, with /out as the mounted directory.
+_STUB_DOCKER = """#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -v) out=${2%:/out}; shift ;;
+    -e) export "$2"; shift ;;
+    -c) script=$2; shift ;;
+  esac
+  shift
+done
+printf '%s' "$script" | sed "s#/out#$out#g" > "$STUB_DIR/container.sh"
+exec sh -eu "$STUB_DIR/container.sh"
+"""
+_STUB_TOOLS = {
+    # Prints the key name and writes K<zone>.key, like dnssec-keygen.
+    "dnssec-keygen": 'n=$(cat "$STUB_DIR/n" 2>/dev/null || echo 100); n=$((n + 7)); echo $n > "$STUB_DIR/n"\n'
+    'for z; do :; done\nk="K$z.+013+$n"; echo "$z. IN DNSKEY stub $n" > "$k.key"; echo "$k"\n',
+    # -f <out> <in> <zsk>
+    "dnssec-signzone": 'while [ $# -gt 0 ]; do case "$1" in -f) f=$2; i=$3; shift;; esac; shift; done\n'
+    'cat "$i" > "$f"; echo "; signed" >> "$f"\n',
+    "dnssec-dsfromkey": 'k=${2%.key}; echo "z. IN DS ${k##*+} 13 2 stub"\n',
+    "named-checkzone": '[ -s "$2" ]\n',
+    "chown": "exit 0\n",
+}
+
+
+def _run_generator(tmp_path: Path, *, fail_tool: str | None = None, fail_match: str = ""):
+    split = tmp_path / "bind9-split"
+    split.mkdir()
+    shutil.copy2(SPLIT / "generate-zones.sh", split / "generate-zones.sh")
+    (tmp_path / "bind9").mkdir()
+    shutil.copy2(LAB / "bind9" / "Dockerfile", tmp_path / "bind9" / "Dockerfile")
+    out = tmp_path / "zones"
+    out.mkdir()
+    for name in _ZONE_FILES:
+        (out / name).write_text(f"old {name}\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "docker").write_text(_STUB_DOCKER)
+    for tool, body in _STUB_TOOLS.items():
+        fail = f'case "$*" in *{fail_match}*) echo stub-failure >&2; exit 1;; esac\n' if tool == fail_tool else ""
+        (bindir / tool).write_text("#!/bin/sh\n" + fail + body)
+    for path in bindir.iterdir():
+        path.chmod(0o755)
+    env = {
+        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        "ZONES_OUT": str(out),
+        "STUB_DIR": str(tmp_path),
+        "TMPDIR": str(tmp_path),
+    }
+    result = run_fork_safe(["/bin/sh", str(split / "generate-zones.sh")], env=env, timeout=60)
+    return {p.name: p.read_text() for p in out.iterdir()}, result
+
+
+def test_generator_success_replaces_all_five_zones(tmp_path):
+    got, result = _run_generator(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(got) == sorted(_ZONE_FILES)
+    assert [n for n in _ZONE_FILES if got[n].startswith("old ")] == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "match"),
+    [
+        ("dnssec-signzone", "safe.chaos.local"),
+        ("dnssec-dsfromkey", "safe.chaos.local"),
+        ("named-checkzone", "unsigned.chaos.local"),
+        ("chown", "zone"),
+    ],
+)
+def test_failed_generator_run_leaves_every_zone_as_it_was(tmp_path, tool, match):
+    got, result = _run_generator(tmp_path, fail_tool=tool, fail_match=match)
+    assert result.returncode != 0
+    assert got == {name: f"old {name}\n" for name in _ZONE_FILES}
 
 
 # --- compose wiring (D-11) ---------------------------------------------------------
