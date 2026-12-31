@@ -8,3 +8,6 @@
 *.csr
 *.ext
 *.pem
+# phaseC_stepca_issue.sh removes this directory itself, but a SIGKILL or a power loss would
+# leave the decrypted intermediate CA key and its password here.
+stepca/_tmp/

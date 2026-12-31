@@ -255,3 +255,15 @@ def test_interrupted_move_leaves_no_key_so_the_set_is_not_taken_for_whole(tmp_pa
     assert result.returncode != 0
     assert not (lab / "certs" / "stepca" / "mtls-stepca.key").exists()
     assert not (lab / "certs" / "stepca" / "_tmp").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["intermediate_ca_key", "intermediate_ca_key_plain", "password", "server.key", "set/client1.key"],
+)
+def test_leftover_temp_secrets_are_gitignored(name):
+    """282 review IN-02: a SIGKILL skips the cleanup trap and leaves the plain CA key behind."""
+    repo = _LAB.parent
+    path = f"quantum-chaos-enterprise-lab/certs/stepca/_tmp/{name}"
+    check = run_fork_safe([shutil.which("git"), "-C", str(repo), "check-ignore", "--no-index", "-q", path])
+    assert check.returncode == 0, path
