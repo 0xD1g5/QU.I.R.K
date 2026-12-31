@@ -1214,8 +1214,10 @@ services:
       - "13447:443"
 
   # ── Phase 89 / LAB-01 — postgres-tls ──────────────────────────────────────
-  # Weak-TLS PostgreSQL (RSA key-exchange ciphers, no PFS). Scanner probe:
-  # sslyze ProtocolWithOpportunisticTlsEnum.POSTGRES on port 39432.
+  # Weak-TLS PostgreSQL (RSA key-exchange ciphers, no PFS). QUIRK has no PostgreSQL STARTTLS probe;
+  # the DB connector (connectors.pg_targets, port 39432) records SSL posture only. The image's default
+  # pg_hba.conf applies, so the server accepts plaintext sessions, and the connector (sslmode=disable)
+  # connecting at all shows it (Phase 282 D-05).
   postgres-tls:
     image: postgres:16.6
     profiles: ["postgres-tls"]
@@ -1226,7 +1228,6 @@ services:
       POSTGRES_PASSWORD: chaos
     volumes:
       - ../labs/postgres-tls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
-      - ../labs/postgres-tls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ../labs/postgres-tls/certs/postgres-tls.crt:/etc/ssl/certs/postgres-tls.crt:ro
       # The key is mounted at a staging path and copied in by container root as
       # postgres:postgres 0600 before the server starts, so the host owner uid does

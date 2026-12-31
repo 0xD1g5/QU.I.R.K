@@ -119,3 +119,55 @@ def test_no_lab_text_lists_3des_in_a_redis_cipher_set():
             if "DES-CBC3-SHA:AES128-SHA" in line or "3DES+RSA" in line:
                 bad.append(f"{path.relative_to(_ROOT)}:{n}")
     assert not bad, bad
+
+
+# --- postgres-tls (D-05, D-13) ---------------------------------------------------
+
+_ORACLE = _LAB / "expected_results_v4.md"
+_PG = _ROOT / "labs" / "postgres-tls"
+
+
+def _section(text: str, start: str, end: str) -> str:
+    i = text.index(start)
+    return text[i : text.index(end, i + len(start))]
+
+
+def test_postgres_tls_has_no_unused_pg_hba_mount():
+    volumes = [str(v) for v in _services()["postgres-tls"]["volumes"]]
+    assert not [v for v in volumes if "pg_hba" in v], volumes
+    conf = (_PG / "postgresql.conf").read_text(encoding="utf-8")
+    assert "hba_file" not in conf
+    assert not (_PG / "pg_hba.conf").exists()
+
+
+def test_postgres_tls_oracle_states_plaintext_connections_allowed():
+    section = _section(
+        _ORACLE.read_text(encoding="utf-8"), "## Profile: postgres-tls", "## Profile: redis-tls"
+    )
+    assert "plaintext-connections-allowed" in section
+    rows = [ln for ln in section.splitlines() if ln.startswith("|") and "ssl-enforced" in ln]
+    assert not rows, rows
+    assert "Scanner: sslyze" not in section
+
+
+def test_no_postgres_text_claims_an_sslyze_probe_as_current():
+    compose = _COMPOSE.read_text(encoding="utf-8")
+    block = _section(compose, "# ── Phase 89 / LAB-01 — postgres-tls", "# ── Phase 89 / LAB-02")
+    hits = [
+        name
+        for name, text in (
+            ("compose postgres-tls block", block),
+            ("labs/postgres-tls/README.md", (_PG / "README.md").read_text(encoding="utf-8")),
+            ("labs/postgres-tls/postgresql.conf", (_PG / "postgresql.conf").read_text(encoding="utf-8")),
+            (
+                "docs/chaos-lab.md 3.27",
+                _section(
+                    (_ROOT / "docs" / "chaos-lab.md").read_text(encoding="utf-8"),
+                    "### 3.27 postgres-tls",
+                    "### 3.28",
+                ),
+            ),
+        )
+        if "ProtocolWithOpportunisticTlsEnum.POSTGRES" in text or "dedicated target for sslyze" in text
+    ]
+    assert not hits, hits

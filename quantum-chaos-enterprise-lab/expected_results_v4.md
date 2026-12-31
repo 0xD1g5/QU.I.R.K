@@ -1301,7 +1301,7 @@ PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone. The healthcheck opens a brief local-socket session every 10 s, which can be one of the non-SSL backends counted |
+| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/plaintext-connections-allowed (1 non-SSL)`, severity HIGH, on the endpoint row (measured 2026-12-30, `282-evidence/02-pg-after.txt`); it is not in the findings JSON, and the dashboard view is unchecked | The server accepts plaintext sessions (the image's default `pg_hba.conf` applies) and the connector connects with `sslmode="disable"` (`db_connector.py:145`), so any session it opens proves it: the row is true, not a scanner false positive. `ssl = on`, so the `PostgreSQL/ssl-off` branch is not taken. The count is the non-SSL backends in `pg_stat_ssl` at scan time; the scan's own session is one, and the healthcheck's brief local-socket session (every 10 s) can add another. The connector records SSL posture only, so the weak suites and the certificate are not observed |
 
 **Weak TLS knobs (`labs/postgres-tls/postgresql.conf`):**
 - `ssl_ciphers = 'AES128-SHA:AES256-SHA'` — RSA key exchange, no forward secrecy
@@ -1318,7 +1318,9 @@ database is replaced by `./lab.sh down`, then `PROFILE_ARGS="--profile postgres-
 anonymous volume, so the new container gets an empty one and the named lab volumes stay (live 2026-12-30: database
 `chaos` dropped, unhealthy across a container restart, healthy again after `down` and `up`).
 
-**Reference:** Scanner: sslyze `ProtocolWithOpportunisticTlsEnum.POSTGRES`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
+**Reference:** Scanner: DB connector, `quirk/scanner/db_connector.py`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
+
+**Corrected 2026-12-30 (Phase 282 D-05).** The table row used to offer `PostgreSQL/ssl-enforced` as the first outcome. A live scan returns the plaintext row, and `ssl-enforced` would need a server that refuses plaintext, which this fixture is not. The unused `pg_hba.conf` mount (its rules were `hostssl` only and the image never read the file) is gone.
 
 ---
 

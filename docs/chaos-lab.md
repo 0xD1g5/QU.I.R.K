@@ -1238,12 +1238,12 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-adcs`
 
 The `postgres-tls` profile ships a standalone PostgreSQL 16.6 instance with STARTTLS forced to
 weak, non-PFS RSA key-exchange ciphers (`AES128-SHA:AES256-SHA`, TLS 1.2 only) and a self-signed
-RSA-2048 certificate — a dedicated target for sslyze's `POSTGRES` STARTTLS probe, separate from
-the `database` profile's plaintext-only `postgres-ssl-off` target.
+RSA-2048 certificate, separate from the `database` profile's plaintext-only `postgres-ssl-off` target.
+QUIRK has no PostgreSQL STARTTLS probe, so it reaches this server only through the DB connector.
 
 | Port  | Service       | Image        | Expected Finding                                              | Severity |
 |-------|---------------|--------------|-----------------------------------------------------------------|----------|
-| 39432 | postgres-tls  | postgres:16.6 | With the DB connector configured: a `POSTGRESQL` row, `PostgreSQL/ssl-enforced` or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` — the weak ciphers and RSA-2048 certificate are not observed (see below) | none / HIGH |
+| 39432 | postgres-tls  | postgres:16.6 | With the DB connector configured: a `POSTGRESQL` endpoint row, `PostgreSQL/plaintext-connections-allowed (1 non-SSL)` — the weak ciphers and RSA-2048 certificate are not observed (see below) | HIGH |
 
 **Start:**
 
@@ -1264,9 +1264,9 @@ missing bind-mount source into a directory, the failure mode `lab.sh`'s cert hel
 **What QUIRK observes:** QUIRK has no PostgreSQL STARTTLS probe (its only sslyze STARTTLS use is the email
 scanner), so it never sees this profile's cipher suites, protocol version or certificate. With
 `connectors.enable_db: true`, `pg_targets: ["127.0.0.1:39432"]` and the lab credentials (`chaos` / `chaos`),
-the DB connector records SSL posture only: one `POSTGRESQL` row, `PostgreSQL/ssl-enforced` (no severity) or
-`PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH), depending on whether any non-SSL backend exists
-when the scan runs. Treat the weak-TLS settings as a fixture for manual probing, for example
+the DB connector records SSL posture only: one `POSTGRESQL` endpoint row, `PostgreSQL/plaintext-connections-allowed (1 non-SSL)` (HIGH),
+measured on 2026-12-30. The server accepts plaintext sessions (the image's default `pg_hba.conf` applies) and the connector connects with
+`sslmode="disable"`, so its own session is the non-SSL backend. The row sits on the endpoint and is not in the findings JSON; the dashboard view is unchecked. Treat the weak-TLS settings as a fixture for manual probing, for example
 `openssl s_client -starttls postgres -connect localhost:39432`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
