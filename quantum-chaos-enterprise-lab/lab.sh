@@ -74,12 +74,13 @@ Commands:
                   10-service core. Positional words are compose SERVICE names;
                   profiles go in PROFILE_ARGS, and "up <profile>" is refused.
                   Extra flags are passed
-                  straight to compose — notably --build, which rebuilds the
-                  locally-built prober. Every other service is a pinned public
-                  image, so --build only affects the prober in practice.
-                  Without it, up reuses an existing prober image no matter how
-                  far quirk/ has moved; a warning fires when that image
-                  predates the newest commit touching quirk/.
+                  straight to compose — notably --build, which rebuilds every
+                  locally built service of the chosen profiles (mh-prober,
+                  dnssec-prober, fuzz-target and the other services with a
+                  build: key). Without it, up reuses an existing image no
+                  matter how far quirk/ has moved; a warning fires when the
+                  mh-prober or dnssec-prober image predates the newest commit
+                  touching quirk/ (segnet-prober is not checked yet).
   all             Start ALL profiles at once — every service, every vulnerability
   profiles        Print all known docker-compose profiles (one per line)
   certs           Generate every lab key/cert (CA, leaves, scenarios, SAML,
@@ -140,7 +141,7 @@ Examples:
   ./lab.sh up
   PROFILE_ARGS= ./lab.sh up                                # bare core, ignoring .env
   PROFILE_ARGS="--profile identity" ./lab.sh up
-  PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild the prober
+  PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild every locally built service of the profile
   ./lab.sh certs
   ./lab.sh profiles
   ./lab.sh status
@@ -369,43 +370,59 @@ PY
 # --- Stale locally-built image detection -------------------------------------
 #
 # `up` runs `compose up -d`, which reuses any existing image regardless of how
-# far the repo has moved. 24 services in this lab are built locally from this
-# checkout (every service with a `build:` key in docker-compose.yml); the rest
-# are pinned public images. Only two of the built images carry QU.I.R.K.'s own
-# scanner code: `segnet-prober` and `mh-prober`, both built from the repo root
-# with sensor.Dockerfile (`COPY . /quirk/`). A stale fixture image only serves
-# an old fixture; a stale prober silently scans with old scanner code. This
-# check covers `mh-prober` (multihost profile) only -- rebuild `segnet-prober`
-# by hand after scanner changes.
+# far the repo has moved. Every service with a `build:` key in docker-compose.yml
+# is built locally from this checkout; the rest are pinned public images. Only
+# the images built from the repo root with sensor.Dockerfile (`COPY . /quirk/`)
+# carry QU.I.R.K.'s own scanner code: `segnet-prober`, `mh-prober` and
+# `dnssec-prober`. A stale fixture image only serves an old fixture; a stale
+# prober silently scans with old scanner code. This check covers `mh-prober`
+# (multihost profile) and `dnssec-prober` (dnssec profile). It does not cover
+# `segnet-prober` yet (Phase 283, DIST-02): rebuild that one by hand after
+# scanner changes. tests/test_lab_prober_stale_282.py derives the sensor-built
+# services from compose and fails when one is neither listed here nor named in
+# that test with a reason.
 #
 # That is not hypothetical: on 2026-09-14 a multihost scan reported a confident
 # 91/100 from a prober built before the v3 scoring change. The same evidence
 # scores 15/100 under v3. Exit 0, eleven artifacts, no warning of any kind.
 #
 # This warns; it does not rebuild. A blanket rebuild would cost a 1.4 GB build
-# context on every `up` even on a cache hit. Pass `--build` (now forwarded to
-# compose) when the warning fires, or rebuild just the prober:
+# context on every `up` even on a cache hit. Pass `--build` (forwarded to
+# compose, and it rebuilds every locally built service of the chosen profiles)
+# when the warning fires, or rebuild just the prober:
 #   docker compose -p chaoslab --profile multihost build mh-prober
+#   docker compose -p chaoslab --profile dnssec build dnssec-prober
+# Each entry is profile:service.
+_PROBER_STALE_CHECKS=("multihost:mh-prober" "dnssec:dnssec-prober")
+
 _warn_if_prober_stale() {
-  case "${PROFILE_ARGS}" in *multihost*) ;; *) return 0 ;; esac
   command -v docker >/dev/null 2>&1 || return 0
   command -v git >/dev/null 2>&1 || return 0
   command -v python3 >/dev/null 2>&1 || return 0
 
-  local image created commit_ts
-  image="${PROJECT_NAME}-mh-prober"
-  created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || return 0
-  [ -n "${created}" ] || return 0
-
-  # Newest commit touching scanner code. If the working tree is dirty this is
-  # still a lower bound -- uncommitted changes are strictly newer.
+  local entry profile service image created commit_ts repo_root
   # Derived from BASH_SOURCE, not from `..` of the CWD: the rest of this script
   # assumes it is run from the lab directory, but a warning that silently stops
   # working when it is not would be worse than no warning.
-  local repo_root
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || return 0
+  # Newest commit touching scanner code. If the working tree is dirty this is
+  # still a lower bound -- uncommitted changes are strictly newer.
   commit_ts="$(git -C "${repo_root}" log -1 --format=%ct -- quirk/ 2>/dev/null)" || return 0
   [ -n "${commit_ts}" ] || return 0
+
+  for entry in "${_PROBER_STALE_CHECKS[@]}"; do
+    profile="${entry%%:*}"
+    service="${entry#*:}"
+    case "${PROFILE_ARGS}" in *"${profile}"*) ;; *) continue ;; esac
+    image="${PROJECT_NAME}-${service}"
+    created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || continue
+    [ -n "${created}" ] || continue
+    _warn_one_prober "${image}" "${created}" "${commit_ts}"
+  done
+}
+
+_warn_one_prober() {
+  local image="$1" created="$2" commit_ts="$3"
 
   # Date math in python3 rather than `date`: the -j/-f vs -d split between
   # macOS and GNU makes portable epoch conversion in shell genuinely awkward,
