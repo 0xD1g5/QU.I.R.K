@@ -129,7 +129,7 @@ lab README and the matching `expected_results_*.md` oracle in the same change (C
 a fixture counts as fixed only when a live run shows its oracle row. When `docs/chaos-lab.md` changes, its vault copy
 `20_Dev-Work/QUIRK/Guides/Chaos-Lab.md` is re-synced in the same phase.
 
-- [ ] **Phase 281: Lab Bring-up Truth** - `./lab.sh all` and plain `./lab.sh up` come up healthy and as documented on a fresh checkout, on macOS and on a Linux Docker host
+- [x] **Phase 281: Lab Bring-up Truth** (completed 2026-12-30) - `./lab.sh all` and plain `./lab.sh up` come up healthy and as documented on a fresh checkout, on macOS and on a Linux Docker host
 - [ ] **Phase 282: Fixture–Oracle Truth** - Every fixture serves what its oracle claims, sits where the scanner looks, and agrees with the docs, measured live
 - [ ] **Phase 283: Multihost & Distributed Truth** - The multihost oracle is re-measured live over every target, and the distributed path runs on UUID sensor ids and per-sensor tokens
 - [ ] **Phase 284: CI & Lab Hygiene** - Lab CI steps leave a trace when they recover or drift, the `999.119` umbrella can close, and one private P2 item is fixed
@@ -150,12 +150,12 @@ a fixture counts as fixed only when a live run shows its oracle row. When `docs/
 **Plans**: 6 plans
 
 Plans:
-- [ ] 281-01-PLAN.md — postgres-tls truthful healthcheck + portable key install; pki gateway starts whoami (LAB-09, LAB-10, LAB-14)
-- [ ] 281-02-PLAN.md — samba-dc and mh-kdc runnable healthcheck + macOS KDC host port 10088; interpolation-aware port gates (LAB-11)
-- [ ] 281-03-PLAN.md — lab.sh up refuses profile names as services; core plain-up default; email/grpc stub-dir cleanup (LAB-12, LAB-13, LAB-15)
-- [ ] 281-04-PLAN.md — UAT steps, examples, compose comments and oracle use PROFILE_ARGS; doc-form gate for `lab.sh up` profile forms (LAB-13)
-- [ ] 281-05-PLAN.md — idempotency test asserts container state + no stub dirs; macOS live `all` and every profile in a fresh clone (LAB-09/10/11/14/15)
-- [ ] 281-06-PLAN.md — chaos-lab.md, UAT Series 281, ledger rows, vault sync (all LAB)
+- [x] 281-01-PLAN.md — postgres-tls truthful healthcheck + portable key install; pki gateway starts whoami (LAB-09, LAB-10, LAB-14)
+- [x] 281-02-PLAN.md — samba-dc and mh-kdc runnable healthcheck + macOS KDC host port 10088; interpolation-aware port gates (LAB-11)
+- [x] 281-03-PLAN.md — lab.sh up refuses profile names as services; core plain-up default; email/grpc stub-dir cleanup (LAB-12, LAB-13, LAB-15)
+- [x] 281-04-PLAN.md — UAT steps, examples, compose comments and oracle use PROFILE_ARGS; doc-form gate for `lab.sh up` profile forms (LAB-13)
+- [x] 281-05-PLAN.md — idempotency test asserts container state + no stub dirs; macOS live `all` and every profile in a fresh clone (LAB-09/10/11/14/15)
+- [x] 281-06-PLAN.md — chaos-lab.md, UAT Series 281, ledger rows, vault sync (all LAB)
 
 ### Phase 282: Fixture–Oracle Truth
 **Goal**: Every chaos-lab fixture serves what its `expected_results_*.md` oracle claims and sits where the scanner looks, measured live, so an oracle row can back a scanner claim.
@@ -167,7 +167,18 @@ Plans:
   3. Oracle, lab README, compose comments and `docs/chaos-lab.md` agree with the code; the S/MIME profile is re-run live; the LDAPS/code-signing config example loads; the S3 services carry S3 names, hostnames and credentials across compose, `lab.sh`, oracles and docs, with no MinIO-era name left.
   4. The gRPC TLS lab module's Go dependencies are current and its Dependabot alerts are closed.
   5. Every member of `261111-chaos-lab-fixtures-diverge-from-oracles` is re-measured live and recorded member by member as matching or oracle-corrected; each fixture change landed with `lab.sh`, the lab README and the oracle together, and `docs/chaos-lab.md` is synced to the vault.
-**Plans**: TBD
+**Plans**: 9 plans
+
+Plans:
+- [ ] 282-01-PLAN.md: Phase 281 gate, criterion 3 rewording, S3 rename (ORACLE-09)
+- [ ] 282-02-PLAN.md: kafka-tls, Redis suites, postgres-tls oracle (ORACLE-01, ORACLE-04)
+- [ ] 282-03-PLAN.md: core tls-modern, step-ca certs, port 17443 (ORACLE-02, ORACLE-03)
+- [ ] 282-04-PLAN.md: opt-in host ports, hwcompat and email scans (ORACLE-05)
+- [ ] 282-05-PLAN.md: fuzz-target auth, TLS front and fuzz run (ORACLE-05, ORACLE-06)
+- [ ] 282-06-PLAN.md: split DNSSEC parent and child servers (ORACLE-05, ORACLE-07)
+- [ ] 282-07-PLAN.md: stale-image warning and root config zone names (ORACLE-05)
+- [ ] 282-08-PLAN.md: text drift, S/MIME, gRPC, Kerberos test (ORACLE-08, ORACLE-10)
+- [ ] 282-09-PLAN.md: 261111 members re-measured, UAT, ledger, vault (ORACLE-11)
 
 ### Phase 283: Multihost & Distributed Truth
 **Goal**: The multihost topology and the distributed sensor path are measured live against their oracles and run on the auth model as built.
@@ -206,8 +217,8 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 281. Lab Bring-up Truth | 0/TBD | Not started | - |
-| 282. Fixture–Oracle Truth | 0/TBD | Not started | - |
+| 281. Lab Bring-up Truth | 6/6 | Complete | 2026-12-30 |
+| 282. Fixture–Oracle Truth | 0/9 | Planned | - |
 | 283. Multihost & Distributed Truth | 0/TBD | Not started | - |
 | 284. CI & Lab Hygiene | 0/TBD | Not started | - |
 | 285. Close | 0/TBD | Not started | - |

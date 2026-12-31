@@ -4,7 +4,7 @@ created: 2026-10-23
 source: Phase 230 DETECT-02 (plan 230-02 live KDC measurement)
 priority: medium
 area: quantum-chaos-enterprise-lab/docker-compose.yml (samba-dc, mh-kdc), quantum-chaos-enterprise-lab/lab.sh
-status: pending
+status: completed
 resolves_phase: 281
 owner: "999.119"
 ---
@@ -50,3 +50,9 @@ abort also left `keycloak-tls` and `phpldapadmin`, from the same wave, in `Creat
 collision stopped unrelated services. Note that `lsof -iTCP:88` run without root shows nothing, because the
 macOS KDC listener runs as root, so a preflight check has to go through sudo or just try the bind.
 Sibling lab defects from the same session: `261105-chaos-lab-full-bringup-defects.md`.
+
+## Resolution (Phase 281, closed 2026-12-30)
+
+- [x] samba-dc and mh-kdc use a TCP health check on port 88 that their image can run (`05e3d77ad`).
+- [x] On macOS `lab.sh` publishes the KDC on host port 10088, because the system KDC holds 88 (`dabda317b`).
+- [x] On main via PR #148 (merge `6acd6ef7`). All 30 lab profiles passed the bring-up test on the Linux CI runner.
