@@ -1276,8 +1276,8 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-postgres-tls`
 ### 3.28 redis-tls Profile (first released in 5.0.0 — Phase 89 LAB-02)
 
 The `redis-tls` profile ships a standalone Redis 7.4.1 instance with a TLS listener forced to
-weak RSA key-exchange ciphers (`tls-ciphers` lists `DES-CBC3-SHA:AES128-SHA:AES256-SHA`, TLS 1.2
-only; the pinned image negotiates only `AES128-SHA` and `AES256-SHA`, not 3DES) alongside a plaintext
+weak RSA key-exchange ciphers (`tls-ciphers` lists `AES128-SHA:AES256-SHA`, TLS 1.2
+only; the pinned image offers no 3DES, so the config no longer lists it) alongside a plaintext
 listener — a dedicated broker-scanner target separate from the `broker` profile's combined
 Kafka/RabbitMQ/Redis stack.
 

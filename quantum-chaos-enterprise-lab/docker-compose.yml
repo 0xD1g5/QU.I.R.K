@@ -1246,7 +1246,7 @@ services:
       start_period: 20s
 
   # ── Phase 89 / LAB-02 — redis-tls ─────────────────────────────────────────
-  # Standalone Redis with weak TLS (3DES+RSA ciphers). Separate from broker profile.
+  # Standalone Redis with weak TLS (RSA key-exchange AES-CBC ciphers). Separate from broker profile.
   # Scanner probe: broker_scanner.py scan_redis_targets() on port 39380.
   redis-tls:
     image: redis:7.4.1-alpine

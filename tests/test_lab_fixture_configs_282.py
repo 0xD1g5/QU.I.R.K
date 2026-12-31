@@ -58,3 +58,64 @@ def test_kafka_tls_is_in_the_state_check():
     from tests.chaos_lab_state import EXPECTED_STATE
 
     assert EXPECTED_STATE.get("kafka-tls") == {"kafka-tls": "healthy"}
+
+
+# --- Redis (ORACLE-04, D-04) -----------------------------------------------------
+
+# Suites measured as accepted by the pinned image (Phase 282, 2026-12-30): a scan of
+# 39380 and 26380 enumerated exactly these two, and the image refuses to start with
+# only DES-CBC3-SHA ("Failed to configure ciphers"). Measure again when the tag moves.
+_REDIS_IMAGE_TAG = "redis:7.4.1-alpine"
+_REDIS_ACCEPTED_SUITES = {"AES128-SHA", "AES256-SHA"}
+_REDIS_CONFS = (
+    _ROOT / "labs" / "redis-tls" / "redis.conf",
+    _ROOT / "labs" / "broker" / "redis" / "redis.conf",
+)
+
+
+def _tls_ciphers(path: Path) -> list[str]:
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("tls-ciphers"):
+            return line.split(None, 1)[1].strip().strip('"').split(":")
+    raise AssertionError(f"{path} has no tls-ciphers line")
+
+
+def test_redis_images_are_the_measured_tag():
+    services = _services()
+    for name in ("redis-tls", "redis-broker"):
+        assert services[name]["image"] == _REDIS_IMAGE_TAG, (
+            f"{name} pins another Redis tag; measure the accepted suites again"
+        )
+
+
+def test_redis_confs_list_only_suites_the_image_offers():
+    bad = []
+    for conf in _REDIS_CONFS:
+        suites = _tls_ciphers(conf)
+        assert suites, conf
+        if "DES-CBC3-SHA" in suites or not set(suites) <= _REDIS_ACCEPTED_SUITES:
+            bad.append(f"{conf.relative_to(_ROOT)} lists {suites} (DES-CBC3-SHA is not offered)")
+    assert not bad, bad
+
+
+def test_rabbitmq_still_lists_3des_control():
+    text = (_ROOT / "labs" / "broker" / "rabbitmq" / "rabbitmq.conf").read_text(encoding="utf-8")
+    assert "DES-CBC3-SHA" in text
+
+
+def test_no_lab_text_lists_3des_in_a_redis_cipher_set():
+    """No lab text repeats the old Redis list `DES-CBC3-SHA:AES128-SHA:AES256-SHA`."""
+    files = [
+        *(_ROOT / "labs").rglob("*.md"),
+        *(_ROOT / "labs").rglob("redis.conf"),
+        *_LAB.glob("*.md"),
+        _COMPOSE,
+        _ROOT / "docs" / "chaos-lab.md",
+    ]
+    bad = []
+    for path in files:
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "DES-CBC3-SHA:AES128-SHA" in line or "3DES+RSA" in line:
+                bad.append(f"{path.relative_to(_ROOT)}:{n}")
+    assert not bad, bad

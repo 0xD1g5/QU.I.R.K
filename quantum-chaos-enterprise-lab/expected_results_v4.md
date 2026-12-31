@@ -1325,7 +1325,7 @@ anonymous volume, so the new container gets an empty one and the named lab volum
 ## Profile: redis-tls
 
 *Phase 89 / LAB-02. Standalone Redis with intentionally weak TLS — RSA key-exchange
-ciphers (3DES is configured but not offered by the pinned image), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
+ciphers (`AES128-SHA`, `AES256-SHA`; the pinned image offers no 3DES), TLS 1.2 only. Separate from the `broker` profile. Scanner probe:
 `broker_scanner.py scan_redis_targets()` on host port **39380** (TLS) + **39379** (plaintext).
 Expected total: 2 HIGH findings.*
 
@@ -1335,11 +1335,11 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored (live 2026-12-28); conf lists DES-CBC3-SHA:AES128-SHA:AES256-SHA but 3DES is not negotiated by this image |
+| 39380 | redis-tls (TLS port) | REDIS-TLS | `protocol=REDIS-TLS, service_detail=REDIS-TLS:39380`; risk: "Weak cipher suite on broker TLS endpoint" (HIGH, REDIS-01) | RSA-KX, no PFS; `TLS_RSA_WITH_AES_128_CBC_SHA` stored, `tls_suite_check=weak` with both AES suites (live 2026-12-28 and 2026-12-30); the conf lists only `AES128-SHA:AES256-SHA` |
 | 39379 | redis-tls (plaintext port) | REDIS-PLAIN | `protocol=REDIS-PLAIN, service_detail=REDIS-PLAIN:39379:PONG`; risk: "Plaintext Redis listener (no auth)" (HIGH, REDIS-02) | broker_scanner.py `scan_one_redis` |
 
 **Weak TLS knobs (`labs/redis-tls/redis.conf` — mirrors `labs/broker/redis/redis.conf`):**
-- `tls-ciphers "DES-CBC3-SHA:AES128-SHA:AES256-SHA"` — RSA key exchange (3DES is listed but not negotiated by redis:7.4.1-alpine, live 2026-12-28)
+- `tls-ciphers "AES128-SHA:AES256-SHA"` — RSA key exchange. Phase 282 (ORACLE-04) removed `DES-CBC3-SHA`, which `redis:7.4.1-alpine` never offered (it refuses to start with that suite alone, `282-evidence/02-redis-ciphers.txt`)
 - `tls-protocols "TLSv1.2"` — TLS 1.2 only
 - `tls-auth-clients no` — no client certificate required
 - Both plaintext port 6379 and TLS port 6380 exposed
@@ -1440,7 +1440,7 @@ default from Go 1.24 on; Go keys that default (GODEBUG `tlsmlkem`) to the `go` d
 main module (`labs/grpc-tls/go.mod`, now `go 1.24.0`), so it is the go.mod directive together
 with the Go 1.26 builder that determines it. The intentional weakness is the RSA-2048 key size (D-02
 quantum-vulnerable MEDIUM finding). There is no deliberately weak cipher config (unlike
-redis-tls / kafka-tls which force 3DES/RSA-KX ciphers).
+redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
 
 **ALPN h2 note:** grpc-go sets `NextProtos: ["h2"]` automatically. sslyze does not have an
 ALPN ScanCommand but completes the TLS handshake and produces full cipher/cert findings.
