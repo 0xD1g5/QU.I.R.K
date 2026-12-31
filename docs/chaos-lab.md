@@ -655,23 +655,28 @@ See: `labs/storage/expected_results.md`
 
 ### 3.18 email Profile (first released in 4.10.0)
 
-The `email` profile (introduced in Phase 32) ships a Postfix SMTP server and a Dovecot IMAP/POP3 server. Postfix is hard-capped to TLS 1.2 with non-PFS RSA cipher suites, producing weak-cipher and STARTTLS-downgrade findings. The live capture recorded in the oracle shows Dovecot negotiating TLS 1.3, so its ports do not emit weak-cipher findings under default scan invocation (see caveat below).
+The `email` profile (introduced in Phase 32) ships a Postfix SMTP server and a Dovecot IMAP/POP3 server. Postfix is hard-capped to TLS 1.2 with non-PFS RSA cipher suites, producing weak-cipher and STARTTLS-downgrade findings. Dovecot negotiates TLS 1.3 but still accepts the weak RSA key-exchange suites on TLS 1.2, so its ports also raise the weak-cipher finding (see the corrected caveat below).
 
 | Host Port | Container Port | Service              | Protocol      | Notes                                      |
 |-----------|----------------|----------------------|---------------|--------------------------------------------|
 | 30025     | 25             | postfix-email (SMTP) | SMTP-STARTTLS | STARTTLS-downgrade MEDIUM + weak-cipher HIGH |
 | 30465     | 465            | postfix-email (SMTPS)| SMTPS         | weak-cipher HIGH (implicit TLS)            |
 | 30587     | 587            | postfix-email (submission)| SMTP-STARTTLS | weak-cipher HIGH                      |
-| 30143     | 143            | dovecot-email (IMAP) | IMAP-STARTTLS | TLS 1.3 — no weak-cipher finding           |
-| 30993     | 993            | dovecot-email (IMAPS)| IMAPS         | TLS 1.3 — no weak-cipher finding           |
-| 30110     | 110            | dovecot-email (POP3) | POP3-STARTTLS | TLS 1.3 — no weak-cipher finding           |
-| 30995     | 995            | dovecot-email (POP3S)| POP3S         | TLS 1.3 — no weak-cipher finding           |
+| 30143     | 143            | dovecot-email (IMAP) | IMAP-STARTTLS | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30993     | 993            | dovecot-email (IMAPS)| IMAPS         | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30110     | 110            | dovecot-email (POP3) | POP3-STARTTLS | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
+| 30995     | 995            | dovecot-email (POP3S)| POP3S         | TLS 1.3 negotiated; weak-cipher HIGH (weak TLS 1.2 suites accepted) |
 
-**Start:**
+**Start:** QUIRK probes mail on the standard ports only (25, 465, 587, 143, 993, 110, 995), so the 30xxx host ports above are never scanned. Publish the seven container ports on loopback at the standard ports with the opt-in variables (defaults are the 30xxx ports; a bare value such as `25` would publish a weak mail server on every interface, so bind `127.0.0.1`). Check first that nothing else listens on those ports (`lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(25|110|143|465|587|993|995) '`):
 
 ```bash
-PROFILE_ARGS="--profile email" ./lab.sh up
+EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
 ```
+
+Without the variables, `PROFILE_ARGS="--profile email" ./lab.sh up` publishes the 30xxx ports from the table.
 
 Allow ~30 seconds for both containers to reach healthy status before scanning.
 
@@ -683,11 +688,31 @@ Allow ~30 seconds for both containers to reach healthy status before scanning.
 - `Weak cipher suite on email TLS endpoint` — port 25 — HIGH (EMAIL-09)
 - `Weak cipher suite on email TLS endpoint` — port 465 — HIGH (EMAIL-09)
 - `Weak cipher suite on email TLS endpoint` — port 587 — HIGH (EMAIL-09)
+- `Weak cipher suite on email TLS endpoint` — ports 143, 993, 110, 995 — HIGH (EMAIL-09; Dovecot stores TLS 1.3 but accepts `TLS_RSA_WITH_AES_128_CBC_SHA` and `TLS_RSA_WITH_AES_256_CBC_SHA` on TLS 1.2)
 - `STARTTLS downgrade risk on SMTP` — port 25 — MEDIUM (EMAIL-08)
 
-> **Reachability note.** These findings are what `evaluate_email_endpoints` returns for the 25, 465 and 587 endpoints once the lab's host ports are mapped back to the standard ports (30025 to 25, 30465 to 465, 30587 to 587); the oracle in `labs/email/expected_results.md` records that rewrite. The product's email scan probes only the fixed ports 25, 465, 587, 143, 993, 110 and 995 on each scanned host, so a scan of `127.0.0.1` does not reach this profile's 30xxx ports. For an end-to-end scan use the `multihost` profile (§3.32), whose `mh-postfix` and `mh-dovecot` listen on the standard ports.
+**Counts (measured 2026-12-30 on the standard ports):** the email findings are 7 HIGH (weak cipher on 25, 465, 587, 143, 993, 110, 995) and 1 MEDIUM (STARTTLS downgrade on 25). The scan needs at least one open port in `scan.ports_tls`, so the documented config below lists 993; that also makes the generic TLS scanner see 993 once, which adds a HIGH self-signed certificate, a MEDIUM quantum-vulnerable RSA key and a LOW legacy-suite finding on 993. The whole scan therefore totals 8 HIGH, 2 MEDIUM and 1 LOW.
 
-> **Dovecot caveat:** Dovecot 2.3.16 (Ubuntu 22.04) negotiates TLS 1.3 when the client offers it, bypassing the TLS 1.2 weak-cipher restriction in the lab's config. Ports 30143/30993/30110/30995 emit **no** weak-cipher findings under the default scan path. To exercise the TLS 1.2 weak-cipher path on Dovecot, pin the client: `openssl s_client -tls1_2 -connect localhost:30143 -starttls imap`. The lab also sets `OPENSSL_CONF` on `dovecot-email` to `labs/email/dovecot/openssl-tls12-only.cnf`, which is meant to cap Dovecot at TLS 1.2 with non-PFS suites; the live capture recorded in `labs/email/expected_results.md` still shows TLS 1.3 on these ports, and this guide has not re-captured it, so treat that file as the reference for Dovecot's behaviour.
+```yaml
+# config-email.yaml
+assessment: {name: "email lab", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [993]}
+connectors:
+  enable_email: true
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./email-out/rep", db_path: "./email-out/q.db"}
+```
+
+```bash
+quirk --config config-email.yaml
+```
+
+> **Reachability note.** The product's email scan probes only the fixed ports 25, 465, 587, 143, 993, 110 and 995 on each scanned host, so a scan of `127.0.0.1` does not reach this profile's 30xxx default ports. Publish the lab on the standard ports with the seven `EMAIL_*_HOST_PORT` variables above and scan with the documented config. Two alternatives: forward the standard ports to the 30xxx ones (for example `sudo socat tcp-listen:25,fork tcp:localhost:30025` per port), or use the `multihost` profile (§3.32), whose `mh-postfix` and `mh-dovecot` listen on the standard ports. `labs/email/expected_results.md` records how the 30xxx ports map to the standard ones.
+
+> **Dovecot caveat (corrected 2026-12-30, Phase 282).** Dovecot 2.3.16 (Ubuntu 22.04) negotiates TLS 1.3 when the client offers it, and the lab's `OPENSSL_CONF` cap (`labs/email/dovecot/openssl-tls12-only.cnf`) does not limit it to TLS 1.2. Measured on port 993 on 2026-12-30: `openssl s_client -tls1_3` negotiates `TLS_AES_256_GCM_SHA384`, and `openssl s_client -tls1_2 -cipher AES128-SHA` also completes (`AES128-SHA`, TLSv1.2). So the stored suite is TLS 1.3, yet the scanner also enumerates TLS 1.2 and flags the weak RSA key-exchange suites, and Dovecot's four ports DO raise the weak-cipher HIGH. This guide used to say they emit no weak-cipher finding; that was wrong. To see the TLS 1.2 path by hand: `openssl s_client -tls1_2 -cipher AES128-SHA -connect 127.0.0.1:993`.
 
 > **STARTTLS not offered, unreachable ports and email hosts (Phase 265).** A mail server that answers without offering STARTTLS is recorded as `STARTTLS_NOT_OFFERED` (assessed, no scan error) and raises HIGH "Mail service does not offer STARTTLS" on 25, 587, 143 or 110. An unreachable mail port (no route, host or network down, DNS failure) is recorded as `UNREACHABLE`: unanswered like a refused port, never plaintext, with no finding, no CBOM component and no Data in Motion row. The email scanner probes the TLS-candidate hosts plus every target host with an open scanned port, and names any other target host in an INFO "Email scanner did not probe some target hosts". This profile exercises neither failure case, because every Postfix and Dovecot STARTTLS port offers STARTTLS and every port answers; the unit tests named in `labs/email/expected_results.md` cover them.
 
@@ -903,7 +928,7 @@ and in the Hardware Inventory table on the dashboard's CBOM page, but do not aff
 | Host Port  | Service       | Protocol | Purpose                                  | Expected Finding                                |
 |------------|---------------|----------|------------------------------------------|-------------------------------------------------|
 | 20221      | hwcompat-ssh  | SSH      | OpenSSH banner → unrecognized pattern    | vendor=Unknown, fingerprint_method=ssh_banner   |
-| 20222      | hwcompat-http | HTTP     | nginx with HPE-iLO5 mgmt headers         | vendor=HPE, model=iLO5, fingerprint_method=http_mgmt (only when served on 443/8443/8080/80; see below) |
+| 20222      | hwcompat-http | HTTP     | nginx with HPE-iLO5 mgmt headers         | vendor=HPE, model=iLO5, fingerprint_method=http_mgmt (only when served on 443/8443/8080/80; set `HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80` and see "Scan the HTTP service" below) |
 | 20223/udp (and 161/udp) | hwcompat-snmp | SNMP/UDP | Net-SNMP serving Cisco IOS sysDescr OID  | vendor=Cisco, fingerprint_method=snmp, confidence=medium |
 
 **Start:**
@@ -911,6 +936,43 @@ and in the Hardware Inventory table on the dashboard's CBOM page, but do not aff
 ```bash
 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 ```
+
+**Scan the HTTP service (HPE iLO5).** The scanner probes HTTP management only on ports 443, 8443, 8080 and 80, so
+the default host port 20222 never produces the HPE row. Publish `hwcompat-http` on loopback port 80 with the
+opt-in variable `HWCOMPAT_HTTP_HOST_PORT` (default `20222`; the value goes into the compose port mapping, so
+`127.0.0.1:80` binds loopback only, and a bare `80` would publish the page on every interface). Check first that
+nothing else listens on port 80:
+
+```bash
+lsof -nP -iTCP:80 -sTCP:LISTEN
+HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
+```
+
+Scan ports 80 and 20221 together, with **SNMP off**:
+
+```yaml
+# config-hwcompat-http.yaml
+assessment: {name: "hwcompat http", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
+targets:
+  cidrs: [127.0.0.1]
+scan: {concurrency: 20, ports_tls: [80, 20221]}
+connectors:
+  enable_email: false
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep", db_path: "./hwcompat-out/q.db"}
+```
+
+```bash
+quirk --config config-hwcompat-http.yaml
+```
+
+Measured result: one hardware row on **port 20221**, `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`,
+`confidence=high`, `pqc_status=partial`, plus a HIGH "Plaintext HTTP service detected" finding on port 80. The row
+carries the SSH port because hardware fingerprinting runs only for hosts that have an SSH endpoint; port 80 supplies
+the identity. With `ports_tls: [80]` alone there is no hardware row. Do not add `--enable-snmp` here: with SNMP on, the
+HPE row takes the Cisco firmware `15.2(4)M3` from `hwcompat-snmp`, which is wrong for an iLO. That is scanner
+behaviour, recorded and not fixed. On the default port 20222 no scan returns the HPE row.
 
 **SNMP scan command (v2c):** point a config at `127.0.0.1` (as in §3.1) and add `--enable-snmp`.
 `--enable-snmp` probes each scanned host on **UDP 161** — the scanner hardcodes that port — so it reaches
@@ -966,7 +1028,7 @@ connectors:
 **Expected scanner findings:**
 
 - **hwcompat-ssh (port 20221):** `vendor=Unknown`, `fingerprint_method=ssh_banner`, `confidence=low`, `pqc_status=unknown` — the generic OpenSSH banner does not match any vendor pattern in `HARDWARE_MATRIX`; `vendor=Unknown` rows are never suppressed (D-06)
-- **hwcompat-http (port 20222):** `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`, `pqc_status=partial` — nginx serves `X-Device-Model: HPE-iLO5` and `Server: iLO/5.0` headers matching the HPE iLO5 HARDWARE_MATRIX entry. The scanner's HTTP management probe only tries ports 443, 8443, 8080 and 80, so a scan does not reach the simulator on host port 20222; these values appear when the same headers are served on one of those ports. Check the headers directly with `curl -i http://localhost:20222/`
+- **hwcompat-http (published on 80 via `HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80`; the row is on port 20221):** `vendor=HPE`, `model=iLO5`, `fingerprint_method=http_mgmt`, `confidence=high`, `pqc_status=partial` — nginx serves `X-Device-Model: HPE-iLO5` and `Server: iLO/5.0` headers matching the HPE iLO5 HARDWARE_MATRIX entry. The scanner's HTTP management probe only tries ports 443, 8443, 8080 and 80, so a scan does not reach the simulator on the default host port 20222; these values appear in the documented scan above, on the SSH endpoint's row (port 20221). Check the headers directly with `curl -i http://localhost:20222/`
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v2c path:** `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=medium`, `pqc_status=partial`, `snmp_version="v2c"` — the vendor comes from the sysDescr text (`"Cisco IOS Software"`); the sysObjectID is stored in `snmp_sysobjectid` but is not used for the vendor match
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 auth+priv path (Phase 139):** same vendor/model match, plus `snmp_version="v3 auth+priv"`, `snmp_auth_protocol="SHA"`, `snmp_priv_protocol="AES"` when a valid `quirkv3user` credential is configured; a scan with wrong v3 credentials against this container yields `snmp_version="v3-failed-fell-back"` (D-03) rather than silently reporting v2c
 - **hwcompat-snmp (UDP 161, published as 20223 and 161), v3 authNoPriv path (Phase 261):** same vendor/model match, plus `snmp_version="v3 authNoPriv"`, `snmp_auth_protocol="SHA"` and no `snmp_priv_protocol` when the `quirkv3authonly` credential is configured. The dashboard Hardware tab shows an amber `v3 authNoPriv` badge. Requesting `quirkv3user` without its priv key is refused by the agent, and yields `snmp_version="v3-failed-fell-back"` with the v2c fallback still identifying Cisco; a refusal is never reported as a v3 session
@@ -1787,12 +1849,12 @@ Every host port a compose service publishes (80 port/protocol pairs across all p
 | 29092     | kafka-broker (plain)       | broker           | Plaintext Kafka listener detected                                                             |
 | 29093     | kafka-broker (TLS)         | broker           | Weak cipher suite on broker TLS endpoint                                                      |
 | 30025     | postfix-email (SMTP)       | email            | STARTTLS-downgrade MEDIUM + weak-cipher HIGH                                                  |
-| 30110     | dovecot-email (POP3)       | email            | POP3-STARTTLS (TLS 1.3 — no weak-cipher)                                                      |
-| 30143     | dovecot-email (IMAP)       | email            | IMAP-STARTTLS (TLS 1.3 — no weak-cipher)                                                      |
+| 30110     | dovecot-email (POP3)       | email            | POP3-STARTTLS (TLS 1.3; weak-cipher HIGH)                                                    |
+| 30143     | dovecot-email (IMAP)       | email            | IMAP-STARTTLS (TLS 1.3; weak-cipher HIGH)                                                    |
 | 30465     | postfix-email (SMTPS)      | email            | Weak cipher suite on email TLS endpoint                                                       |
 | 30587     | postfix-email (submission) | email            | Weak cipher suite on email TLS endpoint                                                       |
-| 30993     | dovecot-email (IMAPS)      | email            | IMAPS (TLS 1.3 — no weak-cipher)                                                              |
-| 30995     | dovecot-email (POP3S)      | email            | POP3S (TLS 1.3 — no weak-cipher)                                                              |
+| 30993     | dovecot-email (IMAPS)      | email            | IMAPS (TLS 1.3; weak-cipher HIGH)                                                            |
+| 30995     | dovecot-email (POP3S)      | email            | POP3S (TLS 1.3; weak-cipher HIGH)                                                            |
 | 38900     | smime-openldap             | smime            | S/MIME weak signature hash (alice) HIGH; undersized RSA key (bob) HIGH                        |
 | 38910     | adcs-openldap              | adcs             | AD CS weak CA signature hash HIGH; ESC1 template HIGH; coverage-gap INFO                      |
 | 39092     | kafka-tls (PLAINTEXT)      | kafka-tls        | Plaintext Kafka listener detected HIGH                                                        |

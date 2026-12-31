@@ -9,6 +9,18 @@ _KDC_SET="${KDC_HOST_PORT+1}"
 _KDC_SHELL="${KDC_HOST_PORT:-}"
 _KDC_LDAP_SET="${KDC_LDAP_HOST_PORT+1}"
 _KDC_LDAP_SHELL="${KDC_LDAP_HOST_PORT:-}"
+# Opt-in host ports for hwcompat-http and the email profile (Phase 282 ORACLE-05), same rule.
+# bash 3.2 has no namerefs, so the snapshot uses one flag and one value variable per name.
+_PORT_VARS="HWCOMPAT_HTTP_HOST_PORT EMAIL_SMTP_HOST_PORT EMAIL_SMTPS_HOST_PORT EMAIL_SUBMISSION_HOST_PORT EMAIL_IMAP_HOST_PORT EMAIL_IMAPS_HOST_PORT EMAIL_POP3_HOST_PORT EMAIL_POP3S_HOST_PORT"
+for _v in ${_PORT_VARS}; do
+  if [[ -n "${!_v+1}" ]]; then
+    printf -v "_SET_${_v}" '%s' 1
+    printf -v "_SHELL_${_v}" '%s' "${!_v}"
+  else
+    printf -v "_SET_${_v}" '%s' ""
+    printf -v "_SHELL_${_v}" '%s' ""
+  fi
+done
 _PROJECT_NAME_SHELL="${PROJECT_NAME:-}"
 _COMPOSE_FILE_SHELL="${COMPOSE_FILE:-}"
 
@@ -32,6 +44,11 @@ fi
 # Same rule for the KDC ports. An empty value stays exported, so compose's `:-` default applies.
 if [[ -n "${_KDC_SET}" ]]; then export KDC_HOST_PORT="${_KDC_SHELL}"; fi
 if [[ -n "${_KDC_LDAP_SET}" ]]; then export KDC_LDAP_HOST_PORT="${_KDC_LDAP_SHELL}"; fi
+
+for _v in ${_PORT_VARS}; do
+  _flag="_SET_${_v}"; _val="_SHELL_${_v}"
+  if [[ -n "${!_flag}" ]]; then export "${_v}=${!_val}"; fi
+done
 
 # macOS runs its own KDC on *:88, so the kerberos profile publishes the KDC on 10088 there.
 # A non-empty KDC_HOST_PORT from the shell or .env wins. Exported once so compose interpolation sees it.
@@ -101,6 +118,23 @@ Options (via env vars):
   KDC_LDAP_HOST_PORT
                   Host port the kerberos profile's LDAP (container port 389)
                   publishes on (default: 389; not remapped on macOS).
+  HWCOMPAT_HTTP_HOST_PORT
+                  Host port (or ADDRESS:PORT) hwcompat-http publishes its
+                  port 80 on (default: 20222). QUIRK probes HTTP management
+                  on 80, so 127.0.0.1:80 is the value for the documented
+                  HPE iLO5 scan.
+  EMAIL_SMTP_HOST_PORT, EMAIL_SMTPS_HOST_PORT, EMAIL_SUBMISSION_HOST_PORT,
+  EMAIL_IMAP_HOST_PORT, EMAIL_IMAPS_HOST_PORT, EMAIL_POP3_HOST_PORT,
+  EMAIL_POP3S_HOST_PORT
+                  Host ports for the email profile's container ports
+                  25, 465, 587, 143, 993, 110 and 995 (defaults: 30025,
+                  30465, 30587, 30143, 30993, 30110, 30995). QUIRK probes
+                  only the standard ports, so set each to 127.0.0.1:<standard
+                  port> for the documented scan.
+                  Bind loopback: a bare port such as 80 publishes a weak
+                  HTTP page or mail server on every interface. A value in the
+                  shell beats .env, even an empty one.
+                  Example: HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80
 
 Examples:
   ./lab.sh up

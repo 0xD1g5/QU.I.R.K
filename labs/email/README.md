@@ -16,13 +16,20 @@ echo localhost > targets.txt
 # There is no --ports flag. The email scanner's EMAIL_PORTS table
 # (quirk/scanner/email_scanner.py) is hardcoded to standard ports 25, 465,
 # 587, 143, 993, 110, 995 — it is NOT config-overridable (documented gap,
-# see expected_results.md's "Port mapping" section). This lab remaps those
-# to the high ports in the table below to avoid privileged binding, so
-# a targets-file run alone will not reach the lab's
-# containers; forward the standard ports to the remapped ones first
-# (e.g. `sudo socat tcp-listen:25,fork tcp:localhost:30025` per port). Email
-# scanning also requires connectors.enable_email: true in config.yaml (no
-# CLI flag exists for it), then:
+# see expected_results.md's "Port mapping" section). This lab defaults to the
+# high ports in the table below to avoid privileged binding, so a plain
+# `up` is not reachable by a scan. To scan it, publish the standard ports on
+# loopback with the seven opt-in variables (first choice; no sudo needed on
+# macOS), and start the lab with them instead of the plain `up`:
+#   EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+#   EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+#   EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+#   EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
+# (run from quantum-chaos-enterprise-lab/). Alternative: forward the standard
+# ports to the high ones, e.g. `sudo socat tcp-listen:25,fork tcp:localhost:30025`
+# per port. Email scanning also requires connectors.enable_email: true in
+# config.yaml (no CLI flag exists for it) and at least one open port in
+# scan.ports_tls (for example [993]), then:
 quirk --targets-file targets.txt --config config.yaml
 docker compose --profile email --file quantum-chaos-enterprise-lab/docker-compose.yml down
 ```
@@ -31,7 +38,7 @@ docker compose --profile email --file quantum-chaos-enterprise-lab/docker-compos
 
 | External | Service | Notes |
 |----------|---------|-------|
-| 30025 | SMTP (STARTTLS) | starttls-downgrade-risk MEDIUM expected |
+| 30025 | SMTP (STARTTLS) | starttls-downgrade-risk MEDIUM expected (default; `EMAIL_SMTP_HOST_PORT` moves it) |
 | 30465 | SMTPS | implicit TLS |
 | 30587 | SMTP submission (STARTTLS) | |
 | 30143 | IMAP (STARTTLS) | |

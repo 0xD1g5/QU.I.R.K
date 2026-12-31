@@ -1026,7 +1026,18 @@ PROFILE_ARGS="--profile vault" ./lab.sh up
 
 ## Profile: email
 
-*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25); live-measured 2026-12-28 (Phase 278-09). Before Phase 278: 3 HIGH + 1 MEDIUM.*
+*Postfix (SMTP / SMTPS / Submission) + Dovecot (IMAP / IMAPS / POP3 / POP3S) with weak RSA-2048 TLS, non-PFS suites, TLS 1.2 floor on Postfix. Dovecot negotiates TLS 1.3 by default but still accepts the RSA key-exchange suites on TLS 1.2, which the complete suite check (Phase 278) reports. Expected total through the whole pipeline on the standard ports: 7 HIGH (weak-cipher: 25/465/587/143/993/110/995) + 1 MEDIUM (STARTTLS-downgrade: 25) email findings; live-measured 2026-12-28 (Phase 278-09) and again 2026-12-30 (Phase 282, lab itself on the standard ports). Before Phase 278: 3 HIGH + 1 MEDIUM.*
+
+**Scanning this profile (Phase 282, ORACLE-05).** The ports in the table below are the lab's defaults; a scan probes only 25, 465, 587, 143, 993, 110 and 995. Start the lab with the seven opt-in variables on loopback, after checking those ports are free (`lsof -nP -iTCP -sTCP:LISTEN`), then scan with `connectors.enable_email: true` and one open port in `scan.ports_tls`, here `[993]` (full config in `docs/chaos-lab.md` §3.18):
+
+```bash
+EMAIL_SMTP_HOST_PORT=127.0.0.1:25 EMAIL_SMTPS_HOST_PORT=127.0.0.1:465 \
+EMAIL_SUBMISSION_HOST_PORT=127.0.0.1:587 EMAIL_IMAP_HOST_PORT=127.0.0.1:143 \
+EMAIL_IMAPS_HOST_PORT=127.0.0.1:993 EMAIL_POP3_HOST_PORT=127.0.0.1:110 \
+EMAIL_POP3S_HOST_PORT=127.0.0.1:995 PROFILE_ARGS="--profile email" ./lab.sh up
+```
+
+Measured 2026-12-30: the email findings are the 7 HIGH and 1 MEDIUM above. With `ports_tls: [993]` the generic TLS scanner also reports 993 once (HIGH self-signed certificate, MEDIUM RSA key, LOW legacy suites), so the whole scan totals 8 HIGH, 2 MEDIUM, 1 LOW. `openssl s_client` on 993 completes with both `-tls1_3` and `-tls1_2 -cipher AES128-SHA`, so the compose `OPENSSL_CONF` cap does not limit Dovecot to TLS 1.2. The socat forwarding of the 30xxx ports remains an alternative.
 
 ```bash
 PROFILE_ARGS="--profile email" ./lab.sh up
