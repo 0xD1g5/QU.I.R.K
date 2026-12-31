@@ -107,6 +107,8 @@ No `--profile` flag required. Started by default with `./lab.sh up`.
 | 2222  | ssh-alt              | SSH               | SSH_BANNER                   |
 | 5555  | unknown-port         | UNKNOWN           | UNKNOWN_OPEN_PORT            |
 
+`MODERN_TLS` on port 443 is a lab label. A scan of `127.0.0.1:443` returns TLSv1.3, `TLS certificate issued by untrusted CA` (MEDIUM) and `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM), and no `Legacy TLS cipher suites accepted` finding, because `tls-modern` mounts its own `nginx/core-modern/nginx.conf` (ECDHE key exchange with GCM or ChaCha20 only; AES128-SHA is refused, ECDHE-RSA-AES256-GCM-SHA384 is accepted). Other services that clone `tls-modern` still use the shared `nginx/modern/nginx.conf`.
+
 **Start:**
 
 ```bash

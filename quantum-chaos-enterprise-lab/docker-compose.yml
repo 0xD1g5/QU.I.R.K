@@ -5,7 +5,7 @@ services:
   tls-modern:
     image: nginx:1.28.0
     volumes:
-      - ./nginx/modern/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/core-modern/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
     ports:
       # Host address is configurable, default every address (0.0.0.0).

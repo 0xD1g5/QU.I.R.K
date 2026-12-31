@@ -24,7 +24,7 @@ These services have **no profile tag** in `docker-compose.yml` — Compose bring
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
-| 443 | tls-modern | TLS | MODERN_TLS | TLS 1.3 typically negotiates |
+| 443 | tls-modern | TLS | MODERN_TLS | TLS 1.3 typically negotiates. `MODERN_TLS` is a lab label. Measured 2026-12-30 (127.0.0.1, `scan.ports_tls: [443]`): TLSv1.3, `TLS certificate issued by untrusted CA` (MEDIUM), `TLS certificate uses quantum-vulnerable RSA key` (MEDIUM), and no `Legacy TLS cipher suites accepted` finding. The service mounts `nginx/core-modern/nginx.conf` (ECDHE with GCM or ChaCha20 only), so AES128-SHA is refused and ECDHE-RSA-AES256-GCM-SHA384 is accepted |
 | 8443 | tls-legacy | TLS | LEGACY_TLS | May negotiate TLS 1.2 on modern OpenSSL |
 | 9443 | tls-expired | TLS | CERT_EXPIRED_OR_EXPIRING | Cert validity failure/near-expiry datapoint |
 | 10443 | tls-selfsigned | TLS | CERT_SELFSIGNED | Untrusted/self-signed datapoint |

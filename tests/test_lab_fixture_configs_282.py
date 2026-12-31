@@ -171,3 +171,39 @@ def test_no_postgres_text_claims_an_sslyze_probe_as_current():
         if "ProtocolWithOpportunisticTlsEnum.POSTGRES" in text or "dedicated target for sslyze" in text
     ]
     assert not hits, hits
+
+
+# --- core tls-modern (ORACLE-02, D-06) -------------------------------------------
+
+_SHARED_MODERN = _LAB / "nginx" / "modern" / "nginx.conf"
+# sha256 of nginx/modern/nginx.conf at 55debfa6b. Four compose services and two
+# distributed targets mount this file; Phase 283 owns their oracles, so it stays
+# as it was while core tls-modern moves to its own config.
+_SHARED_MODERN_SHA256 = "986b59ed0d3dd1712bc9e4e3d00d9163674198d3cf43bc4a1b226478f4a4a1a7"
+_CORE_MODERN = _LAB / "nginx" / "core-modern" / "nginx.conf"
+
+
+def test_shared_modern_nginx_conf_is_unchanged():
+    import hashlib
+
+    digest = hashlib.sha256(_SHARED_MODERN.read_bytes()).hexdigest()
+    assert digest == _SHARED_MODERN_SHA256, digest
+
+
+def test_tls_modern_mounts_its_own_config():
+    volumes = [str(v) for v in _services()["tls-modern"]["volumes"]]
+    assert any(v.startswith("./nginx/core-modern/nginx.conf:") for v in volumes), volumes
+    assert not any("nginx/modern/nginx.conf" in v for v in volumes), volumes
+
+
+def test_core_modern_config_serves_ecdhe_and_aead_only():
+    text = _CORE_MODERN.read_text(encoding="utf-8")
+    protocols = [ln for ln in text.splitlines() if ln.strip().startswith("ssl_protocols")]
+    assert len(protocols) == 1 and protocols[0].strip() == "ssl_protocols TLSv1.2 TLSv1.3;", protocols
+    ciphers = [ln for ln in text.splitlines() if ln.strip().startswith("ssl_ciphers")]
+    assert len(ciphers) == 1, ciphers
+    suites = ciphers[0].strip().rstrip(";").split()[1].split(":")
+    assert "ECDHE-RSA-AES256-GCM-SHA384" in suites, suites
+    for suite in suites:
+        assert suite.startswith("ECDHE-"), suite
+        assert suite.endswith(("GCM-SHA384", "GCM-SHA256", "CHACHA20-POLY1305")), suite
