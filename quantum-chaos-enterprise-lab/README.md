@@ -78,7 +78,7 @@ TLS_MODERN_HOST_BIND=127.0.0.1 ./lab.sh up
 | phaseA | tls-altport, http-redirect, unknown-port-2, postgres-plain, redis-plain, rabbitmq-mgmt, tls-missing-intermediate, tls-rsa1024, tls-sha1, ingress-sni, whoami | 15001, 18000, 5556, 15432, 16379, 15672, 13443, 14443, 15443, 24443 | [Expected Findings](expected_results_v4.md#profile-phasea) | v4.0 |
 | cloud | localstack, localstack-tls, azurite, azurite-blob-tls, azurite-queue-tls, azurite-table-tls | 24566, 21000, 21001, 21002 | [Expected Findings](expected_results_v4.md#profile-cloud) | v4.0 |
 | identity | id-postgres, keycloak, keycloak-tls, step-ca, openldap, phpldapadmin, whoami, mtls-gateway | 15449, 19000, 13890, 18082, 16443 | [Expected Findings](expected_results_v4.md#profile-identity) | v4.0 |
-| pki | mtls-stepca-gateway, whoami | 17443 | [Expected Findings](expected_results_v4.md#profile-pki) | v4.0; starts whoami itself; no identity profile needed |
+| pki | mtls-stepca-gateway, whoami | 17443 | [Expected Findings](expected_results_v4.md#profile-pki) | v4.0; starts whoami itself; no identity profile needed; an IP scan of 17443 returns `mTLS required` (INFO) with the placeholder set's MEDIUM findings |
 | jwt | jwt-rs256, jwt-hs256, jwt-rsa1024, jwt-algnone | 20001, 20002, 20003, 20004 | [Expected Findings](expected_results_v4.md#profile-jwt) | v4.1 |
 | registry | registry, registry-seed | 20005 | [Expected Findings](expected_results_v4.md#profile-registry) | v4.1 |
 | source | gitea, gitea-seed | 20006 | [Expected Findings](expected_results_v4.md#profile-source) | v4.1; clone the seeded repos and scan the local clones: expect SOURCE rows with bundled rule ids such as quirk.python.weak-hash.md5 (see the oracle) |

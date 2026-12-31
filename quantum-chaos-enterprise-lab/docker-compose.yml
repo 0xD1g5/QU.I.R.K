@@ -492,7 +492,7 @@ services:
       - "16443:443"
 
   # =========================
-  # PHASE C — PKI / step-ca ISSUED mTLS (profile: pki)
+  # PHASE C — PKI / mTLS gateway on the step-ca placeholder certs (profile: pki)
   # =========================
   mtls-stepca-gateway:
     image: nginx:1.28.0
@@ -516,7 +516,6 @@ services:
         events {}
         http {
           upstream whoami_upstream { server whoami:80; }
-          server { listen 443 ssl default_server; ssl_reject_handshake on; }
 
           server {
             listen 443 ssl;

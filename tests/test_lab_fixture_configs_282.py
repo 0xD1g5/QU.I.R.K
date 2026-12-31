@@ -207,3 +207,29 @@ def test_core_modern_config_serves_ecdhe_and_aead_only():
     for suite in suites:
         assert suite.startswith("ECDHE-"), suite
         assert suite.endswith(("GCM-SHA384", "GCM-SHA256", "CHACHA20-POLY1305")), suite
+
+
+# --- mtls-stepca-gateway on 17443 (ORACLE-03, D-07) --------------------------------
+
+_CLOUD_GATEWAYS = ("localstack-tls", "azurite-blob-tls", "azurite-queue-tls", "azurite-table-tls")
+
+
+def _command_text(name: str) -> str:
+    return "\n".join(str(part) for part in _services()[name]["command"])
+
+
+def test_mtls_stepca_gateway_has_no_reject_default_server():
+    # tls_scanner.py sends no SNI for an IP target, so a default server that
+    # rejects handshakes without SNI makes every IP-target scan fail.
+    assert "ssl_reject_handshake" not in _command_text("mtls-stepca-gateway")
+
+
+def test_mtls_stepca_gateway_has_one_tls_server_and_requires_client_certs():
+    text = _command_text("mtls-stepca-gateway")
+    assert text.count("listen 443 ssl") == 1, text
+    assert "ssl_verify_client on;" in text
+
+
+def test_cloud_gateways_keep_their_reject_server_out_of_scope_control():
+    for name in _CLOUD_GATEWAYS:
+        assert "ssl_reject_handshake" in _command_text(name), name
