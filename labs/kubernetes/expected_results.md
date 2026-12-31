@@ -20,9 +20,11 @@ does not exercise the EKS/GKE/AKS encryption APIs Phase 29 inspects.
 
 ## Scanner Configuration
 
-Choose the provider and add the matching block to your `config.yaml`:
+Choose the provider and add the matching fragment to your `config.yaml`:
 
 ### EKS (AWS)
+
+Config fragment:
 
 ```yaml
 connectors:
@@ -36,6 +38,8 @@ connectors:
 ```
 
 ### GKE (Google Cloud)
+
+Config fragment:
 
 ```yaml
 connectors:
@@ -54,6 +58,8 @@ connectors:
 > Multi-project GKE scanning requires separate scan runs with different `gcp_project_id` values.
 
 ### AKS (Azure)
+
+Config fragment:
 
 ```yaml
 connectors:

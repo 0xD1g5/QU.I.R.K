@@ -50,6 +50,8 @@ Scan with `connectors.enable_email: true` and one open port in `scan.ports_tls` 
 993 here), SNMP and brokers off:
 
 ```yaml
+# config-email.yaml
+assessment: {name: "email lab", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
 targets:
   cidrs: [127.0.0.1]
 scan: {concurrency: 20, ports_tls: [993]}
@@ -57,6 +59,11 @@ connectors:
   enable_email: true
   enable_broker: false
 security: {allow_internal_targets: true}
+output: {directory: "./email-out/rep", db_path: "./email-out/q.db"}
+```
+
+```bash
+quirk --config config-email.yaml
 ```
 
 Measured 2026-12-30 (default `tls_enum_mode`): eight rows (the seven mail ports plus the

@@ -172,8 +172,8 @@ PROFILE_ARGS="--profile jwt" ./lab.sh up
 | 20004 | jwt-algnone | none | CRITICAL "JWKS key declares alg:none" | none recorded (empty `k`; stored key size is NULL, measured 2026-11-17) | The key declares alg none; its `k` member is empty, and rule 1 wins first in any case (Phase 238 D-02 rule 1) |
 
 **Scanner validation command:** the JWT scanner reads its targets from `connectors.jwt_targets`,
-not from `--targets-file` (see `docs/chaos-lab.md` section 3.6). Put this in the config file you
-scan with:
+not from `--targets-file` (see `docs/chaos-lab.md` section 3.6). Put this fragment in the config
+file you scan with:
 
 ```yaml
 connectors:
@@ -216,7 +216,7 @@ PROFILE_ARGS="--profile registry" ./lab.sh up
 
 **Scanner validation command:** container scanning is config-driven — there is no
 `--container` flag. Set `connectors.enable_container: true` and
-`connectors.container_targets` in `config.yaml`:
+`connectors.container_targets` in `config.yaml` (a fragment, not a whole config):
 ```yaml
 connectors:
   enable_container: true
@@ -410,7 +410,7 @@ BIND image under amd64 emulation.
 finding: `safe.chaos.local` stays the clean baseline above, and the readiness score does not move.
 
 **Scanner validation command:** DNSSEC scanning is config-driven — there is no DNSSEC target flag,
-and `--targets-file` does not feed it. Set these keys in the scan config (without
+and `--targets-file` does not feed it. Add this fragment to the scan config (without
 `dnssec_resolver` every query goes to port 53, not to the lab's 15353):
 ```yaml
 connectors:
@@ -496,7 +496,7 @@ PROFILE_ARGS="--profile saml" ./lab.sh up
 | 8080 | simplesamlphp | SHA-1 algorithm URI | SHA-1 algorithm URI detected in SAML metadata | HIGH |
 
 **Scanner validation command:** SAML scanning is config-driven — the scanner reads
-`connectors.saml_targets`, not a targets file. Set these keys in the scan config:
+`connectors.saml_targets`, not a targets file. Add this fragment to the scan config:
 ```yaml
 connectors:
   enable_saml: true
@@ -647,7 +647,7 @@ PROFILE_ARGS="--profile database" ./lab.sh up
 | 25432 | postgres-ssl-off | PostgreSQL 15 | POSTGRESQL | partial | none | `protocol=POSTGRESQL, service_detail=PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) | `pg_stat_ssl` shows non-SSL connections; db_connector.py L137 |
 | 23306 | mysql-ssl-off | MySQL 8 | MYSQL | OFF | none | DB_MYSQL_SSL_OFF → `protocol=MYSQL, service_detail=MySQL/ssl-off` (HIGH) | `SHOW STATUS LIKE 'Ssl_cipher'` empty; db_connector.py L227 |
 
-Connector config for this profile (the database is set explicitly because the default is `postgres`; MySQL needs PyMySQL>=1.2.4):
+Connector config fragment for this profile (the database is set explicitly because the default is `postgres`; MySQL needs PyMySQL>=1.2.4):
 
 ```yaml
 connectors:
@@ -1226,7 +1226,7 @@ PROFILE_ARGS="--profile smime" ./lab.sh up
 **Scanner validation command:** S/MIME LDAP discovery is config-driven — there
 is no `--smime-target` / `--smime-base` flag. Set
 `connectors.enable_smime: true`, `connectors.smime_targets` and
-`connectors.smime_search_base` in `config.yaml`:
+`connectors.smime_search_base` in `config.yaml` (a fragment, not a whole config):
 ```yaml
 connectors:
   enable_smime: true
@@ -1274,7 +1274,7 @@ PROFILE_ARGS="--profile adcs" ./lab.sh up
 **Scanner validation command:** AD CS discovery is config-driven — there is no `--adcs-target` /
 `--adcs-base` CLI flag. `quirk/config.py`'s `ConnectorsCfg` declares `enable_adcs`, `adcs_targets`
 and `adcs_search_base` (added in Phase 184.2; before that the scanner was unreachable end-to-end).
-It needs the `[adcs]` extra (also part of `[all]`):
+It needs the `[adcs]` extra (also part of `[all]`). Add this fragment to the scan config:
 ```yaml
 connectors:
   enable_adcs: true

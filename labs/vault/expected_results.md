@@ -27,7 +27,7 @@ The `vault-30-seed` init container creates these scenarios:
 
 ## Scanner Configuration
 
-Add to your `config.yaml` (or use `lab.yaml`):
+Add this fragment to your `config.yaml` (or to `lab.yaml`):
 
 ```yaml
 connectors:

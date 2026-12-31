@@ -86,15 +86,22 @@ and scan 80 together with the SSH port, with SNMP off:
 ```bash
 HWCOMPAT_HTTP_HOST_PORT=127.0.0.1:80 PROFILE_ARGS="--profile hwcompat" ./lab.sh up
 ```
+
 ```yaml
+# config-hwcompat-http.yaml
+assessment: {name: "hwcompat http", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
 targets:
   cidrs: [127.0.0.1]
-scan:
-  concurrency: 20
-  ports_tls: [80, 20221]
+scan: {concurrency: 20, ports_tls: [80, 20221]}
+connectors:
+  enable_email: false
+  enable_broker: false
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep", db_path: "./hwcompat-out/q.db"}
 ```
+
 ```bash
-quirk --config config.yaml
+quirk --config config-hwcompat-http.yaml
 ```
 
 Check first that nothing else listens on port 80 (`lsof -nP -iTCP:80 -sTCP:LISTEN`). Bind loopback, as above: a bare
@@ -233,16 +240,21 @@ and there is no flag that points it at 20223. Any `scan.ports_tls` entry that yi
 endpoint on the host will do (for example the core lab's 443, or `hwcompat-ssh`'s 20221):
 
 ```yaml
+# config-hwcompat-snmp.yaml
+assessment: {name: "hwcompat snmp", data_classification: "internal", report_owner: "Lab", timezone: "UTC"}
 targets:
   cidrs: [127.0.0.1]
-scan:
-  concurrency: 50
-  ports_tls: [443, 20221]
+scan: {concurrency: 50, ports_tls: [443, 20221]}
 connectors:
+  enable_email: false
+  enable_broker: false
   snmp_community: public   # the default; QUIRK_SNMP_COMMUNITY also sets it
+security: {allow_internal_targets: true}
+output: {directory: "./hwcompat-out/rep-snmp", db_path: "./hwcompat-out/snmp.db"}
 ```
+
 ```bash
-quirk --config config.yaml --enable-snmp
+quirk --config config-hwcompat-snmp.yaml --enable-snmp
 ```
 
 **Community string:** `public` (read-only, hardcoded in snmpd.conf for lab-only use)

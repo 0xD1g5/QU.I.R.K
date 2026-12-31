@@ -22,7 +22,7 @@ The `s3-seed` init container runs `quantum-chaos-enterprise-lab/storage/s3-seed.
 
 ## Scanner Configuration
 
-Add to your `config.yaml` (or use a dedicated lab config):
+Add this fragment to your `config.yaml` (or to a dedicated lab config):
 
 ```yaml
 connectors:
