@@ -8,13 +8,13 @@ Every total below is computed by the generator at generation time from the live 
 
 ## Totals
 
-- Total case headings: 1734
-- Disposition counts: DEFERRED 49, FAIL 5, GAP 54, OBSOLETE 2, PASS 1545, SKIP_OTHER 79
-- Open GAP (drainable) cases: 67
+- Total case headings: 1746
+- Disposition counts: DEFERRED 49, FAIL 5, GAP 53, OBSOLETE 2, PASS 1559, SKIP_OTHER 78
+- Open GAP (drainable) cases: 66
 - Retired OBSOLETE cases (excluded from the open-GAP total below): 2
 - Series range observed: 1-999.84
 
-## Open GAP Worklist (67 cases, all series)
+## Open GAP Worklist (66 cases, all series)
 
 | Case ID | Series | Case Title | Coverage That Would Be Needed |
 |---|---|---|---|
@@ -33,8 +33,6 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-50-03 | 50 | Obsidian vault sync produced both Reference notes with correct frontmatter (DOCS-03) | no substitute coverage; needs a filesystem check of the Obsidian vault Reference notes and _QUIRK-Hub.md wikilinks, which lives outside the repo and is not reachable from pytest |
 | UAT-67-04 | 67 | ScannerStatusCard renders on Executive page when failures exist (RESUME-02) | no substitute coverage; needs a frontend component test for ScannerStatusCard -- partial_failures render, badge severity, aria-labels; no component or test file exists yet, grep found zero hits; structurally a frontend-only case per 168-07's guard-boundary finding |
 | UAT-89-01-01 | 89 | three new weak-TLS profiles start and auto-register (LAB-01/02/04) | no substitute coverage; needs a live docker-compose bring-up plus healthcheck of the postgres-tls/redis-tls/kafka-tls chaos-lab profiles, inherently requiring Docker, out of scope per D-01 |
-| UAT-96-05 | 96 | `--fuzz-jwt-alg-confusion` against fuzz-target yields CRITICAL (FUZZ-04, LAB-01) | no substitute coverage; cannot run as written even with the fuzz-target lab up: the CLI fuzzes https://<first configured fqdn> or https://localhost per run_scan.py:3260, never the plain-HTTP fixture on localhost:20100, and config-lab-fuzz.yaml does not exist; tests/test_rest_fuzzer_probes.py::TestAlgConfusionProbeAccepted::test_alg_confusion_accepted_is_critical covers only the probe's CRITICAL classification against a mocked server, not this end-to-end run; re-dispositioned 2026-10-13 from a SKIP that blamed only the missing live service; tracked in todo 261012-doc224-chaos-lab-scanner-cannot-reach-fixtures |
-| UAT-96-08 | 96 | `fuzz-target` chaos profile appears in `./lab.sh profiles` (LAB-01) | no substitute coverage; needs a live docker-compose bring-up of the fuzz-target chaos-lab profile plus live HTTP checks against its openapi.json, jwks.json, and probe endpoints, inherently requiring Docker, out of scope per D-01 |
 | UAT-134-01 | 134 | CBOM Page — Hardware Inventory [DEVICE]/[FIRMWARE] labels — Manual | no substitute coverage; the case's core assertion is the React HardwareInventory component's rendering behavior in src/dashboard/src/pages/cbom.tsx -- two badge rows per device, DEVICE and FIRMWARE badge colors, tier-based row coloring, and complete section absence when hardware_devices is empty. No vitest test file anywhere under src/dashboard/src/pages/__tests__/ references HardwareInventory or hardwareDevices; the only related coverage is the backend data-shape unit test tests/test_dashboard_api.py::test_derive_hw_components_bridge_status_promoted_and_null, which proves the API payload shape but not the frontend render. A live hwcompat chaos-lab scan plus browser walkthrough, or a new HardwareInventory vitest test, is needed to close this gap |
 | UAT-152-01 | 152 | `segmented-network` chaos lab profile smoke test (DISC-09) — Human-Led | no substitute coverage; this case's assertion is real network-layer behavior, an iptables-REJECT gateway producing genuine TCP RST on the dead subnet versus a genuine open TLS port on the live subnet, observed via nmap against live containers on the segmented-network chaos-lab profile. No unit test in tests/test_nmap_provider.py, tests/test_nmap_parser.py, or elsewhere exercises real network RST/timeout behavior -- those tests parse pre-canned nmap output text, not live network responses, so none can substitute for this case's live-fire assertion. The segmented-network profile and its segnet-gateway/segnet-live-tls/segnet-prober services are confirmed present in quantum-chaos-enterprise-lab/docker-compose.yml and expected_results_segmented_network.md exists, but the live smoke test itself requires the Docker daemon, unavailable this plan per D-01 |
 | UAT-173-01 | 173 | CLI-narrowed `scan.ports_tls` and the standard/deep email/broker auto-enable (SCOPE-01) | no substitute coverage; case defect, see notes below |
@@ -85,6 +83,7 @@ Every total below is computed by the generator at generation time from the live 
 | UAT-279-19 | 279 | The Executive counts change after the upgrade and no score, finding key or findings file moves | no substitute coverage: no standing test compares the counts or the scores before and after; plan 279-10 measured it with an untracked script over 2259 equality checks and the golden and calibration files passed |
 | UAT-279-25 | 279 | The Motion tables fit a 1024 px window without sideways scrolling | no substitute coverage: the tables scroll sideways inside their own wrappers at 1024 px with Quantum Risk and Warning off screen; tracked in the ledger |
 | UAT-279-30 | 279 | No report file shows QRAMM | no substitute coverage: no test asserts the absence; plan 279-07 read the sources with grep and found only scoring, API and status code that does not print assessment state |
+| UAT-282-12 | 282 | Each member of the 261111 umbrella has a dated, measured result | no substitute coverage; nine of the ten members measured as matching on 2026-12-30 in Phase 282, but the segnet-dead gateway 10.71.0.1 still answers on host-published 443, 2222 and 8443 while core is up, which DIST-02 in Phase 283 owns |
 
 ## Retired (OBSOLETE) -- 2 cases, excluded from the open-GAP total
 
