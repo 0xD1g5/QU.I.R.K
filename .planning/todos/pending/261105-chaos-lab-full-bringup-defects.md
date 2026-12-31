@@ -5,7 +5,7 @@ source: 2026-11-05 full chaos-lab bring-up (all 30 profiles in four waves, 115 c
 priority: medium
 area: quantum-chaos-enterprise-lab/docker-compose.yml, quantum-chaos-enterprise-lab/lab.sh, labs/postgres-tls/Makefile, labs/{postgres-tls,redis-tls,kafka-tls}
 status: pending
-resolves_phase: null
+resolves_phase: 281
 owner: "999.119"
 ---
 

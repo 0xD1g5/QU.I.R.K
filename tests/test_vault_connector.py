@@ -450,7 +450,7 @@ def test_dat_scan_json_populated_on_every_vault_endpoint():
 # ---------------------------------------------------------------------------
 # Closes Phase 30 HUMAN-UAT (1 pending) — see .planning/STATE.md Deferred Items.
 # Run locally with:
-#   cd quantum-chaos-enterprise-lab && ./lab.sh up vault
+#   cd quantum-chaos-enterprise-lab && PROFILE_ARGS="--profile vault" ./lab.sh up
 #   QUIRK_VAULT_INTEGRATION=1 python -m pytest tests/test_vault_connector.py::test_vault_live_uat_30_01_five_findings -v
 
 import os as _os_uat

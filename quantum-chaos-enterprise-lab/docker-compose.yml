@@ -474,7 +474,7 @@ services:
 
   whoami:
     image: traefik/whoami:v1.10.1
-    profiles: ["identity", "phaseA"]
+    profiles: ["identity", "phaseA", "pki"]
     expose:
       - "80"
 
@@ -497,6 +497,13 @@ services:
   mtls-stepca-gateway:
     image: nginx:1.28.0
     profiles: ["pki"]
+    # The upstream must exist before nginx resolves it; restart: true re-reads it if
+    # whoami is recreated. Ledger rows 261202-lab-mtls-stepca-gateway-whoami-dns-race
+    # and 261105-chaos-lab-full-bringup-defects (defect 4).
+    depends_on:
+      whoami:
+        condition: service_started
+        restart: true
     volumes:
       - ./certs/stepca:/etc/nginx/stepca:ro
     ports:
@@ -776,7 +783,7 @@ services:
       ldaps:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors. Idempotency contract:
-    # re-running `./lab.sh up --profile ldaps` must not error. Exit 68 is
+    # re-running `PROFILE_ARGS="--profile ldaps" ./lab.sh up` must not error. Exit 68 is
     # LDAP_ALREADY_EXISTS — swallow explicitly so sidecar exits 0 on re-run
     # (mirrors smime-seed Phase 79-01 deviation Rule 1, 2026-05-16).
     entrypoint: ["/bin/sh", "-c"]
@@ -817,7 +824,7 @@ services:
       smime-openldap:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors. Idempotency contract
-    # per D-79-R2 — re-running `./lab.sh up --profile smime` must not error.
+    # per D-79-R2 — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not error.
     # ldapadd's exit code is the LAST per-entry error, so on re-run it returns
     # 68 (LDAP_ALREADY_EXISTS) even with -c. We swallow exit 68 explicitly so
     # the seed sidecar exits 0 on both first and subsequent runs (Phase 79-01
@@ -891,7 +898,7 @@ services:
       adcs-openldap:
         condition: service_started
     # `ldapadd -c` = continue on already-exists errors (idempotency contract
-    # mirrors smime D-79-R2 — re-running `./lab.sh up --profile adcs` must
+    # mirrors smime D-79-R2 — re-running `PROFILE_ARGS="--profile adcs" ./lab.sh up` must
     # not error). Schema add is best-effort (`|| true`) so a runtime cn=config
     # rejection (RESEARCH Pitfall 1) does not block the data adds; flip to the
     # Dockerfile fallback per D-80-R7 + adcs/README.md if rejection persists.
@@ -947,10 +954,12 @@ services:
       dockerfile: Dockerfile
     profiles: ["kerberos"]
     ports:
-      - "88:88"
-      - "389:389"
+      # KDC_HOST_PORT: lab.sh defaults it to 10088 on macOS (system KDC holds *:88).
+      - "${KDC_HOST_PORT:-88}:88"
+      - "${KDC_LDAP_HOST_PORT:-389}:389"
     healthcheck:
-      test: ["CMD-SHELL", "smbclient -L localhost -N 2>/dev/null | grep -q QUIRK || exit 1"]
+      # The image has no smbclient, and its /bin/sh is dash (no /dev/tcp), so probe TCP 88 with bash in exec form.
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/88"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -1142,14 +1151,16 @@ services:
     image: redis:7.4.1-alpine
     profiles: ["broker"]
     hostname: redis-broker
-    command: ["redis-server", "/etc/redis/redis.conf"]
+    # The entrypoint drops to the redis user, which cannot read a key owned by the host
+    # user on native Linux. Container root installs a redis-owned copy first, as postgres-tls does.
+    command: ["sh", "-c", "install -o redis -g redis -m 0600 /staging/redis.key /etc/redis/certs/redis.key && exec docker-entrypoint.sh redis-server /etc/redis/redis.conf"]
     ports:
       - "26379:6379"
       - "26380:6380"
     volumes:
       - ../labs/broker/redis/redis.conf:/etc/redis/redis.conf:ro
       - ../labs/broker/certs/redis.crt:/etc/redis/certs/redis.crt:ro
-      - ../labs/broker/certs/redis.key:/etc/redis/certs/redis.key:ro
+      - ../labs/broker/certs/redis.key:/staging/redis.key:ro
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 15s
@@ -1218,16 +1229,18 @@ services:
       - ../labs/postgres-tls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ../labs/postgres-tls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ../labs/postgres-tls/certs/postgres-tls.crt:/etc/ssl/certs/postgres-tls.crt:ro
-      # A bind mount keeps the host file's owner; the mount path does not change it.
-      # The key is 0600 (lab.sh / labs/postgres-tls Makefile), which PostgreSQL accepts
-      # on Docker Desktop. On native-Linux Docker the host uid owns it and postgres
-      # (uid 999) may not read it: ledger row 261202-lab-postgres-tls-key-0600-linux-uid.
-      - ../labs/postgres-tls/certs/postgres-tls.key:/var/lib/postgresql/postgres-tls.key:ro
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+      # The key is mounted at a staging path and copied in by container root as
+      # postgres:postgres 0600 before the server starts, so the host owner uid does
+      # not matter (Docker Desktop and native Linux). Fixes ledger row
+      # 261202-lab-postgres-tls-key-0600-linux-uid.
+      - ../labs/postgres-tls/certs/postgres-tls.key:/staging/postgres-tls.key:ro
+    command: ["sh", "-c", "install -o postgres -g postgres -m 0600 /staging/postgres-tls.key /var/lib/postgresql/postgres-tls.key && exec docker-entrypoint.sh postgres -c config_file=/etc/postgresql/postgresql.conf"]
     ports:
       - "39432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chaos || exit 1"]
+      # pg_isready only checks the postmaster, never that database chaos exists; socket
+      # auth is trust from the image's default $PGDATA/pg_hba.conf.
+      test: ["CMD-SHELL", "psql -U chaos -d chaos -tAc 'select 1' >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -1240,14 +1253,16 @@ services:
     image: redis:7.4.1-alpine
     profiles: ["redis-tls"]
     hostname: redis-tls
-    command: ["redis-server", "/etc/redis/redis.conf"]
+    # The entrypoint drops to the redis user, which cannot read a key owned by the host
+    # user on native Linux. Container root installs a redis-owned copy first, as postgres-tls does.
+    command: ["sh", "-c", "install -o redis -g redis -m 0600 /staging/redis-tls.key /etc/redis/certs/redis-tls.key && exec docker-entrypoint.sh redis-server /etc/redis/redis.conf"]
     ports:
       - "39380:6380"
       - "39379:6379"
     volumes:
       - ../labs/redis-tls/redis.conf:/etc/redis/redis.conf:ro
       - ../labs/redis-tls/certs/redis-tls.crt:/etc/redis/certs/redis-tls.crt:ro
-      - ../labs/redis-tls/certs/redis-tls.key:/etc/redis/certs/redis-tls.key:ro
+      - ../labs/redis-tls/certs/redis-tls.key:/staging/redis-tls.key:ro
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 15s
@@ -2102,7 +2117,8 @@ services:
       - "88/udp"
       - "389"
     healthcheck:
-      test: ["CMD-SHELL", "smbclient -L localhost -N 2>/dev/null | grep -q QUIRK || exit 1"]
+      # The image has no smbclient, and its /bin/sh is dash (no /dev/tcp), so probe TCP 88 with bash in exec form.
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/88"]
       interval: 10s
       timeout: 5s
       retries: 12

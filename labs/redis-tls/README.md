@@ -11,7 +11,7 @@ suites (no forward secrecy). `redis.conf` also lists 3DES (`DES-CBC3-SHA`), but 
 on host port **39380** (TLS). Plaintext port **39379** is also exposed.
 
 This is a **standalone** profile — it is NOT part of the `broker` profile. The broker
-profile's `redis-broker` service is unchanged.
+profile's `redis-broker` service is separate.
 
 ## Intentional Weaknesses (D-02)
 
@@ -44,7 +44,10 @@ cd labs/redis-tls
 make certs
 ```
 
-Generates `certs/redis-tls.crt` and `certs/redis-tls.key`.
+Generates `certs/redis-tls.crt` and `certs/redis-tls.key`. The compose file mounts the host
+key at `/staging/redis-tls.key`, and the container installs its own `redis:redis` 0600 copy at
+`/etc/redis/certs/redis-tls.key` before the server starts, so it works on Docker Desktop and
+native Linux.
 
 ## Start
 

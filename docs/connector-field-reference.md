@@ -90,9 +90,10 @@ cannot scan Kerberos. Install with `pip install -e ".[all,identity]"` as a singl
 rather than adding `[identity]` incrementally; the `cryptography` downgrade that `[identity]`
 causes is recorded in the connector disposition table in [configuration.md](configuration.md).
 
-On macOS the standalone `kerberos` profile is skipped by `lab.sh`, because macOS runs its own
-KDC on `:88` and that profile publishes the port. The multihost `mh-kdc` publishes no ports and
-is unaffected.
+macOS runs its own KDC on `:88`, so there `lab.sh` publishes the standalone `kerberos` profile's KDC
+on host port 10088. `./lab.sh all` skips the profile on macOS unless `LAB_INCLUDE_KERBEROS=1` is set.
+This connector always asks port 88, so a scan from a macOS host cannot reach the remapped KDC. The
+multihost `mh-kdc` publishes no ports and is unaffected.
 
 ### DNSSEC — `enable_dnssec`
 

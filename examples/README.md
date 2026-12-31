@@ -56,7 +56,7 @@ produce.
 If you would rather drive the full scanner end-to-end against the actual
 chaos lab containers, follow [`docs/getting-started.md`](../docs/getting-started.md)
 for the broader scanner setup, then bring up the relevant profile via
-`./lab.sh up --profile <name>` from `quantum-chaos-enterprise-lab/`. The
+`PROFILE_ARGS="--profile <name>" ./lab.sh up` from `quantum-chaos-enterprise-lab/`. The
 fixtures here will then match (modulo timestamps / UUIDs — see below).
 
 ## Determinism

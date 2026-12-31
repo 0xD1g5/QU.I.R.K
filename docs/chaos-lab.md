@@ -48,6 +48,13 @@ PROFILE_ARGS="--profile jwt --profile registry --profile source --profile ssh-we
 ./lab.sh down
 ```
 
+Profiles go in `PROFILE_ARGS`, never after `up`: `./lab.sh up <profile>` is refused and prints the
+supported form, because a word after `up` is a service name, not a profile. A positional
+`./lab.sh up ldaps` or `./lab.sh up registry` starts only that service and skips the seed step.
+A `PROFILE_ARGS` exported in your shell (or set in `quantum-chaos-enterprise-lab/.env`) also changes a plain
+`./lab.sh up`, which then starts those profiles as well. To get the bare 10-service core, run
+`PROFILE_ARGS= ./lab.sh up`: a value set in the shell, even an empty one, beats `.env`. The shipped `.env` leaves `PROFILE_ARGS` commented out.
+
 `./lab.sh up`, `./lab.sh all` and `./lab.sh reset` run `scripts/gen_lab_certs.sh`
 before starting containers. It generates every chaos-lab certificate (no lab key
 or cert is committed since Phase 246): the `ChaosLab-RootCA`, the
@@ -215,10 +222,7 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
-> **Note:** The pki gateway proxies to the `whoami` service, which only the identity and phaseA profiles define (its certificates under `certs/stepca/` are a generated self-signed placeholder until `./scripts/phaseC_stepca_issue.sh` issues step-ca-signed ones, so it does not call the `step-ca` service at runtime). Start identity first, or start both together:
-> ```bash
-> PROFILE_ARGS="--profile identity --profile pki" ./lab.sh up
-> ```
+> **Note:** The `pki` profile starts the `whoami` service itself and needs no other profile; the start command above is enough. The gateway proxies to `whoami` and never calls the `step-ca` service at runtime (its certificates under `certs/stepca/` are a generated self-signed placeholder until `./scripts/phaseC_stepca_issue.sh` issues step-ca-signed ones).
 
 ---
 
@@ -527,7 +531,7 @@ The `kerberos` profile runs a Samba Active Directory Domain Controller (realm `Q
 | 88   | samba-dc | Kerberos  | `etype:18:aes256-cts-hmac-sha1-96` SAFE, no finding (measured) |
 | 389  | samba-dc | LDAP      | no LDAP-exposure finding (no scanner code emits one); 389 is not in the default TLS port list |
 
-> **Port collision warning:** Ports 88 and 389 are not remapped to a non-standard range. If the lab host is a domain member or has a local Kerberos/LDAP daemon (e.g. `krb5kdc`, Active Directory agent, or system OpenLDAP on port 389), there will be a conflict. Verify with `lsof -i:88 -i:389` before starting this profile.
+> **Port collision warning:** On Linux, ports 88 and 389 are published as-is, so a local Kerberos/LDAP daemon (e.g. `krb5kdc`, Active Directory agent, or system OpenLDAP on port 389) will conflict. macOS runs its own KDC on `*:88`, so on macOS `lab.sh` publishes the lab KDC on host port **10088** instead (`KDC_HOST_PORT`, overridable; 389 is not remapped, and `KDC_LDAP_HOST_PORT` overrides it). Check with `netstat -an -p tcp | grep -E '\.88 .*LISTEN'`; `lsof` without sudo cannot see a root-owned KDC. `./lab.sh all` still skips kerberos on macOS unless `LAB_INCLUDE_KERBEROS=1`. The Kerberos scanner uses a fixed `KDC_PORT = 88`, so a host-side scan cannot reach a KDC remapped to 10088 (tracked as ledger row `261230-kerberos-scanner-kdc-port-override`).
 
 **Start:**
 
@@ -539,7 +543,7 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 
 - One `etype:18:aes256-cts-hmac-sha1-96` KERBEROS endpoint, SAFE, no finding (measured 2026-10-23)
 - List the KDC by FQDN (for example `dc.quirk.lab`, with a hosts entry you add). Since Phase 266 a bare IP such as `127.0.0.1` is never used as the realm: the scanner asks the KDC once under a placeholder realm, then reads the realm from the DC's LDAP rootDSE (`DC=quirk,DC=lab` gives `QUIRK.LAB`), and gives a "realm unknown" coverage row if neither names one. Measured 2026-12-22 against `127.0.0.1` (KDC on a scratch port override): the KDC echoes the placeholder, and the rootDSE gives `QUIRK.LAB`, so the scan stores the `etype:18` row under `QUIRK.LAB`. Before Phase 266 the address itself was the realm and the KDC answered principal-unknown (measured 2026-10-23)
-- Known issues: the Samba KDC closes about half of its TCP connections with no reply (42 of 90 direct probes across two runs on 2026-10-23); the scanner retries once over TCP, then falls back to UDP, and the UDP answer is checked exactly like a TCP answer, so a UDP failure gives `kerberos-unreachable` and never a false `kerberos-no-preauth` (65 live scans on 2026-10-23: 0 such rows; 17 of them used UDP); the `samba-dc` healthcheck uses `smbclient`, which the image lacks, so the container never reports healthy; and host port 88 conflicts with macOS's own KDC
+- Known issues: the Samba KDC closes about half of its TCP connections with no reply (42 of 90 direct probes across two runs on 2026-10-23); the scanner retries once over TCP, then falls back to UDP, and the UDP answer is checked exactly like a TCP answer, so a UDP failure gives `kerberos-unreachable` and never a false `kerberos-no-preauth` (65 live scans on 2026-10-23: 0 such rows; 17 of them used UDP); the `samba-dc` healthcheck is a TCP check on port 88 inside the container (the image has no `smbclient`), so it reports healthy once the KDC accepts a connection; and host port 88 conflicts with macOS's own KDC, which is why macOS publishes 10088
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-kerberos`
 
@@ -733,6 +737,10 @@ PROFILE_ARGS="--profile broker" ./lab.sh up
 ```
 
 Allow ~30 seconds for all three healthchecks to pass.
+
+On a native Linux Docker host this works whatever user owns the checkout: `redis-broker` installs its own copy of its
+key, and `lab.sh` keeps the Kafka and RabbitMQ keys readable by their container users (mode 0644, throwaway lab keys),
+correcting an older key on every run.
 
 **Expected scanner findings (with `connectors.broker_targets` set as shown above):**
 
@@ -1244,6 +1252,11 @@ make -C labs/postgres-tls certs
 PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 ```
 
+Healthy means database `chaos` answers a query, not merely that the server accepts connections. The TLS key is
+installed inside the container as `postgres` with mode 0600, so Linux hosts work without matching host UIDs. If a
+half-initialised database leaves the container unhealthy, run `./lab.sh down`, then the start command
+above. The database is in an anonymous volume, so the new container starts with an empty one and the other lab volumes stay (`reset` would remove them all).
+
 `lab.sh` generates this profile's certificate on first run (alongside the mTLS, `email` and `grpc-tls`
 certs); `make -C labs/postgres-tls certs` regenerates it by hand. Without a generated cert Docker turns the
 missing bind-mount source into a directory, the failure mode `lab.sh`'s cert helpers exist to prevent.
@@ -1281,6 +1294,7 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 ```
 
 `lab.sh` generates this profile's certificate on first run; `make -C labs/redis-tls certs` regenerates it by hand.
+The key is installed inside the container as `redis` with mode 0600, so Linux hosts work without matching host UIDs.
 
 **Expected scanner findings:** `broker_scanner.py`'s Redis-TLS probe returns 1 HIGH weak-cipher
 finding on port 39380 and 1 HIGH plaintext-listener finding on port 39379. These ports are not the Redis
@@ -1811,10 +1825,10 @@ The source profile `gitea-seed` waits for Gitea to be healthy before seeding. Al
 The `vault` profile's Vault runs on port **28200**. Confirm with `curl http://localhost:28200/v1/sys/health`.
 
 **pki profile failing to start:**
-The `pki` gateway proxies to the `whoami` service, which only the identity and phaseA profiles define. Start identity alongside pki:
+The `pki` profile starts `whoami` itself, so no other profile is needed. If the gateway exits, check `./lab.sh logs mtls-stepca-gateway` and start the profile with:
 
 ```bash
-PROFILE_ARGS="--profile identity --profile pki" ./lab.sh up
+PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
 ---

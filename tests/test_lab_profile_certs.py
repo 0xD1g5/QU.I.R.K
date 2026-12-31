@@ -12,84 +12,70 @@ test proves is closed.
 
 Runs unconditionally (no `pytest.skip`/`importorskip`/`xfail`/`slow` marker):
 openssl and bash are present on both macOS and `ubuntu-latest`, and `./lab.sh
-certs` must not touch Docker at all.
+certs` must not touch Docker at all. Every test runs a copy of the lab under a
+temporary directory, so nothing is generated in the checkout (281 review WR-02).
 """
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
+from tests.chaos_lab_state import copy_lab
 from tests.cli_helpers import run_fork_safe
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-LAB_DIR = REPO_ROOT / "quantum-chaos-enterprise-lab"
-LABS_ROOT = REPO_ROOT / "labs"
-
-# (key path, crt path, expected subject CN)
+# (profile directory, file stem); the expected subject CN is <stem>.chaos.local.
 CERT_TARGETS = [
-    (
-        LABS_ROOT / "email" / "certs" / "postfix.key",
-        LABS_ROOT / "email" / "certs" / "postfix.crt",
-        "postfix.chaos.local",
-    ),
-    (
-        LABS_ROOT / "email" / "certs" / "dovecot.key",
-        LABS_ROOT / "email" / "certs" / "dovecot.crt",
-        "dovecot.chaos.local",
-    ),
-    (
-        LABS_ROOT / "grpc-tls" / "certs" / "grpc-tls.key",
-        LABS_ROOT / "grpc-tls" / "certs" / "grpc-tls.crt",
-        "grpc-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.key",
-        LABS_ROOT / "postgres-tls" / "certs" / "postgres-tls.crt",
-        "postgres-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.key",
-        LABS_ROOT / "redis-tls" / "certs" / "redis-tls.crt",
-        "redis-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.key",
-        LABS_ROOT / "kafka-tls" / "certs" / "kafka-tls.crt",
-        "kafka-tls.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "kafka.key",
-        LABS_ROOT / "broker" / "certs" / "kafka.crt",
-        "kafka.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "rabbitmq.key",
-        LABS_ROOT / "broker" / "certs" / "rabbitmq.crt",
-        "rabbitmq.chaos.local",
-    ),
-    (
-        LABS_ROOT / "broker" / "certs" / "redis.key",
-        LABS_ROOT / "broker" / "certs" / "redis.crt",
-        "redis.chaos.local",
-    ),
+    ("email", "postfix"),
+    ("email", "dovecot"),
+    ("grpc-tls", "grpc-tls"),
+    ("postgres-tls", "postgres-tls"),
+    ("redis-tls", "redis-tls"),
+    ("kafka-tls", "kafka-tls"),
+    ("broker", "kafka"),
+    ("broker", "rabbitmq"),
+    ("broker", "redis"),
 ]
 
 
-def _run_certs() -> subprocess.CompletedProcess:
-    return run_fork_safe(
-        [str(LAB_DIR / "lab.sh"), "certs"],
-        timeout=60,
-    )
+@pytest.fixture(scope="module")
+def lab(tmp_path_factory) -> Path:
+    """One lab copy for the module, so only the first run pays for key generation."""
+    return copy_lab(tmp_path_factory.mktemp("lab-certs"))
 
 
-def _sha256_all() -> dict[str, str]:
+def _pairs(lab: Path) -> list[tuple[Path, Path, str]]:
+    return [
+        (
+            lab.parent / "labs" / rel / "certs" / f"{stem}.key",
+            lab.parent / "labs" / rel / "certs" / f"{stem}.crt",
+            f"{stem}.chaos.local",
+        )
+        for rel, stem in CERT_TARGETS
+    ]
+
+
+def _run_certs(lab: Path, *, path_prefix: Path | None = None) -> subprocess.CompletedProcess:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
+    }
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
+    return run_fork_safe([str(lab / "lab.sh"), "certs"], env=env, timeout=120)
+
+
+def _sha256_all(lab: Path) -> dict[str, str]:
     hashes: dict[str, str] = {}
-    for key, crt, _ in CERT_TARGETS:
+    for key, crt, _ in _pairs(lab):
         for path in (key, crt):
             hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     return hashes
@@ -102,27 +88,27 @@ def _sha256_all() -> dict[str, str]:
     "by `./lab.sh certs` crashes with returncode=-11 only at ~3000-test full-suite "
     "scale, never standalone. See docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_lab_sh_certs_creates_all_six_files_and_is_idempotent():
-    result_one = _run_certs()
+def test_lab_sh_certs_creates_all_six_files_and_is_idempotent(lab):
+    result_one = _run_certs(lab)
     assert result_one.returncode == 0, (
         f"./lab.sh certs failed: stdout={result_one.stdout!r} "
         f"stderr={result_one.stderr!r}"
     )
 
-    for key, crt, _ in CERT_TARGETS:
+    for key, crt, _ in _pairs(lab):
         assert key.exists(), f"missing generated key {key}"
         assert crt.exists(), f"missing generated cert {crt}"
 
-    hashes_after_first_run = _sha256_all()
+    hashes_after_first_run = _sha256_all(lab)
 
     # Second invocation must be a no-op: byte-identical files, no regeneration.
-    result_two = _run_certs()
+    result_two = _run_certs(lab)
     assert result_two.returncode == 0, (
         f"./lab.sh certs (second run) failed: stdout={result_two.stdout!r} "
         f"stderr={result_two.stderr!r}"
     )
 
-    hashes_after_second_run = _sha256_all()
+    hashes_after_second_run = _sha256_all(lab)
 
     assert hashes_after_first_run == hashes_after_second_run, (
         "./lab.sh certs is not idempotent -- files changed on the second run"
@@ -135,9 +121,9 @@ def test_lab_sh_certs_creates_all_six_files_and_is_idempotent():
     "as test_lab_sh_certs_creates_all_six_files_and_is_idempotent above — see "
     "docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_generated_certs_have_correct_subject_cn():
-    _run_certs()
-    for _, crt, expected_cn in CERT_TARGETS:
+def test_generated_certs_have_correct_subject_cn(lab):
+    _run_certs(lab)
+    for _, crt, expected_cn in _pairs(lab):
         cert = x509.load_pem_x509_certificate(crt.read_bytes())
         cn_attrs = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
         assert cn_attrs, f"{crt} has no CN attribute"
@@ -150,8 +136,8 @@ def test_generated_certs_have_correct_subject_cn():
     "as test_lab_sh_certs_creates_all_six_files_and_is_idempotent above — see "
     "docs/test-triage-149.md#reconciliation-macos-fork-sigsegv-cluster",
 )
-def test_lab_sh_certs_succeeds_without_touching_docker():
-    result = _run_certs()
+def test_lab_sh_certs_succeeds_without_touching_docker(lab):
+    result = _run_certs(lab)
     assert result.returncode == 0, result.stderr
 
     combined_output = (result.stdout + result.stderr).lower()
@@ -160,3 +146,196 @@ def test_lab_sh_certs_succeeds_without_touching_docker():
     assert "starting lab" not in combined_output
     assert "starting all profiles" not in combined_output
     assert "pin policy" not in combined_output
+
+
+@pytest.mark.parametrize(
+    ("rel_dir", "stem", "mode"),
+    [
+        ("email", "postfix", 0o600),
+        ("email", "dovecot", 0o600),
+        ("grpc-tls", "grpc-tls", 0o640),
+    ],
+)
+def test_certs_replaces_docker_stub_directory(tmp_path, rel_dir, stem, mode):
+    """LAB-15 / D-16: an empty directory Docker left at a cert path must not kill lab.sh.
+
+    Runs on a throwaway copy of the lab under tmp_path; the real labs/*/certs
+    directories are never read or written.
+    """
+    tmp_lab = copy_lab(tmp_path)
+    cert_dir = tmp_path / "labs" / rel_dir / "certs"
+    cert_dir.mkdir(parents=True)
+    (cert_dir / f"{stem}.key").mkdir()  # Docker's stub for a missing bind-mount source
+
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    key, crt = cert_dir / f"{stem}.key", cert_dir / f"{stem}.crt"
+    assert key.is_file() and crt.is_file()
+    cert = x509.load_pem_x509_certificate(crt.read_bytes())
+    assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == (
+        f"{stem}.chaos.local"
+    )
+    assert key.stat().st_mode & 0o777 == mode
+
+
+# --- 281 review WR-03: stub recovery on Linux, where Docker creates missing paths as root ---
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git binary not available")
+    return run_fork_safe([git, "-C", str(REPO_ROOT), *args])
+
+
+def _untracked_cert_mounts() -> list[tuple[str, str]]:
+    """(source, directory that must exist) for each generated cert bind mount, repo-relative."""
+    tracked = set(_git("ls-files").stdout.splitlines())
+    assert tracked
+    lab = REPO_ROOT / "quantum-chaos-enterprise-lab"
+    services = yaml.safe_load((lab / "docker-compose.yml").read_text())["services"]
+    found = set()
+    for svc in services.values():
+        for vol in svc.get("volumes") or []:
+            src = str(vol).split(":")[0]
+            if not src.startswith("."):
+                continue
+            rel = os.path.relpath(os.path.normpath(lab / src), REPO_ROOT)
+            if rel in tracked or "cert" not in rel or rel.endswith(".conf"):
+                continue
+            is_file = rel.endswith((".key", ".crt", ".pem"))
+            found.add((rel, os.path.dirname(rel) if is_file else rel))
+    return sorted(found)
+
+
+def test_every_cert_mount_has_a_tracked_parent_directory():
+    """Otherwise a raw `docker compose up` on a fresh Linux clone makes the parent root-owned."""
+    mounts = _untracked_cert_mounts()
+    assert len(mounts) > 10, mounts
+    tracked_dirs = {os.path.dirname(f) for f in _git("ls-files").stdout.splitlines()}
+    assert [m for m in mounts if m[1] not in tracked_dirs] == []
+
+
+def test_generated_keys_and_certs_stay_gitignored():
+    tracked = _git("ls-files").stdout.splitlines()
+    placeholders = {".gitkeep", ".gitignore"}
+    # adcs/certs and smime/certs hold committed fixtures; only generated directories count.
+    generated = {
+        d
+        for _, d in _untracked_cert_mounts()
+        if {os.path.basename(f) for f in tracked if os.path.dirname(f) == d} <= placeholders
+    }
+    assert {"labs/broker/certs", "labs/email/certs"} <= generated
+    for directory in sorted(generated):
+        for name in ("x.key", "x.crt"):
+            if directory.endswith("simplesamlphp/cert"):
+                name = name.replace("x.", "server.")
+            path = f"{directory}/{name}"
+            assert _git("check-ignore", "--no-index", "-q", path).returncode == 0, path
+
+
+def _stub(tmp_path: Path, rel: str) -> tuple[Path, Path]:
+    tmp_lab = copy_lab(tmp_path)
+    stub = tmp_path / rel
+    stub.mkdir(parents=True)
+    return tmp_lab, stub
+
+
+STUBS = [
+    "labs/email/certs/postfix.key",
+    "labs/email/certs/dovecot.crt",
+    "labs/grpc-tls/certs/grpc-tls.key",
+    "labs/broker/certs/redis.key",
+    "quantum-chaos-enterprise-lab/simplesamlphp/cert/server.key",
+]
+
+
+@pytest.mark.parametrize("rel", STUBS)
+def test_denied_rmdir_says_what_to_do(tmp_path, rel):
+    tmp_lab, stub = _stub(tmp_path, rel)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    # Stands in for a root-owned parent directory.
+    (bindir / "rmdir").write_text("#!/bin/sh\necho 'rmdir: Permission denied' >&2\nexit 1\n")
+    (bindir / "rmdir").chmod(0o755)
+    result = _run_certs(tmp_lab, path_prefix=bindir)
+    assert result.returncode == 1
+    assert "sudo chown -R" in result.stderr
+    assert str(stub.name) in result.stderr
+    assert stub.is_dir()
+
+
+@pytest.mark.parametrize("rel", STUBS)
+def test_non_empty_directory_at_a_cert_path_is_never_deleted(tmp_path, rel):
+    tmp_lab, stub = _stub(tmp_path, rel)
+    (stub / "keep").write_text("operator data")
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 1
+    assert "not empty" in result.stderr
+    assert (stub / "keep").read_text() == "operator data"
+    assert sorted(p.name for p in stub.iterdir()) == ["keep"]
+
+
+def test_saml_stub_directories_are_replaced(tmp_path):
+    tmp_lab, key = _stub(tmp_path, STUBS[-1])
+    crt = key.with_name("server.crt")
+    crt.mkdir()
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert key.is_file() and crt.is_file()
+
+
+# --- 281 review WR-04 follow-up: keys a non-root container user reads straight from the host ---
+
+HOST_READ_KEYS = [("broker", "kafka"), ("broker", "rabbitmq"), ("kafka-tls", "kafka-tls")]
+
+
+def _mode(lab: Path, rel: str, stem: str) -> int:
+    return (lab.parent / "labs" / rel / "certs" / f"{stem}.key").stat().st_mode & 0o777
+
+
+def test_keys_read_by_non_root_container_users_are_0644(tmp_path):
+    """Fresh generation, then a rerun over the 0640 keys existing checkouts hold."""
+    tmp_lab = copy_lab(tmp_path)
+    fresh = _run_certs(tmp_lab)
+    assert fresh.returncode == 0, fresh.stdout + fresh.stderr
+    fresh_modes = {stem: oct(_mode(tmp_lab, rel, stem)) for rel, stem in HOST_READ_KEYS}
+
+    keys = [tmp_lab.parent / "labs" / r / "certs" / f"{s}.key" for r, s in HOST_READ_KEYS]
+    before = [k.read_bytes() for k in keys]
+    for key in keys:
+        key.chmod(0o640)
+    rerun = _run_certs(tmp_lab)
+    assert rerun.returncode == 0, rerun.stdout + rerun.stderr
+    rerun_modes = {stem: oct(_mode(tmp_lab, rel, stem)) for rel, stem in HOST_READ_KEYS}
+
+    want = {stem: "0o644" for _, stem in HOST_READ_KEYS}
+    assert (fresh_modes, rerun_modes) == (want, want)
+    assert [k.read_bytes() for k in keys] == before, "a mode fix must not regenerate the key"
+    # These are installed by container root, so the host copy stays private.
+    assert _mode(tmp_lab, "postgres-tls", "postgres-tls") == 0o600
+    assert _mode(tmp_lab, "redis-tls", "redis-tls") == 0o640
+    assert _mode(tmp_lab, "broker", "redis") == 0o640
+
+
+def test_failed_mode_fix_warns_and_does_not_stop_the_lab(tmp_path):
+    """281 review WR-06: a key owned by another user must not block every bring-up."""
+    tmp_lab = copy_lab(tmp_path)
+    assert _run_certs(tmp_lab).returncode == 0
+    key = tmp_lab.parent / "labs" / "broker" / "certs" / "kafka.key"
+    key.chmod(0o640)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    # Stands in for a key owned by root: only the kafka key's chmod is refused.
+    (bindir / "chmod").write_text(
+        '#!/bin/sh\ncase "$*" in */kafka.key) echo "chmod: Operation not permitted" >&2; exit 1;; esac\n'
+        'exec /bin/chmod "$@"\n'
+    )
+    (bindir / "chmod").chmod(0o755)
+    result = _run_certs(tmp_lab, path_prefix=bindir)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "sudo chown" in result.stderr and "kafka.key" in result.stderr
+    assert _mode(tmp_lab, "broker", "kafka") == 0o640

@@ -187,6 +187,7 @@ def _core_service_tcp_host_ports():
             entry = str(entry)
             if entry.endswith("/udp"):
                 continue
+            entry = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}", r"\1", entry)
             parts = entry.split("/")[0].split(":")
             if len(parts) < 2:
                 continue

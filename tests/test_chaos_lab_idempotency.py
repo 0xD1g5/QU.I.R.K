@@ -11,8 +11,8 @@ unreachable. To run explicitly:
 """
 from __future__ import annotations
 
+import json
 import os
-import platform
 import shutil
 import time
 from pathlib import Path
@@ -20,6 +20,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.chaos_lab_state import (
+    EXPECTED_STATE,
+    cert_bind_sources,
+    state_ok,
+    stub_dirs,
+)
 from tests.chaos_registry_probe import (
     classify_registry_refusal,
     control_probe,
@@ -35,6 +41,10 @@ LAB_DIR = (
     Path(__file__).resolve().parent.parent / "quantum-chaos-enterprise-lab"
 )
 COMPOSE = LAB_DIR / "docker-compose.yml"
+REPO_ROOT = LAB_DIR.parent
+
+# Phase 281 D-14: per-profile container state asserted after up (LAB-09/10/11/14).
+_EXPECTED_STATE = EXPECTED_STATE
 
 _DOCKER = shutil.which("docker")
 
@@ -110,6 +120,107 @@ def _port_snapshot(failure) -> str:
     return port_holder_snapshot(port, _run_diag)
 
 
+def _container_state(svc: str):
+    """(status, restart_count, started_at, health) of chaoslab-<svc>-1, or None."""
+    r = run_fork_safe(
+        [
+            _DOCKER,
+            "inspect",
+            "-f",
+            "{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}} "
+            "{{if .State.Health}}{{.State.Health.Status}}{{end}}",
+            f"chaoslab-{svc}-1",
+        ],
+        timeout=20,
+    )
+    if r.returncode != 0:
+        return None
+    parts = r.stdout.strip().split(" ")
+    if len(parts) < 3:
+        return None
+    health = parts[3] if len(parts) > 3 else ""
+    return parts[0], parts[1], parts[2], health
+
+
+def _logs_tail(svc: str) -> str:
+    r = run_fork_safe(
+        [_DOCKER, "logs", "--tail", "40", f"chaoslab-{svc}-1"], timeout=20
+    )
+    return f"--- docker logs --tail 40 chaoslab-{svc}-1 ---\n{r.stdout}{r.stderr}"
+
+
+def _await_state(profile: str) -> None:
+    """Fail unless every expected container for the profile reaches its state.
+
+    Fails at once on exited/dead; a "running" expectation must hold stable
+    (same StartedAt and RestartCount) across a second sample 5 s later.
+    """
+    expected = _EXPECTED_STATE.get(profile)
+    if not expected:
+        return
+    deadline = time.monotonic() + 180
+    last: dict[str, object] = {}
+    while True:
+        all_ok = True
+        for svc, want in expected.items():
+            st = _container_state(svc)
+            last[svc] = st
+            if st is None:
+                all_ok = False
+                continue
+            if st[0] in ("exited", "dead"):
+                pytest.fail(
+                    f"{profile}: {svc} is {st[0]} (expected {want}); state={st}\n"
+                    + _logs_tail(svc)
+                )
+            if not state_ok(want, st[0], st[3]):
+                all_ok = False
+        if all_ok:
+            break
+        if time.monotonic() > deadline:
+            logs = "\n".join(_logs_tail(s) for s in expected)
+            pytest.fail(
+                f"{profile}: containers did not reach {expected} within 180s; "
+                f"last states={last}\n{logs}"
+            )
+        time.sleep(3)
+    running = {s: w for s, w in expected.items() if w == "running"}
+    if running:
+        time.sleep(5)
+        for svc in running:
+            again = _container_state(svc)
+            first = last[svc]
+            if (
+                again is None
+                or again[0] != "running"
+                or again[1] != first[1]
+                or again[2] != first[2]
+            ):
+                pytest.fail(
+                    f"{profile}: {svc} not stable (first={first}, second={again})\n"
+                    + _logs_tail(svc)
+                )
+
+
+def _cert_bind_sources(profile: str) -> list[str]:
+    r = run_fork_safe(
+        [
+            _DOCKER,
+            "compose",
+            "-f",
+            str(COMPOSE),
+            "--profile",
+            profile,
+            "config",
+            "--format",
+            "json",
+        ],
+        timeout=60,
+    )
+    assert r.returncode == 0, f"compose config failed for {profile}: {r.stderr}"
+    return cert_bind_sources(json.loads(r.stdout), REPO_ROOT)
+
+
 def _down() -> None:
     env = os.environ.copy()
     env["COMPOSE_FILE"] = str(COMPOSE)
@@ -139,16 +250,6 @@ def _profile_param_list() -> list[str]:
 
 @pytest.mark.parametrize("profile", _profile_param_list())
 def test_profile_re_up_is_idempotent(profile: str) -> None:
-    # macOS *:88 collides with system KDC; mirror lab.sh's exclusion.
-    if (
-        profile == "kerberos"
-        and platform.system() == "Darwin"
-        and os.environ.get("LAB_INCLUDE_KERBEROS") != "1"
-    ):
-        pytest.skip(
-            "macOS *:88 collides with system KDC; set LAB_INCLUDE_KERBEROS=1 to include (BACK-89)"
-        )
-
     try:
         r1 = _up(profile)
         if r1.returncode != 0:
@@ -201,10 +302,25 @@ def test_profile_re_up_is_idempotent(profile: str) -> None:
                 )
         # Let seed sidecars settle before re-up.
         time.sleep(15)
+        # D-14: check state BEFORE the second up -- a second up restarts an
+        # exited gateway, so a check made only afterwards could pass on a
+        # container that is about to die.
+        _await_state(profile)
         r2 = _up(profile)
         assert r2.returncode == 0, (
             f"{profile} second up failed (rc={r2.returncode}):\n"
             f"STDOUT:\n{r2.stdout}\nSTDERR:\n{r2.stderr}"
+        )
+        _await_state(profile)
+        # D-16: no bind-mounted cert/key source may be a Docker-created stub
+        # directory (ledger 261110-pytest-suite-creates-lab-cert-stub-dirs).
+        sources = _cert_bind_sources(profile)
+        if profile == "postgres-tls":
+            assert sources, "postgres-tls cert bind-source extraction found nothing"
+        stubs = stub_dirs(sources)
+        assert not stubs, (
+            f"{profile}: cert/key bind sources are not regular files "
+            f"(ledger 261110-pytest-suite-creates-lab-cert-stub-dirs): {stubs}"
         )
     finally:
         _down()

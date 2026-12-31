@@ -52,7 +52,8 @@ cd labs/kafka-tls
 make certs
 ```
 
-Generates `certs/kafka-tls.crt` and `certs/kafka-tls.key`.
+Generates `certs/kafka-tls.crt` and `certs/kafka-tls.key` (key mode 0644, the same mode `lab.sh`
+keeps, so the image's non-root user can read a host-owned key on native Linux).
 
 ## Start
 

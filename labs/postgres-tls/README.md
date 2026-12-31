@@ -34,11 +34,10 @@ make certs
 ```
 
 Generates `certs/postgres-tls.crt` and `certs/postgres-tls.key`
-(key `chmod 600`, the same mode `lab.sh` writes: PostgreSQL refuses a key with
-group access when the mount appears owned by its own user, as on Docker Desktop.
-On a native-Linux Docker host the bind-mounted key keeps the host uid, so the
-container's postgres uid 999 may be unable to read it; tracked as ledger row
-`261202-lab-postgres-tls-key-0600-linux-uid`).
+(key `chmod 600`, the same mode `lab.sh` writes). The compose file mounts the host
+key at `/staging/postgres-tls.key`, and the container installs its own
+`postgres:postgres` 0600 copy at `/var/lib/postgresql/postgres-tls.key` before the
+server starts, so it works on Docker Desktop and native Linux.
 
 ## Start
 

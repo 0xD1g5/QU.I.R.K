@@ -5,7 +5,7 @@ source: Phase 224 doc-claim ledger (DOC-04), gap closure gc2-OPS fork B2; ledger
 priority: medium
 area: tests/test_auto_merge_trigger.py
 status: pending
-resolves_phase: null
+resolves_phase: 283
 owner: "999.134"
 ---
 

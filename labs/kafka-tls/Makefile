@@ -13,7 +13,7 @@ certs:
 	    -out $(CERTS_DIR)/kafka-tls.crt -days 3650 -nodes \
 	    -subj "/CN=kafka-tls.chaos.local" 2>/dev/null
 	chmod 644 $(CERTS_DIR)/kafka-tls.crt
-	chmod 600 $(CERTS_DIR)/kafka-tls.key
+	chmod 644 $(CERTS_DIR)/kafka-tls.key
 	@echo "Generated $(CERTS_DIR)/kafka-tls.{crt,key}"
 
 clean:

@@ -5,7 +5,7 @@ source: Phase 230 DETECT-02 (plan 230-02 live KDC measurement)
 priority: medium
 area: quantum-chaos-enterprise-lab/docker-compose.yml (samba-dc, mh-kdc), quantum-chaos-enterprise-lab/lab.sh
 status: pending
-resolves_phase: null
+resolves_phase: 281
 owner: "999.119"
 ---
 

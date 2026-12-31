@@ -139,17 +139,17 @@ PROFILE_ARGS="--profile identity" ./lab.sh up
 
 ## Profile: pki
 
-*step-ca-issued mTLS gateway. Requires `identity` profile to be up first (shared services).*
+*step-ca-issued mTLS gateway. The `pki` profile starts `whoami` itself and needs no other profile.*
 
 ```bash
-PROFILE_ARGS="--profile identity --profile pki" ./lab.sh up
+PROFILE_ARGS="--profile pki" ./lab.sh up
 ```
 
-> **Dependency:** The `pki` profile's `mtls-stepca-gateway` service depends on `whoami` and `step-ca` from the `identity` profile. Always bring up `identity` alongside `pki`.
+> **Dependency:** The gateway depends only on `whoami` (included in the `pki` profile). It never calls step-ca at runtime; it serves the generated placeholder certs under `certs/stepca`.
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |---:|---|---|---|---|
-| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | step-ca-issued mTLS gateway; depends on identity profile services (whoami, step-ca). |
+| 17443 | mtls-stepca-gateway | TLS 1.2/1.3 | MTLS_STEPCA | step-ca-issued mTLS gateway; proxies to whoami (started by the pki profile). |
 
 ---
 
@@ -480,7 +480,7 @@ quirk --config config.yaml --allow-internal-targets
 
 ## Profile: kerberos
 
-*Samba AD-DC for Kerberos etype enumeration on privileged ports 88 + 389. Warning: These ports collide with system DNS/LDAP if anything else is listening locally (macOS's own KDC holds 88).*
+*Samba AD-DC for Kerberos etype enumeration, published on host ports 88 (10088 on macOS) and 389.*
 
 ```bash
 PROFILE_ARGS="--profile kerberos" ./lab.sh up
@@ -488,7 +488,12 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 
 > **Drift fix vs v3 oracle:** Profile name corrected from `samba-dc` to `kerberos` (compose is the source of truth per D-14).
 
-> **Port conflict warning:** Ports 88 and 389 are privileged ports that bind directly (not remapped to a high-numbered range). Do not run this profile if your host system has a local Kerberos KDC or LDAP server, as port conflicts will occur.
+> **Host port on macOS.** The system KDC holds `*:88`, so on macOS `lab.sh` publishes the KDC on host
+> port **10088** (`KDC_HOST_PORT`, container port stays 88) and prints one line saying so; Linux keeps 88.
+> LDAP stays on 389 (`KDC_LDAP_HOST_PORT` overrides it). Check what holds a port with
+> `netstat -an -p tcp | grep -E '\.88 .*LISTEN'`. **Scanner limit:** `kerberos_scanner.py` always probes
+> port 88 (`KDC_PORT = 88`), so a host-side scan of a macOS lab cannot reach the remapped KDC; scan it
+> from inside the lab network, or on Linux.
 
 > **Re-measured 2026-10-23 (Phase 230, real Samba KDC).** An earlier revision of this oracle
 > expected `rc4-hmac` (23) and `aes128-cts-hmac-sha1-96` (17), both HIGH (AES-128 is no longer
@@ -497,8 +502,8 @@ PROFILE_ARGS="--profile kerberos" ./lab.sh up
 > KRB_ERROR 25 (pre-authentication required) with etypes **[18] only**, so the lab as provisioned
 > produces no weak-etype finding. The previous probe principal `nobody` got KRB_ERROR 6 (principal
 > unknown). The measurement used the host path `127.0.0.1:18088` (a scratch compose override),
-> because the macOS host KDC already holds `*.88` and `lab.sh up` for this profile fails there with
-> "ports are not available ... bind: address already in use".
+> because the macOS host KDC already holds `*.88` (before the 10088 remap described above, `lab.sh up`
+> for this profile failed there with "ports are not available ... bind: address already in use").
 
 > **IP-literal targets since Phase 266.** The 2026-10-23 measurements below that used an
 > IP-literal target ran the scanner with the address itself as the realm; they are kept as
@@ -565,10 +570,10 @@ Known issues the lab exposes:
   connect, send or read), or that cannot be retried (under 0.25 s of the deadline left, or the
   address the first attempt reached is unknown); or a Kerberos error other than
   codes 25/6.
-- The `samba-dc` healthcheck runs `smbclient`, which the image lacks, so the container never
-  reports healthy although the KDC answers.
-- The scanner probes port 88 only, so on a host whose own KDC holds 88 (macOS) this profile cannot
-  be scanned end to end without a port remap.
+- The `samba-dc` healthcheck is a bash TCP connect to port 88 inside the container (the image has no
+  `smbclient`), and the container reports healthy once the KDC accepts a connection.
+- The scanner probes port 88 only, so a host-side scan of a macOS lab, where the KDC is published on
+  10088, cannot reach it.
 
 Port 389 (LDAP) is also published by `samba-dc`, but no scanner code emits a finding for it; an
 earlier revision of this oracle listed an INFO "LDAP service exposed on standard port" row that no
@@ -639,7 +644,8 @@ scan config has listed all 31 `/32`s for some time. Enumerate rather than trusti
 
 **No published ports.** Every service uses `expose:` only, so the subnet is unreachable from a macOS
 Docker Desktop host by design. Scans run from `mh-prober`, the same pattern `segmented-network`
-established in Phase 152.
+established in Phase 152. `mh-kdc` reports healthy when TCP 88 accepts a connection inside the
+container; the image has no `smbclient`.
 
 ```bash
 PROFILE_ARGS="--profile multihost" ./lab.sh up
@@ -1106,7 +1112,13 @@ check: 29093 and 26380 `tls_suite_check=weak` with `TLS_RSA_WITH_AES_128_CBC_SHA
 is `clean` and the HIGH closes, while 25671 and 29093 stay open. Broker phase 230.1 s (base tree 230.1 s). Details:
 `labs/broker/expected_results.md`.
 
-**Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && ./lab.sh up --profile broker` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
+**Key ownership on native Linux:** `redis-broker` installs its own `redis:redis` 0600 copy of the key. `kafka-broker`
+(uid 1000) and `rabbitmq-broker` (uid 999) read the host key directly, so `lab.sh` keeps `labs/broker/certs/kafka.key`
+and `rabbitmq.key` at 0644 (throwaway, gitignored lab keys) and corrects an older 0640 or 0600 key on every run. Measured
+2026-12-30 with keys owned 1001:1001: both exit at start with the key at 0640; both are healthy and complete a TLS
+handshake at 0644.
+
+**Idempotency contract (Phase 82-02 / CHAOS-02 / DEF-999.83-B):** `rabbitmq-broker` is idempotent across `./lab.sh down && PROFILE_ARGS="--profile broker" ./lab.sh up` cycles. The Erlang cookie is set deterministically via the `RABBITMQ_ERLANG_COOKIE` env var on the service (lab-only value, not a secret; no `.erlang.cookie` bind-mount exists that could override it). Second-cycle bring-up must reach `Up (healthy)` with no "Connection attempt from disallowed node" or "Cookie file ... must be accessible by owner only" lines in `docker logs chaoslab-rabbitmq-broker-1`. The `[warning] Overriding Erlang cookie using the value set in the environment` log line is expected and confirms the env-var is in effect. Image pinned to `rabbitmq:3.13.7-management` (3.12.x reached EOL 2024-06-26).
 
 ---
 
@@ -1182,7 +1194,7 @@ docker compose --profile smime up -d && sleep 10
 quirk --config config.yaml
 ```
 
-**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `./lab.sh up --profile smime` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
+**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
 
 **Ports:** `38900/tcp` (LDAP) — chosen to avoid 636 (`ldaps` profile) and 389 (`kerberos`/samba-DC profile). LDAPS (38901) intentionally **not** exposed in Phase 79; deferred to Phase 82.
 
@@ -1238,7 +1250,7 @@ quirk --config config.yaml
 | HIGH | `AD CS certificate template allows ESC1 escalation` | BadTemplate-ESC1 |
 | INFO | `AD CS escalation checks not observable over LDAP` | ESC4, ESC5, ESC7, ESC8 (one finding per host and port) |
 
-Nothing comes from SafeTemplate. The scanner still records one LOW `coverage-gap` endpoint row per class; the INFO gap counts in the Identity score. These are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator. The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `./lab.sh up --profile adcs` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
+Nothing comes from SafeTemplate. The scanner still records one LOW `coverage-gap` endpoint row per class; the INFO gap counts in the Identity score. These are findings on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages) from the shared identity evaluator. The rows count toward the Identity scoring domain and appear in the CBOM. **No certificate enrollment, no CSR generation, no LDAP modify/add/delete operations** (privacy invariant, enforced by `tests/test_adcs_no_writes.py` + `tests/test_adcs_ast_gate.py` per ADCS-09). Idempotent — re-running `PROFILE_ARGS="--profile adcs" ./lab.sh up` must not error; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`).
 
 **Two fixtures are deliberate (D-18).** The lab directory is OpenLDAP with a trimmed msPKI schema, not Active Directory. It returns the CA certificate as the attribute `cACertificate;binary` (the LDAP binary option) and its schema has no `msPKI-Minimal-Key-Size`. The scanner reads the certificate through the option and reads nothing it lacks, so the weak CA and ESC1 are found and no check is reported as lost. **If a run here ever shows `AD CS checks not completed`, that is a regression in the scanner, not a lab state.**
 
@@ -1289,15 +1301,22 @@ PROFILE_ARGS="--profile postgres-tls" ./lab.sh up
 
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
-| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone |
+| 39432 | postgres-tls (DB connector) | POSTGRESQL | `service_detail=PostgreSQL/ssl-enforced` (no severity) when every backend in `pg_stat_ssl` uses SSL, or `PostgreSQL/plaintext-connections-allowed (N non-SSL)` (HIGH) when any non-SSL backend exists at scan time (`db_connector.py:149-170`) | `ssl = on`, so the `PostgreSQL/ssl-off` (HIGH) branch is not taken. Which Tier 3 row appears depends on the backends present when the scan runs: `pg_hba.conf` allows non-SSL local-socket (`local ... trust`) sessions, so it is not fixed by configuration alone. The healthcheck opens a brief local-socket session every 10 s, which can be one of the non-SSL backends counted |
 
 **Weak TLS knobs (`labs/postgres-tls/postgresql.conf`):**
 - `ssl_ciphers = 'AES128-SHA:AES256-SHA'` — RSA key exchange, no forward secrecy
 - `ssl_min_protocol_version = 'TLSv1.2'` / `ssl_max_protocol_version = 'TLSv1.2'` — TLS 1.2 only
 - RSA-2048 self-signed certificate (`CN=postgres-tls.chaos.local`)
 
-**Cert note:** Key is mounted at `/var/lib/postgresql/postgres-tls.key` (owned by postgres uid 999)
-to satisfy PostgreSQL's SSL key ownership requirement (Pitfall 1 in RESEARCH.md).
+**Cert note:** The host key is 0600 and is mounted at `/staging/postgres-tls.key`. The container installs its
+own copy at `/var/lib/postgresql/postgres-tls.key` as `postgres:postgres` mode 0600 before the server starts, so it
+works on Docker Desktop and native Linux whatever the host uid.
+
+**Health:** the service reports healthy only when database `chaos` answers a query (`psql -U chaos -d chaos`), not
+merely when the postmaster accepts connections. A postgres-tls left unhealthy by a half-initialised
+database is replaced by `./lab.sh down`, then `PROFILE_ARGS="--profile postgres-tls" ./lab.sh up`: its data is in an
+anonymous volume, so the new container gets an empty one and the named lab volumes stay (live 2026-12-30: database
+`chaos` dropped, unhealthy across a container restart, healthy again after `down` and `up`).
 
 **Reference:** Scanner: sslyze `ProtocolWithOpportunisticTlsEnum.POSTGRES`. Config: `labs/postgres-tls/postgresql.conf`. Requirement: LAB-01.
 
@@ -1325,7 +1344,11 @@ PROFILE_ARGS="--profile redis-tls" ./lab.sh up
 - `tls-auth-clients no` — no client certificate required
 - Both plaintext port 6379 and TLS port 6380 exposed
 
-**Note:** The `broker` profile's `redis-broker` service is **unchanged**. This is a standalone
+**Cert note:** The host key is mounted at `/staging/redis-tls.key`. The container installs its own copy at
+`/etc/redis/certs/redis-tls.key` as `redis:redis` mode 0600 before the server starts, so it works on Docker Desktop
+and native Linux whatever the host uid. `redis-broker` does the same.
+
+**Note:** The `broker` profile's `redis-broker` service is separate. This is a standalone
 profile providing an isolated Redis-TLS target (D-02).
 
 **Reference:** Scanner: `quirk/scanner/broker_scanner.py`. Config: `labs/redis-tls/redis.conf`. Requirement: LAB-02.

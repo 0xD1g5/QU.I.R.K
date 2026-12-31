@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-_PROFILE_ARGS_OVERRIDE="${PROFILE_ARGS:-}"   # snapshot CLI value BEFORE .env can overwrite it (Phase 52 DEBT-02)
+# Snapshot shell values BEFORE .env can overwrite them (Phase 52 DEBT-02). The *_SET flags
+# record set-ness, so a value the operator set to empty also beats .env.
+_PROFILE_ARGS_SET="${PROFILE_ARGS+1}"
+_PROFILE_ARGS_OVERRIDE="${PROFILE_ARGS:-}"
+_KDC_SET="${KDC_HOST_PORT+1}"
+_KDC_SHELL="${KDC_HOST_PORT:-}"
+_KDC_LDAP_SET="${KDC_LDAP_HOST_PORT+1}"
+_KDC_LDAP_SHELL="${KDC_LDAP_HOST_PORT:-}"
+_PROJECT_NAME_SHELL="${PROJECT_NAME:-}"
+_COMPOSE_FILE_SHELL="${COMPOSE_FILE:-}"
 
 if [[ -f ".env" ]]; then
   set -a
@@ -11,17 +20,43 @@ if [[ -f ".env" ]]; then
 fi
 
 # ---- Config ----
-PROJECT_NAME="${PROJECT_NAME:-chaoslab}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
-PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-${PROFILE_ARGS:-}}"   # CLI wins over .env (Phase 52 DEBT-02)
+# A non-empty shell value wins over .env here too: down and reset act on this project.
+PROJECT_NAME="${_PROJECT_NAME_SHELL:-${PROJECT_NAME:-chaoslab}}"
+COMPOSE_FILE="${_COMPOSE_FILE_SHELL:-${COMPOSE_FILE:-docker-compose.yml}}"
+# Shell wins over .env (Phase 52 DEBT-02); `PROFILE_ARGS= ./lab.sh up` is the bare core.
+if [[ -n "${_PROFILE_ARGS_SET}" ]]; then
+  PROFILE_ARGS="${_PROFILE_ARGS_OVERRIDE:-}"
+else
+  PROFILE_ARGS="${PROFILE_ARGS:-}"
+fi
+# Same rule for the KDC ports. An empty value stays exported, so compose's `:-` default applies.
+if [[ -n "${_KDC_SET}" ]]; then export KDC_HOST_PORT="${_KDC_SHELL}"; fi
+if [[ -n "${_KDC_LDAP_SET}" ]]; then export KDC_LDAP_HOST_PORT="${_KDC_LDAP_SHELL}"; fi
+
+# macOS runs its own KDC on *:88, so the kerberos profile publishes the KDC on 10088 there.
+# A non-empty KDC_HOST_PORT from the shell or .env wins. Exported once so compose interpolation sees it.
+_KDC_REMAPPED=0
+if [[ "$(uname -s)" == "Darwin" && -z "${KDC_HOST_PORT:-}" ]]; then
+  export KDC_HOST_PORT=10088
+  _KDC_REMAPPED=1
+fi
 
 # ---- Helpers ----
+_kdc_remap_notice() {
+  if [[ "${_KDC_REMAPPED}" == "1" ]]; then
+    echo "ℹ️  macOS: kerberos KDC published on host port ${KDC_HOST_PORT} (system KDC holds 88); set KDC_HOST_PORT to override"
+  fi
+}
+
 usage() {
   cat <<EOF
 Usage: ./lab.sh <command> [options]
 
 Commands:
-  up [flags]      Start the lab (docker compose up -d). Extra flags are passed
+  up [flags]      Start the lab (docker compose up -d). Plain "up" starts the
+                  10-service core. Positional words are compose SERVICE names;
+                  profiles go in PROFILE_ARGS, and "up <profile>" is refused.
+                  Extra flags are passed
                   straight to compose — notably --build, which rebuilds the
                   locally-built prober. Every other service is a pinned public
                   image, so --build only affects the prober in practice.
@@ -49,18 +84,27 @@ Commands:
 Options (via env vars):
   PROJECT_NAME    Compose project name (default: chaoslab)
   COMPOSE_FILE    Compose file path (default: docker-compose.yml)
-  PROFILE_ARGS    Profile flags (default: empty)
+  PROFILE_ARGS    Profile flags (default: empty). A value in the shell beats
+                  .env, even an empty one: PROFILE_ARGS= ./lab.sh up starts
+                  the bare core.
                   Examples:
                     PROFILE_ARGS="--profile identity"
-                    PROFILE_ARGS="--profile core --profile identity"
+                    PROFILE_ARGS="--profile identity --profile pki"
   TLS_MODERN_HOST_BIND
                   Host address tls-modern publishes port 443 on
                   (default: 0.0.0.0, every address). Set 127.0.0.1 to
                   publish on loopback only, e.g. on a host where another
                   process already holds 443 on some other address.
+  KDC_HOST_PORT   Host port the kerberos profile's KDC (container port 88)
+                  publishes on (default: 88; macOS default: 10088, because
+                  the system KDC holds 88).
+  KDC_LDAP_HOST_PORT
+                  Host port the kerberos profile's LDAP (container port 389)
+                  publishes on (default: 389; not remapped on macOS).
 
 Examples:
   ./lab.sh up
+  PROFILE_ARGS= ./lab.sh up                                # bare core, ignoring .env
   PROFILE_ARGS="--profile identity" ./lab.sh up
   PROFILE_ARGS="--profile multihost" ./lab.sh up --build   # rebuild the prober
   ./lab.sh certs
@@ -78,6 +122,25 @@ compose() {
   docker compose -p "${PROJECT_NAME}" -f "${COMPOSE_FILE}" ${PROFILE_ARGS} "$@"
 }
 
+# Docker turns a missing bind-mount source into an empty directory, so a raw `docker
+# compose up` before the certs exist leaves directories at file paths. Remove an empty one;
+# never delete a non-empty one. On native Linux the leftovers can be root-owned, and lab.sh
+# does not use sudo, so a denied rmdir ends the run with the command to type.
+_clear_stub_dir() {
+  [[ -d "$1" ]] || return 0
+  if [[ -n "$(ls -A "$1" 2>/dev/null)" ]]; then
+    echo "❌ $1 must be a file, but it is a directory and it is not empty." >&2
+    echo "   lab.sh will not delete it. Move it away, then run the command again." >&2
+    exit 1
+  fi
+  if ! rmdir "$1"; then
+    echo "❌ Could not remove $1, an empty directory Docker left where a key or cert belongs." >&2
+    echo "   Docker probably created it as root. Take the directory back, then run the command again:" >&2
+    echo "     sudo chown -R \"$(id -un)\" \"$(cd "$(dirname "$1")" && pwd)\"" >&2
+    exit 1
+  fi
+}
+
 # Idempotently materialize EVERY key and certificate the compose services
 # bind-mount from certs/ and simplesamlphp/cert/: the lab root CA
 # (CN=ChaosLab-RootCA), the modern/legacy/keycloak/mtls leaves, the mTLS client,
@@ -91,6 +154,10 @@ compose() {
 # Idempotent: a second run over an intact set changes no file.
 # Re-entrant: callable from `up`, `all`, `certs` and `reset` without side effects.
 ensure_lab_certs() {
+  local _saml
+  _saml="$(cd "$(dirname "$0")" && pwd)/simplesamlphp/cert"
+  _clear_stub_dir "${_saml}/server.key"
+  _clear_stub_dir "${_saml}/server.crt"
   bash "$(cd "$(dirname "$0")" && pwd)/scripts/gen_lab_certs.sh"
 }
 
@@ -116,6 +183,9 @@ ensure_profile_certs() {
   local EMAIL_CERT_DIR="${LABS_ROOT}/email/certs"
   if [[ ! -f "${EMAIL_CERT_DIR}/postfix.key" || ! -f "${EMAIL_CERT_DIR}/postfix.crt" ]]; then
     echo "🔐 Generating labs/email/certs/postfix.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    _clear_stub_dir "${EMAIL_CERT_DIR}/postfix.key"
+    _clear_stub_dir "${EMAIL_CERT_DIR}/postfix.crt"
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/postfix.key" \
       -out "${EMAIL_CERT_DIR}/postfix.crt" -days 3650 -nodes \
@@ -127,6 +197,9 @@ ensure_profile_certs() {
   # labs/email/certs/dovecot.{key,crt}
   if [[ ! -f "${EMAIL_CERT_DIR}/dovecot.key" || ! -f "${EMAIL_CERT_DIR}/dovecot.crt" ]]; then
     echo "🔐 Generating labs/email/certs/dovecot.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    _clear_stub_dir "${EMAIL_CERT_DIR}/dovecot.key"
+    _clear_stub_dir "${EMAIL_CERT_DIR}/dovecot.crt"
     mkdir -p "${EMAIL_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${EMAIL_CERT_DIR}/dovecot.key" \
       -out "${EMAIL_CERT_DIR}/dovecot.crt" -days 3650 -nodes \
@@ -139,6 +212,9 @@ ensure_profile_certs() {
   local GRPC_TLS_CERT_DIR="${LABS_ROOT}/grpc-tls/certs"
   if [[ ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.key" || ! -f "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" ]]; then
     echo "🔐 Generating labs/grpc-tls/certs/grpc-tls.{key,crt} — first-run regen"
+    # A previous failed `up` leaves Docker-created empty directories here.
+    _clear_stub_dir "${GRPC_TLS_CERT_DIR}/grpc-tls.key"
+    _clear_stub_dir "${GRPC_TLS_CERT_DIR}/grpc-tls.crt"
     mkdir -p "${GRPC_TLS_CERT_DIR}"
     openssl req -x509 -newkey rsa:2048 -keyout "${GRPC_TLS_CERT_DIR}/grpc-tls.key" \
       -out "${GRPC_TLS_CERT_DIR}/grpc-tls.crt" -days 3650 -nodes \
@@ -159,38 +235,62 @@ ensure_profile_certs() {
       echo "🔐 Generating labs/${_spec%%:*}/certs/${_name}.{key,crt} — first-run regen"
       # A previous failed `up` leaves Docker-created empty directories here.
       for _file in "${_dir}/${_name}.key" "${_dir}/${_name}.crt"; do
-        [[ -d "${_file}" ]] && rmdir "${_file}"
+        _clear_stub_dir "${_file}"
       done
       mkdir -p "${_dir}"
       openssl req -x509 -newkey rsa:2048 -keyout "${_dir}/${_name}.key" \
         -out "${_dir}/${_name}.crt" -days 3650 -nodes \
         -subj "/CN=${_name}.chaos.local" >/dev/null 2>&1
       chmod 644 "${_dir}/${_name}.crt"
-      # PostgreSQL refuses a key with group access when the mount appears owned by
-      # its own user (Docker Desktop), so that one key is 0600.
+      # redis-tls and redis-broker install their own redis-owned copy, so the host uid
+      # does not matter. The kafka and rabbitmq keys get their mode below.
+      # The postgres-tls container installs its own copy as postgres 0600; the host
+      # key stays 0600 so it is never group-readable (PostgreSQL refuses a key with
+      # group access when the mount appears owned by its own user, Docker Desktop).
       if [[ "${_name}" == "postgres-tls" ]]; then
         chmod 600 "${_dir}/${_name}.key"
       else
         chmod 640 "${_dir}/${_name}.key"
       fi
     fi
+    # Kafka (uid 1000) and RabbitMQ (uid 999) read the mounted host file directly, so on
+    # native Linux it must be world-readable, like the certs/ keys (throwaway, gitignored).
+    # Checked on every run, because older checkouts hold 0640 or 0600 keys.
+    case "${_name}" in
+      kafka|rabbitmq|kafka-tls)
+        if [[ -z "$(find "${_dir}/${_name}.key" -perm 644)" ]]; then
+          # A key owned by another user must not stop profiles that never read it.
+          chmod 644 "${_dir}/${_name}.key" \
+            || echo "⚠️  Could not make ${_dir}/${_name}.key readable by its container; run: sudo chown \"\$(id -u)\" \"${_dir}/${_name}.key\" and retry" >&2
+        fi ;;
+    esac
   done
 }
 
 # Derive ALL profiles from docker-compose.yml. Output: alphabetized, deduped, one per line.
-# Preserves set -euo pipefail (no unbound vars; pipefail-safe — sort handles empty input).
+# Always returns 0; prints nothing when no profile can be derived, so every caller must
+# check for empty output. yq is used only when it works: the Python yq (Debian/Ubuntu's
+# `yq` package) and mikefarah v3 have no usable `yq eval`, so a failing or silent yq
+# falls back to the grep parser.
 _derive_all_profiles() {
+  local out=""
   if command -v yq >/dev/null 2>&1; then
-    yq eval '.. | select(has("profiles")) | .profiles[]' "${COMPOSE_FILE}" 2>/dev/null \
-      | sort -u
-  else
+    out="$(yq eval '.. | select(has("profiles")) | .profiles[]' "${COMPOSE_FILE}" 2>/dev/null)" || out=""
+  fi
+  if [[ -z "${out}" ]]; then
     # Fallback: handles inline-array form (the only form in docker-compose.yml today).
     # Restricted character class [a-zA-Z0-9_-] mitigates shell-injection risk on parsed names.
-    grep -E '^[[:space:]]*profiles:[[:space:]]*\[' "${COMPOSE_FILE}" \
+    out="$(grep -E '^[[:space:]]*profiles:[[:space:]]*\[' "${COMPOSE_FILE}" \
       | grep -oE '"[a-zA-Z0-9_-]+"' \
-      | tr -d '"' \
-      | sort -u
+      | tr -d '"')" || out=""
   fi
+  if [[ -n "${out}" ]]; then printf '%s\n' "${out}" | sort -u; fi
+}
+
+# Derive every service name from docker-compose.yml (top-level services: keys).
+# Pure awk, bash 3.2-safe. Used to tell a profile-only word from a service name.
+_derive_all_services() {
+  awk '/^services:/{s=1;next} /^[^ #]/{s=0} s && /^  [A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/{sub(/^  /,"");sub(/:.*/,"");print}' "${COMPOSE_FILE}"
 }
 
 # CHAOS-05 image-pin policy gate. Parses the compose file (pure parse, no
@@ -301,6 +401,42 @@ shift || true
 
 case "${cmd}" in
   up)
+    # D-10: a positional word is a compose SERVICE name. Refuse profile-only
+    # words (and "core") before any side effect. Words are compared by exact
+    # string equality against compose-derived lists, never eval'd or globbed.
+    _up_profiles="$(_derive_all_profiles)"
+    _up_services="$(_derive_all_services)" || _up_services=""
+    if [[ -z "${_up_profiles}" || -z "${_up_services}" ]]; then
+      # The guard is a convenience: without both lists, warn and let compose decide.
+      echo "⚠️  Could not derive profiles or services from ${COMPOSE_FILE}; not checking for profile names after \"up\"" >&2
+      _up_profiles=""
+    fi
+    _up_refused=""
+    _up_core=0
+    for _up_word in "$@"; do
+      case "${_up_word}" in -*) continue ;; esac
+      if [[ "${_up_word}" == "core" ]]; then
+        _up_core=1
+      elif grep -Fxq -- "${_up_word}" <<<"${_up_profiles}"; then
+        if grep -Fxq -- "${_up_word}" <<<"${_up_services}"; then
+          case "${_up_word}" in
+            ldaps|registry)
+              echo "ℹ️  ${_up_word}: starts the service only; use PROFILE_ARGS=\"--profile ${_up_word}\" for its seed" ;;
+          esac
+        else
+          _up_refused="${_up_refused} --profile ${_up_word}"
+        fi
+      fi
+    done
+    if [[ "${_up_core}" == "1" ]]; then
+      echo "❌ core is not a profile: the core services are the default. Run: ./lab.sh up" >&2
+      exit 2
+    fi
+    if [[ -n "${_up_refused}" ]]; then
+      echo "❌ Refusing to start: a positional word is passed to docker compose as a SERVICE name, and these are profiles, not services." >&2
+      echo "   Use: PROFILE_ARGS=\"${_up_refused# }\" ./lab.sh up" >&2
+      exit 2
+    fi
     if ! _validate_pinned_tags; then
       echo "❌ Refusing to start: pin policy violation (CHAOS-05)." >&2
       exit 1
@@ -312,6 +448,8 @@ case "${cmd}" in
     # Skipped when --build was passed, since that rebuild resolves it.
     case " $* " in *" --build "*) ;; *) _warn_if_prober_stale ;; esac
     echo "🚀 Starting lab: project=${PROJECT_NAME} file=${COMPOSE_FILE} profiles='${PROFILE_ARGS}'"
+    # samba-dc is the kerberos profile's KDC service, started by name.
+    case " ${PROFILE_ARGS} $* " in *kerberos*|*" samba-dc "*) _kdc_remap_notice ;; esac
     # "$@" forwards compose flags -- notably `--build`, which `up` previously
     # had no way to reach, making a stale locally-built prober unavoidable
     # without dropping to raw `docker compose`.
@@ -335,13 +473,15 @@ case "${cmd}" in
       echo "❌ Could not derive profiles from ${COMPOSE_FILE}" >&2
       exit 1
     fi
-    # macOS ships its own KDC bound to *:88 — the `kerberos` profile collides.
-    # Skip it on Darwin unless the user explicitly opts in. See BACK-89 for the
-    # full remap that makes this unconditional.
+    # macOS ships its own KDC bound to *:88, so the `kerberos` profile publishes its KDC
+    # on host port 10088 there. `all` still skips it on Darwin unless the user explicitly
+    # opts in (KDC_HOST_PORT remap, ledger
+    # 261023-chaos-lab-kerberos-profile-healthcheck-and-port-88). The skip is kept so a
+    # default `all` does not start a KDC the operator did not ask for.
     #
     # NOTE (2026-09-17): this skip applies to the standalone `kerberos` profile only,
-    # because that profile PUBLISHES 88:88. The `multihost` profile's mh-kdc runs the
-    # same image with no published ports, so it is unaffected by the collision and is
+    # because that profile publishes a KDC host port (88, or 10088 on macOS). The
+    # `multihost` profile's mh-kdc runs the same image with no published ports, so it is
     # NOT filtered here — multihost Kerberos works on macOS. Three provisioning bugs
     # were fixed in samba/ to make either profile start at all (packaged smb.conf role
     # mismatch, missing samba-ad-provision, and overlayfs NT-ACL xattr); before that
@@ -365,7 +505,9 @@ case "${cmd}" in
     echo "🔥 Starting ALL profiles: project=${PROJECT_NAME} file=${COMPOSE_FILE}"
     echo "   Profiles: ${_profiles[*]}"
     if [[ -n "${_skipped}" ]]; then
-      echo "   ⏭  Skipped on macOS: ${_skipped} (set LAB_INCLUDE_KERBEROS=1 to include; see BACK-89)"
+      echo "   ⏭  Skipped on macOS: ${_skipped} (set LAB_INCLUDE_KERBEROS=1 to include it on host port 10088; ledger 261023-chaos-lab-kerberos-profile-healthcheck-and-port-88)"
+    else
+      case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
     fi
     # `all` includes the multihost profile, so it starts the locally-built
     # prober and carries the same stale-image hazard as `up`. Same treatment.
@@ -375,7 +517,12 @@ case "${cmd}" in
     compose ps
     ;;
   profiles)
-    _derive_all_profiles
+    _all_profiles="$(_derive_all_profiles)"
+    if [[ -z "${_all_profiles}" ]]; then
+      echo "❌ Could not derive profiles from ${COMPOSE_FILE}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${_all_profiles}"
     ;;
   certs)
     ensure_lab_certs
@@ -392,6 +539,7 @@ case "${cmd}" in
     compose --profile "*" down -v --remove-orphans
     ensure_lab_certs
     ensure_profile_certs
+    case " ${PROFILE_ARGS} " in *kerberos*) _kdc_remap_notice ;; esac
     compose up -d
     echo "✅ Lab reset complete."
     compose ps
