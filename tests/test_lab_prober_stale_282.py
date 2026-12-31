@@ -40,9 +40,9 @@ def _run_up(tmp_path: Path, profile_args: str, created: str, *args: str):
     (repo / "quirk").mkdir()
     (repo / "quirk" / "x.py").write_text("x = 1\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    subprocess.run(git + ["init", "-q"], check=True)
-    subprocess.run(git + ["add", "quirk/x.py"], check=True)
-    subprocess.run(git + ["commit", "-q", "-m", "x"], check=True)
+    subprocess.run(git + ["init", "-q"], check=True, close_fds=False)
+    subprocess.run(git + ["add", "quirk/x.py"], check=True, close_fds=False)
+    subprocess.run(git + ["commit", "-q", "-m", "x"], check=True, close_fds=False)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     dlog = tmp_path / "docker.log"
