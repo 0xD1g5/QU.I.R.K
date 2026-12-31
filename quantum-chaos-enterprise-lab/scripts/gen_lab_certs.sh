@@ -91,8 +91,20 @@ genkey() { # genkey <out> <bits>
   ossl genpkey -algorithm RSA -pkeyopt "rsa_keygen_bits:$2" -out "$1"
 }
 
+refuse_dirs() { # refuse_dirs <dst>...: `mv` onto a directory puts the file inside it, exit 0
+  local d
+  for d in "$@"; do
+    [[ -d "$d" ]] || continue
+    echo "FATAL: $d is a directory, but a key or certificate belongs there." >&2
+    echo "       Docker creates one when a container starts before the file exists." >&2
+    echo "       ./lab.sh certs removes it when it is empty; otherwise move it away. Then run again." >&2
+    exit 1
+  done
+}
+
 place() { # place <mode> <src> <dst> [<src> <dst> ...]: chmod, then mv into place
-  local mode=$1; shift
+  local mode=$1 i; shift
+  for (( i = 2; i <= $#; i += 2 )); do refuse_dirs "${!i}"; done  # before any file moves
   while (( $# )); do
     chmod "$mode" "$1"
     mv -f "$1" "$2"

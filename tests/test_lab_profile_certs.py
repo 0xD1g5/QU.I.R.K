@@ -249,6 +249,7 @@ STUBS = [
     "labs/email/certs/dovecot.crt",
     "labs/grpc-tls/certs/grpc-tls.key",
     "labs/broker/certs/redis.key",
+    "quantum-chaos-enterprise-lab/certs/fuzz-target.key",
     "quantum-chaos-enterprise-lab/simplesamlphp/cert/server.key",
 ]
 
@@ -286,6 +287,35 @@ def test_saml_stub_directories_are_replaced(tmp_path):
     result = _run_certs(tmp_lab)
     assert result.returncode == 0, result.stdout + result.stderr
     assert key.is_file() and crt.is_file()
+
+
+# --- 282 review WR-01: every single-file cert mount recovers from Docker's stub directories ---
+
+
+def test_every_generated_cert_file_mount_recovers_from_a_stub_directory(tmp_path):
+    """The list comes from compose, so a new file-level mount cannot be forgotten."""
+    files = [rel for rel, parent in _untracked_cert_mounts() if rel != parent]
+    assert "quantum-chaos-enterprise-lab/certs/fuzz-target.crt" in files
+    tmp_lab = copy_lab(tmp_path)
+    for rel in files:
+        (tmp_path / rel).mkdir(parents=True)
+    result = _run_certs(tmp_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [rel for rel in files if not (tmp_path / rel).is_file()] == []
+
+
+@pytest.mark.parametrize("name", ["fuzz-target.key", "fuzz-target.crt"])
+def test_generator_refuses_a_directory_at_a_destination(tmp_path, name):
+    """``mv`` onto a directory would put the file inside it and still exit 0."""
+    tmp_lab = copy_lab(tmp_path)
+    stub = tmp_lab / "certs" / name
+    stub.mkdir(parents=True)
+    result = _run_gen(tmp_lab)
+    assert result.returncode != 0
+    assert "is a directory" in result.stderr and str(stub) in result.stderr
+    assert list(stub.iterdir()) == []
+    other = {"fuzz-target.key", "fuzz-target.crt"} - {name}
+    assert not (tmp_lab / "certs" / other.pop()).exists(), "half a pair was placed"
 
 
 # --- 281 review WR-04 follow-up: keys a non-root container user reads straight from the host ---

@@ -189,11 +189,14 @@ _clear_stub_dir() {
 # Idempotent: a second run over an intact set changes no file.
 # Re-entrant: callable from `up`, `all`, `certs` and `reset` without side effects.
 ensure_lab_certs() {
-  local _saml
-  _saml="$(cd "$(dirname "$0")" && pwd)/simplesamlphp/cert"
-  _clear_stub_dir "${_saml}/server.key"
-  _clear_stub_dir "${_saml}/server.crt"
-  bash "$(cd "$(dirname "$0")" && pwd)/scripts/gen_lab_certs.sh"
+  local _lab
+  _lab="$(cd "$(dirname "$0")" && pwd)"
+  # The files compose mounts one by one; the other services mount the whole directory.
+  _clear_stub_dir "${_lab}/simplesamlphp/cert/server.key"
+  _clear_stub_dir "${_lab}/simplesamlphp/cert/server.crt"
+  _clear_stub_dir "${_lab}/certs/fuzz-target.key"
+  _clear_stub_dir "${_lab}/certs/fuzz-target.crt"
+  bash "${_lab}/scripts/gen_lab_certs.sh"
 }
 
 # Idempotently materialize the per-profile self-signed certs consumed by the
