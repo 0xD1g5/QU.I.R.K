@@ -551,6 +551,49 @@ def test_damaged_file_in_a_stepca_set_replaces_the_whole_set(stepca_lab, name):
     assert [n for n in _STEPCA_FILES if after[n] == before[n]] == []
 
 
+@pytest.mark.parametrize("name", ["mtls-stepca-fullchain.crt", "client1-chain.crt", "ca-bundle.crt"])
+def test_damage_after_the_first_certificate_replaces_the_set(stepca_lab, name):
+    """282 review IN-08: ``openssl x509`` reads only the first certificate of a chain file."""
+    stepca = _stepca(stepca_lab)
+    _issue_stepca_set(stepca)
+    data = (stepca / name).read_bytes()
+    (stepca / name).write_bytes(data[: data.rindex(b"-----BEGIN") + 80])
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert name in result.stdout
+    assert (stepca / name).read_bytes().count(b"-----END CERTIFICATE-----") == 2
+
+
+def test_stepca_keys_use_a_named_curve(stepca_lab):
+    """282 review WR-07: LibreSSL writes explicit curve parameters unless told not to."""
+    script = (stepca_lab / "scripts" / "gen_lab_certs.sh").read_text(encoding="utf-8")
+    ecgen = next(line for line in script.splitlines() if line.strip().startswith("ecgen()"))
+    assert "ec_param_enc:named_curve" in ecgen
+
+
+def test_set_with_explicit_curve_parameters_is_replaced(stepca_lab):
+    """282 review WR-07: OpenSSL 3 and later reject such a set, so an existing one must go."""
+    stepca = _stepca(stepca_lab)
+    script = stepca_lab / "scripts" / "gen_lab_certs.sh"
+    fixed = script.read_text(encoding="utf-8")
+    for name in _STEPCA_FILES:
+        (stepca / name).unlink()
+    line = next(x for x in fixed.splitlines() if x.strip().startswith("ecgen()"))
+    explicit = line.replace(" -pkeyopt ec_param_enc:named_curve", "").replace(
+        "ec_paramgen_curve:P-256", "ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:explicit"
+    )
+    script.write_text(fixed.replace(line, explicit), encoding="utf-8")
+    assert _run_gen(stepca_lab).returncode == 0
+    before = _stepca_hashes(stepca_lab)
+    script.write_text(fixed, encoding="utf-8")
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # LibreSSL reaches the explicit-parameter check; OpenSSL 3 and later already fail to verify.
+    assert "explicit curve parameters" in result.stdout or "does not verify" in result.stdout
+    after = _stepca_hashes(stepca_lab)
+    assert [n for n in _STEPCA_FILES if after[n] == before[n]] == []
+
+
 def test_leaf_from_another_ca_replaces_the_set(stepca_lab):
     stepca = _stepca(stepca_lab)
     pem = _self_signed(stepca / "mtls-stepca.key", expired=False)
@@ -659,8 +702,8 @@ def test_no_recreate_hint_on_first_generation_or_on_a_kept_set(stepca_lab, tmp_p
 # --- fuzz-target-tls leaf (ORACLE-06, D-10) ----------------------------------------
 # The TLS front needs a certificate with an Authority Key Identifier: Python's strict
 # X.509 checks (the default in 3.13 and later) reject a leaf without one, and the
-# fuzzer's requests session fails the handshake. The shared lab leaves carry none, so
-# the front has its own and no other leaf changes.
+# fuzzer's requests session fails the handshake. The shared lab leaves do not ask
+# for one (some OpenSSL builds add it anyway), so the front has its own.
 
 
 def _load(lab: Path, name: str) -> x509.Certificate:

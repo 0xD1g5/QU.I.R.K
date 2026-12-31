@@ -350,6 +350,24 @@ else
     STEPCA_WHY="client1.crt does not verify against root_ca.crt"
   elif ! keymatch "$STEPCA/client1.key" "$STEPCA/client1.crt"; then
     STEPCA_WHY="client1.crt does not match client1.key"
+  else
+    # The checks above use this host's openssl. LibreSSL accepts explicit curve parameters,
+    # which the gateway's OpenSSL rejects.
+    for f in root_ca intermediate_ca mtls-stepca client1; do
+      if openssl x509 -in "$STEPCA/$f.crt" -noout -text 2>/dev/null | grep 'Field Type:' >/dev/null; then
+        STEPCA_WHY="$f.crt uses explicit curve parameters"; break
+      fi
+    done
+    # `openssl x509` reads only the first certificate of a file, so compare each chain whole.
+    while read -r f first second; do
+      if ! cat "$STEPCA/$first" "$STEPCA/$second" | cmp -s - "$STEPCA/$f"; then
+        STEPCA_WHY="$f is not $first followed by $second"
+      fi
+    done <<'CHAINS'
+mtls-stepca-fullchain.crt mtls-stepca.crt intermediate_ca.crt
+client1-chain.crt client1.crt intermediate_ca.crt
+ca-bundle.crt root_ca.crt intermediate_ca.crt
+CHAINS
   fi
 fi
 if [[ -n "$STEPCA_WHY" ]]; then
@@ -358,7 +376,8 @@ if [[ -n "$STEPCA_WHY" ]]; then
   # Built whole in $TMP/stepca, then moved in with mtls-stepca.key last: that
   # file is the "set exists" marker, so an interrupted run regenerates.
   SS="$TMP/stepca"; mkdir -p "$SS" "$STEPCA"
-  ecgen() { ossl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1"; }
+  # LibreSSL writes explicit curve parameters by default, and OpenSSL 3 and later reject them.
+  ecgen() { ossl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -out "$1"; }
   ecgen "$TMP/sroot.key"
   ossl req -x509 -new -key "$TMP/sroot.key" -sha256 -days 3650 \
     -subj "/O=ChaosLab Placeholder/CN=ChaosLab Step CA Root (placeholder)" \
