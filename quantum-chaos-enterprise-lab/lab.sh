@@ -174,6 +174,8 @@ _clear_stub_dir() {
     echo "     sudo chown -R \"$(id -un)\" \"$(cd "$(dirname "$1")" && pwd)\"" >&2
     exit 1
   fi
+  echo "ℹ️  Removed $1, an empty directory Docker left where a key or cert belongs."
+  echo "   If its container already exists, it cannot start with the new file: run ./lab.sh down, then up again."
 }
 
 # Idempotently materialize EVERY key and certificate the compose services

@@ -302,6 +302,8 @@ def test_every_generated_cert_file_mount_recovers_from_a_stub_directory(tmp_path
     result = _run_certs(tmp_lab)
     assert result.returncode == 0, result.stdout + result.stderr
     assert [rel for rel in files if not (tmp_path / rel).is_file()] == []
+    # Measured: a container created with the directory cannot start once the file is there.
+    assert "./lab.sh down" in result.stdout
 
 
 @pytest.mark.parametrize("name", ["fuzz-target.key", "fuzz-target.crt"])
