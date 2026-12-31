@@ -107,6 +107,20 @@ def test_warning_fires_when_the_prober_is_started_by_name(tmp_path, words, expec
         assert f'PROFILE_ARGS="" ./lab.sh up --build {" ".join(words)}\n' in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (["mh-dovecot"], set()),
+        (["mh-dovecot", "mh-prober"], {"chaoslab-mh-prober"}),
+        (["--timeout", "10"], {"chaoslab-mh-prober"}),
+    ],
+    ids=["other-service", "with-prober", "flag-value"],
+)
+def test_naming_only_other_services_skips_the_warning(tmp_path, words, expected):
+    """282 review WR-08: that `up` does not start the prober, and its --build would not rebuild it."""
+    assert _warned(_run_up(tmp_path, "--profile multihost", OLD, *words)) == expected
+
+
 def test_up_build_skips_the_warning(tmp_path):
     result = _run_up(tmp_path, "--profile dnssec --profile multihost", OLD, "--build")
     assert _warned(result) == set()

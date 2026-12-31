@@ -403,12 +403,13 @@ _PROBER_STALE_CHECKS=("multihost:mh-prober" "dnssec:dnssec-prober")
 
 # _warn_if_prober_stale [the words after `up`]: a prober counts as chosen when its profile is
 # in PROFILE_ARGS or when it is named, because compose enables a named service's own profile.
+# Naming only other services starts no prober, so there is nothing to warn about then.
 _warn_if_prober_stale() {
   command -v docker >/dev/null 2>&1 || return 0
   command -v git >/dev/null 2>&1 || return 0
   command -v python3 >/dev/null 2>&1 || return 0
 
-  local entry profile service image created commit_ts repo_root
+  local entry profile service image created commit_ts repo_root word named=""
   # Derived from BASH_SOURCE, not from `..` of the CWD: the rest of this script
   # assumes it is run from the lab directory, but a warning that silently stops
   # working when it is not would be worse than no warning.
@@ -418,12 +419,19 @@ _warn_if_prober_stale() {
   commit_ts="$(git -C "${repo_root}" log -1 --format=%ct -- quirk/ 2>/dev/null)" || return 0
   [ -n "${commit_ts}" ] || return 0
 
+  # _up_services is the service list the `up` branch derived; `all` takes no service names.
+  for word in "$@"; do
+    if grep -Fxq -- "${word}" <<<"${_up_services:-}"; then named=1; fi
+  done
+
   for entry in "${_PROBER_STALE_CHECKS[@]}"; do
     profile="${entry%%:*}"
     service="${entry#*:}"
-    case "${PROFILE_ARGS}" in
-      *"${profile}"*) ;;
-      *) case " $* " in *" ${service} "*) ;; *) continue ;; esac ;;
+    case " $* " in
+      *" ${service} "*) ;;
+      *)
+        [ -z "${named}" ] || continue
+        case "${PROFILE_ARGS}" in *"${profile}"*) ;; *) continue ;; esac ;;
     esac
     image="${PROJECT_NAME}-${service}"
     created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || continue
