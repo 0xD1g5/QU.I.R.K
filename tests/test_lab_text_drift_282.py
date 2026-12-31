@@ -158,3 +158,17 @@ def test_grpc_binary_is_ignored_but_sources_are_not():
     assert _check_ignore("labs/grpc-tls/grpc-tls"), "the built binary is not gitignored"
     assert not _check_ignore("labs/grpc-tls/main.go"), "main.go must stay tracked"
     assert not _check_ignore("labs/grpc-tls/go.mod"), "go.mod must stay tracked"
+
+
+def test_every_lab_doc_gives_the_measured_snmp_confidence():
+    """The v2c vendor comes from the sysDescr text, so the scan reports medium, not high."""
+    docs = {
+        "readme": LAB_README,
+        "guide": REPO / "docs" / "chaos-lab.md",
+        "oracle": REPO / "quantum-chaos-enterprise-lab" / "expected_results_hwcompat.md",
+    }
+    for name, path in docs.items():
+        text = _read(path).replace("`", "")
+        found = re.findall(r"fingerprint_method=snmp,?\s+confidence=(\w+)", text)
+        assert found, "%s no longer states the SNMP confidence" % name
+        assert set(found) == {"medium"}, (name, found)

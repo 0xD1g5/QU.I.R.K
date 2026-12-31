@@ -958,7 +958,7 @@ table above carries measured finding TITLES, not just counts.
 
 **Phase 220 (2026-10-01, D-01R): .50 now runs moto, not MinIO, and is HIGH:1.** MinIO's images
 became unpullable from every channel, so the lab's S3 services run `motoserver/moto:5.2.3`
-(Apache-2.0) under their historical MinIO-era names. moto has no web console, so the second
+(Apache-2.0). They kept their MinIO-era names until Phase 282 renamed them. moto has no web console, so the second
 plaintext-HTTP HIGH (MinIO's :9001 console) is gone. :9001 now reads as an INFO "Informational
 protocol observation" before Phase 256; since then a closed port yields no finding, so :9001 and every
 other closed port in `ports_tls` add nothing to a count. The `.50` row above is a
@@ -1486,7 +1486,7 @@ layer. The openssl s_client fallback (D-03) was NOT needed.
 **Weak TLS profile note:** The grpc-tls service uses Go's default `tls.Config` — TLS 1.2+
 with ECDHE-RSA cipher suites. The hybrid ML-KEM key exchange (`X25519MLKEM768`) is a Go
 default from Go 1.24 on; Go keys that default (GODEBUG `tlsmlkem`) to the `go` directive of the
-main module (`labs/grpc-tls/go.mod`, now `go 1.25.0`), so it is the go.mod directive together
+main module (`labs/grpc-tls/go.mod`, now `go 1.26.0`), so it is the go.mod directive together
 with the Go 1.26 builder that determines it. The intentional weakness is the RSA-2048 key size (D-02
 quantum-vulnerable MEDIUM finding). There is no deliberately weak cipher config (unlike
 redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
@@ -1495,10 +1495,10 @@ redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
 ALPN ScanCommand but completes the TLS handshake and produces full cipher/cert findings.
 
 **Reference:** Scanner: sslyze direct TLS on port 39443. Lab image: built from
-`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.83.2, `go 1.25.0`). Config: `labs/grpc-tls/main.go`.
+`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.86.0, `go 1.26.0`). Config: `labs/grpc-tls/main.go`.
 Requirement: LAB-05.
 
-**Version and alert record (checked 2026-12-30, Phase 282):** `labs/grpc-tls/go.mod` pins `google.golang.org/grpc v1.83.2` and `go 1.25.0`; `tests/test_lab_text_drift_282.py` compares this text with go.mod. A read-only `gh api` query for Dependabot alerts on `labs/grpc-tls` listed nine alerts (grpc and `golang.org/x/net`), all `fixed` (`282-evidence/08-grpc-alerts.txt`). The service was rebuilt from that go.mod with `lab.sh up --build` and scanned once with the result above. The compiled `labs/grpc-tls/grpc-tls` binary in the source tree is an operator build, not a lab input, and is gitignored.
+**Version and alert record (checked 2026-12-31, Phase 282):** `labs/grpc-tls/go.mod` pins `google.golang.org/grpc v1.86.0` and `go 1.26.0`, the latest gRPC release on that date; `tests/test_lab_text_drift_282.py` compares this text with go.mod. A read-only `gh api` query for Dependabot alerts on `labs/grpc-tls` listed nine alerts (grpc and `golang.org/x/net`), all `fixed` (`282-evidence/08-grpc-alerts.txt`). The service was rebuilt from that go.mod with `lab.sh up --build` and scanned once with the result above. The compiled `labs/grpc-tls/grpc-tls` binary in the source tree is an operator build, not a lab input, and is gitignored.
 
 ---
 
@@ -1681,7 +1681,7 @@ The full run also lists these findings on `localhost:20143` from the generic TLS
 
 **Without `REQUESTS_CA_BUNDLE`** (run `no-ca-bundle`, `05-fuzz-no-ca.txt`) the fuzzer's HTTP request fails certificate verification (`CERTIFICATE_VERIFY_FAILED`), logs `Fuzz request failed (failure 1/3)` and records a `probe_skipped` INFO row. `alg_confusion` and `hsts_missing` are lost again, and `cipher_weak`, `tls_downgrade_accepted` and `http_creds` remain.
 
-The CA bundle also needs a leaf with an Authority Key Identifier: the front uses its own certificate (`certs/fuzz-target.crt`, made by `scripts/gen_lab_certs.sh`), because Python's strict X.509 check rejects the shared lab leaves, which have none.
+The CA bundle also needs a leaf with an Authority Key Identifier: the front uses its own certificate (`certs/fuzz-target.crt`, made by `scripts/gen_lab_certs.sh`), because Python's strict X.509 check rejects a leaf without one, and the shared lab leaves do not ask for it (some OpenSSL builds add it anyway).
 
 **Weak-target design:**
 - `GET /openapi.json` — minimal OpenAPI 3.0 spec with an `http://` server URL, a `bearerAuth` security scheme and global `security` (spec-level `http_creds` trigger); `/probe` documents 200 and 401. `/token` is deliberately not listed: a listed unauthenticated operation adds a MEDIUM "API operations without authentication" finding. Since Phase 266 the global `security` means the OpenAPI scanner does not report `/probe` as unauthenticated.

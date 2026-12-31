@@ -1,5 +1,5 @@
 # Phase 89 / LAB-05: Minimal gRPC TLS chaos-lab server.
-# CHAOS-05: FROM golang:1.26-alpine pinned (build-only stage satisfies the pin gate). go.mod pins grpc v1.83.2 and `go 1.25.0` (all nine Dependabot alerts for this module read `fixed` on 2026-12-30); the builder is 1.26 because 1.24 is out of upstream support.
+# CHAOS-05: FROM golang:1.26-alpine pinned (build-only stage satisfies the pin gate). go.mod pins grpc v1.86.0 and `go 1.26.0` (all nine Dependabot alerts for this module read `fixed` on 2026-12-30); the builder is 1.26 because 1.24 is out of upstream support.
 # Multi-stage build: builder compiles the binary; runtime stage uses minimal alpine.
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────

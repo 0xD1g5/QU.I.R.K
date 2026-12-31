@@ -16629,7 +16629,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 2. Confirm the section documents all three services: `hwcompat-ssh` (port 20221), `hwcompat-http` (port 20222), `hwcompat-snmp` (port 20223/UDP).
 3. Confirm the start command is exactly `PROFILE_ARGS="--profile hwcompat" ./lab.sh up`.
 4. Confirm the SNMP container is described as Net-SNMP on alpine:3.19 simulating Cisco IOS with community `public`.
-5. Confirm expected scanner findings include `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=high`.
+5. Confirm expected scanner findings include `vendor=Cisco`, `fingerprint_method=snmp`, `confidence=medium`.
 6. Navigate to **§1 Prerequisites** — confirm `pip install quirk-scanner[hw]` bullet is present.
 7. Navigate to **§5 Port Reference** — confirm rows for 20221, 20222, and 20223 are present.
 
@@ -16639,7 +16639,7 @@ revoke-sensor CLI, revoked_at on sensor_tokens.*
 - `grep -q 'PROFILE_ARGS=.*hwcompat.*lab.sh up' docs/chaos-lab.md` → 0 exit
 - `grep -q 'hwcompat-snmp' docs/chaos-lab.md` → 0 exit
 - `grep -q '20221' docs/chaos-lab.md && grep -q '20222' docs/chaos-lab.md && grep -q '20223' docs/chaos-lab.md` → all 0
-- `grep -q 'vendor=Cisco' docs/chaos-lab.md && grep -q 'fingerprint_method=snmp' docs/chaos-lab.md && grep -q 'confidence=high' docs/chaos-lab.md` → all 0
+- `grep -q 'vendor=Cisco' docs/chaos-lab.md && grep -q 'fingerprint_method=snmp' docs/chaos-lab.md && grep -q 'confidence=medium' docs/chaos-lab.md` → all 0
 - `grep -q 'cisco-ios' docs/chaos-lab.md` → non-zero (string must NOT exist)
 - `grep -q 'lab.sh up snmp' docs/chaos-lab.md` → non-zero (string must NOT exist)
 
@@ -47153,7 +47153,7 @@ cd .. && .venv/bin/python -m pytest -q -m "" tests/test_chaos_lab_config_example
 
 **Result:** - [x] PASS (2026-12-30 live on macOS Docker Desktop in Phase 282: S/MIME, the LDAPS example with --inventory-code-signing and the rebuilt gRPC image gave the rows above, the slow smime and grpc-tls idempotency cases passed, and all nine grpc Dependabot alerts read fixed through gh -- covered by `tests/test_chaos_lab_config_example_loads.py::test_every_full_guide_example_loads` and `tests/test_chaos_lab_config_example_loads.py::test_chaos_lab_core_example_loads_verbatim` and `tests/test_lab_text_drift_282.py::test_smime_text_carries_a_measured_result` and `tests/test_lab_text_drift_282.py::test_grpc_version_text_matches_go_mod` and `tests/test_lab_text_drift_282.py::test_grpc_binary_is_ignored_but_sources_are_not`)  - [ ] FAIL  - [ ] SKIP
 **Date:** 2026-12-30  **Tester:** Automated (Phase 282)
-**Notes:** Evidence files 08-smime, 08-ldaps, 08-grpc, 08-grpc-alerts and 08-slow. The compiled file labs/grpc-tls/grpc-tls is now gitignored and was not deleted.
+**Notes:** Evidence files 08-smime, 08-ldaps, 08-grpc, 08-grpc-alerts and 08-slow. The gRPC lab was rebuilt on grpc v1.86.0 on 2026-12-31 and gave the same rows (10-grpc-1.86, 10-slow-grpc). The compiled file labs/grpc-tls/grpc-tls is now gitignored and was not deleted.
 
 ### UAT-282-11: The storage-s3 profile uses the s3 and s3-seed service names
 
