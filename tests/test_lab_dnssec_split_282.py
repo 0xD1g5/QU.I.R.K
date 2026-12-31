@@ -405,6 +405,38 @@ def test_healthchecks_need_a_non_empty_answer():
         assert "dig +short" in test and "grep -q ." in test, name
 
 
+def test_child_healthcheck_fails_when_any_one_child_zone_is_missing(tmp_path):
+    """282 review IN-01: runs the real check command against a stub ``dig``."""
+    kind, command = _services()["dnssec-child"]["healthcheck"]["test"]
+    assert kind == "CMD-SHELL"
+    dig = tmp_path / "dig"
+    dig.write_text(  # like dig +short: exit 0 and no output on SERVFAIL
+        '#!/bin/sh\ncase "$*" in *" $DOWN.chaos.local "*) ;; *) echo "ns1. admin. 1 2 3 4 5" ;; esac\n'
+    )
+    dig.chmod(0o755)
+    codes = {}
+    for down in ("none", *CHILDREN):
+        env = {"PATH": f"{tmp_path}{os.pathsep}/usr/bin:/bin", "DOWN": down}
+        codes[down] = run_fork_safe(["/bin/sh", "-c", command.replace("$$", "$")], env=env).returncode
+    assert codes.pop("none") == 0
+    assert {down: code != 0 for down, code in codes.items()} == {c: True for c in CHILDREN}
+
+
+def test_starting_the_prober_by_name_brings_up_all_three_servers():
+    """282 review IN-03: follow depends_on, as compose does for ``up dnssec-prober``."""
+    services = _services()
+    seen: set[str] = set()
+    todo = ["dnssec-prober"]
+    while todo:
+        name = todo.pop()
+        for dep, cfg in (services[name].get("depends_on") or {}).items():
+            assert cfg["condition"] == "service_healthy", (name, dep)
+            if dep not in seen:
+                seen.add(dep)
+                todo.append(dep)
+    assert seen == {"dnssec-parent", "dnssec-child", "dnssec-resolver"}
+
+
 def test_addresses_agree_across_compose_configs_and_scan_config():
     resolver = (SPLIT / "resolver.conf").read_text(encoding="utf-8")
     assert f"server-addresses {{ {PARENT_IP}; }}" in resolver

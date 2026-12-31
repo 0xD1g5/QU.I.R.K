@@ -518,7 +518,7 @@ docker compose -p chaoslab --profile dnssec exec dnssec-prober quirk --config /s
 ```
 
 The prober mounts `dnssec-split-scan-config.yaml` and writes its report and database inside the container, never to
-`quirk-output`. The first `up` builds the prober image (about five minutes cold on a laptop). The image holds the scanner code, so run `up --build` after scanner changes; `lab.sh up` warns when the image is older than the newest commit under `quirk/`. The split zones live in
+`quirk-output`. The first `up` builds the prober image (about five minutes cold on a laptop). `./lab.sh up dnssec-prober` starts the three split servers with it. The image holds the scanner code, so run `up --build` after scanner changes; `lab.sh up` warns when the image is older than the newest commit under `quirk/`. The split zones live in
 `bind9-split/zones/`, signed by `bind9-split/generate-zones.sh`; they are separate from `bind9/zones/`, which stays as
 it was. The scan records the same five findings as the host scan, and every DNSSEC row has `ds_queried` equal to
 `10.90.0.10` (the parent) and `ns_queried` equal to `10.90.0.11` (the child); the oracle has the rows.

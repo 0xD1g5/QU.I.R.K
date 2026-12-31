@@ -964,7 +964,7 @@ services:
       - ./bind9-split/zones:/etc/bind/zones:ro
     healthcheck:
       # dig exits 0 on SERVFAIL, so require a non-empty answer
-      test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q . && dig +short @127.0.0.1 unsigned.chaos.local SOA | grep -q ."]
+      test: ["CMD-SHELL", "for z in weak safe broken unsigned; do dig +short @127.0.0.1 $$z.chaos.local SOA | grep -q . || exit 1; done"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -979,6 +979,13 @@ services:
     profiles: ["dnssec"]
     volumes:
       - ./bind9-split/resolver.conf:/etc/bind/named.conf:ro
+    # Its health check resolves weak.chaos.local through both servers, and `up dnssec-prober`
+    # reaches them only through here.
+    depends_on:
+      dnssec-parent:
+        condition: service_healthy
+      dnssec-child:
+        condition: service_healthy
     healthcheck:
       # dig exits 0 on SERVFAIL, so require a non-empty answer
       test: ["CMD-SHELL", "dig +short @127.0.0.1 weak.chaos.local SOA | grep -q ."]

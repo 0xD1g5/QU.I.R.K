@@ -88,6 +88,25 @@ def test_warning_names_each_stale_prober(tmp_path, profile_args, created, expect
     assert _warned(_run_up(tmp_path, profile_args, created)) == expected
 
 
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (["dnssec-prober"], {"chaoslab-dnssec-prober"}),
+        (["mh-prober"], {"chaoslab-mh-prober"}),
+        (["bind9-dnssec", "dnssec-prober"], {"chaoslab-dnssec-prober"}),
+        (["dnssec-parent"], set()),
+        ([], set()),
+    ],
+    ids=["dnssec-prober", "mh-prober", "two-words", "other-service", "no-word"],
+)
+def test_warning_fires_when_the_prober_is_started_by_name(tmp_path, words, expected):
+    """282 review IN-03: a service name enables its own profile, so PROFILE_ARGS can be empty."""
+    result = _run_up(tmp_path, "", OLD, *words)
+    assert _warned(result) == expected
+    if expected:  # the printed rebuild command must reach the same services
+        assert f'PROFILE_ARGS="" ./lab.sh up --build {" ".join(words)}\n' in result.stderr
+
+
 def test_up_build_skips_the_warning(tmp_path):
     result = _run_up(tmp_path, "--profile dnssec --profile multihost", OLD, "--build")
     assert _warned(result) == set()

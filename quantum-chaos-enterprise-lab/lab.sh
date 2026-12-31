@@ -399,6 +399,8 @@ PY
 # Each entry is profile:service.
 _PROBER_STALE_CHECKS=("multihost:mh-prober" "dnssec:dnssec-prober")
 
+# _warn_if_prober_stale [the words after `up`]: a prober counts as chosen when its profile is
+# in PROFILE_ARGS or when it is named, because compose enables a named service's own profile.
 _warn_if_prober_stale() {
   command -v docker >/dev/null 2>&1 || return 0
   command -v git >/dev/null 2>&1 || return 0
@@ -417,16 +419,19 @@ _warn_if_prober_stale() {
   for entry in "${_PROBER_STALE_CHECKS[@]}"; do
     profile="${entry%%:*}"
     service="${entry#*:}"
-    case "${PROFILE_ARGS}" in *"${profile}"*) ;; *) continue ;; esac
+    case "${PROFILE_ARGS}" in
+      *"${profile}"*) ;;
+      *) case " $* " in *" ${service} "*) ;; *) continue ;; esac ;;
+    esac
     image="${PROJECT_NAME}-${service}"
     created="$(docker image inspect -f '{{.Created}}' "${image}" 2>/dev/null)" || continue
     [ -n "${created}" ] || continue
-    _warn_one_prober "${image}" "${created}" "${commit_ts}"
+    _warn_one_prober "${image}" "${created}" "${commit_ts}" "$*"
   done
 }
 
 _warn_one_prober() {
-  local image="$1" created="$2" commit_ts="$3"
+  local image="$1" created="$2" commit_ts="$3" words="$4"
 
   # Date math in python3 rather than `date`: the -j/-f vs -d split between
   # macOS and GNU makes portable epoch conversion in shell genuinely awkward,
@@ -447,7 +452,7 @@ sys.exit(0 if built < float(sys.argv[2]) else 1)
     echo "    model was current when it was built -- silently, exit 0, no warning in" >&2
     echo "    the scan itself. Check the 'Scoring model' / 'Scanner build' rows in the" >&2
     echo "    scan summary, and rebuild with:" >&2
-    echo "      PROFILE_ARGS=\"${PROFILE_ARGS}\" ./lab.sh up --build" >&2
+    echo "      PROFILE_ARGS=\"${PROFILE_ARGS}\" ./lab.sh up --build${words:+ ${words}}" >&2
   fi
 }
 
@@ -501,7 +506,7 @@ case "${cmd}" in
     # Warn BEFORE starting, so the operator can re-run with --build rather than
     # discover it after a scan has already produced a plausible wrong number.
     # Skipped when --build was passed, since that rebuild resolves it.
-    case " $* " in *" --build "*) ;; *) _warn_if_prober_stale ;; esac
+    case " $* " in *" --build "*) ;; *) _warn_if_prober_stale "$@" ;; esac
     echo "🚀 Starting lab: project=${PROJECT_NAME} file=${COMPOSE_FILE} profiles='${PROFILE_ARGS}'"
     # samba-dc is the kerberos profile's KDC service, started by name.
     case " ${PROFILE_ARGS} $* " in *kerberos*|*" samba-dc "*) _kdc_remap_notice ;; esac
