@@ -339,3 +339,157 @@ def test_failed_mode_fix_warns_and_does_not_stop_the_lab(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "sudo chown" in result.stderr and "kafka.key" in result.stderr
     assert _mode(tmp_lab, "broker", "kafka") == 0o640
+
+
+# --- Phase 282 ORACLE-03 / D-07: the step-ca set renews once expired ------------
+
+_STEPCA_FILES = (
+    "root_ca.crt",
+    "intermediate_ca.crt",
+    "mtls-stepca.crt",
+    "mtls-stepca.key",
+    "mtls-stepca-fullchain.crt",
+    "client1.crt",
+    "client1.key",
+    "client1-chain.crt",
+    "ca-bundle.crt",
+)
+
+
+def _run_gen(lab: Path) -> subprocess.CompletedProcess:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LAB_CERT_ROOT", "LAB_SAML_CERT_DIR")
+    }
+    return run_fork_safe(
+        [shutil.which("bash"), str(lab / "scripts" / "gen_lab_certs.sh")], env=env, timeout=120
+    )
+
+
+@pytest.fixture(scope="module")
+def generated_lab(tmp_path_factory) -> Path:
+    """One generated lab; each test works on its own copy of it."""
+    lab = copy_lab(tmp_path_factory.mktemp("stepca-base"))
+    result = _run_gen(lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return lab
+
+
+@pytest.fixture
+def stepca_lab(generated_lab, tmp_path) -> Path:
+    shutil.copytree(generated_lab.parent, tmp_path / "copy", symlinks=True)
+    return tmp_path / "copy" / generated_lab.name
+
+
+def _stepca(lab: Path) -> Path:
+    return lab / "certs" / "stepca"
+
+
+def _stepca_hashes(lab: Path) -> dict[str, str]:
+    return {
+        name: hashlib.sha256((_stepca(lab) / name).read_bytes()).hexdigest()
+        for name in _STEPCA_FILES
+    }
+
+
+def _self_signed(key_path: Path, *, expired: bool) -> bytes:
+    """A self-signed cert for the key at key_path (libressl-proof: built in Python)."""
+    import datetime
+
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mtls-stepca.chaos.local")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start, end = (
+        (now - datetime.timedelta(days=3), now - datetime.timedelta(days=1))
+        if expired
+        else (now - datetime.timedelta(hours=1), now + datetime.timedelta(days=30))
+    )
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(start)
+        .not_valid_after(end)
+        .sign(key, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def _leaf_is_valid(lab: Path) -> bool:
+    crt = _stepca(lab) / "mtls-stepca.crt"
+    check = run_fork_safe(
+        [shutil.which("openssl"), "x509", "-in", str(crt), "-noout", "-checkend", "0"], timeout=30
+    )
+    return check.returncode == 0
+
+
+def test_expired_stepca_leaf_replaces_the_whole_set(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=True)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+    assert not _leaf_is_valid(stepca_lab)
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = _stepca_hashes(stepca_lab)
+    assert _leaf_is_valid(stepca_lab)
+    assert all(after[name] != before[name] for name in _STEPCA_FILES), {
+        n: after[n] == before[n] for n in _STEPCA_FILES
+    }
+    assert "expired" in (result.stdout + result.stderr)
+
+
+def test_valid_issued_stepca_leaf_is_left_alone(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    pem = _self_signed(stepca / "mtls-stepca.key", expired=False)
+    (stepca / "mtls-stepca.crt").write_bytes(pem)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(pem)
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _stepca_hashes(stepca_lab) == before
+
+
+def test_missing_stepca_leaf_with_key_present_regenerates_the_set(stepca_lab):
+    stepca = _stepca(stepca_lab)
+    (stepca / "mtls-stepca.crt").unlink()
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (stepca / "mtls-stepca.crt").is_file()
+    assert _leaf_is_valid(stepca_lab)
+
+
+@pytest.mark.parametrize("served", ["mtls-stepca.crt", "mtls-stepca-fullchain.crt"])
+def test_unexpired_cert_for_another_key_regenerates_the_set(stepca_lab, served):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    stepca = _stepca(stepca_lab)
+    other = ec.generate_private_key(ec.SECP256R1())
+    other_key = stepca_lab.parent / "other.key"
+    other_key.write_bytes(
+        other.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    pem = _self_signed(other_key, expired=False)
+    own = _self_signed(stepca / "mtls-stepca.key", expired=False)
+    (stepca / "mtls-stepca.crt").write_bytes(pem if served == "mtls-stepca.crt" else own)
+    (stepca / "mtls-stepca-fullchain.crt").write_bytes(
+        pem if served == "mtls-stepca-fullchain.crt" else own
+    )
+    before = _stepca_hashes(stepca_lab)
+    result = _run_gen(stepca_lab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = _stepca_hashes(stepca_lab)
+    assert after["mtls-stepca.crt"] != before["mtls-stepca.crt"] or served == "mtls-stepca-fullchain.crt"
+    assert after["mtls-stepca-fullchain.crt"] != before["mtls-stepca-fullchain.crt"]
+    assert after["mtls-stepca.key"] != before["mtls-stepca.key"]

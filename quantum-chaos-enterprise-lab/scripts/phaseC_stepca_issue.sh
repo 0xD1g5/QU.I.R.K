@@ -26,7 +26,7 @@ Options:
 
 Notes:
   - Gateway restart uses:
-      docker compose -p <project> --profile identity --profile pki up -d --force-recreate mtls-stepca-gateway
+      docker compose -p <project> --profile pki up -d --force-recreate mtls-stepca-gateway
 USAGE
 }
 
@@ -47,9 +47,20 @@ if [[ "${ROTATE_LOOP}" -eq 1 && "${ROTATE_EVERY_MINUTES}" -le 0 ]]; then
 fi
 
 issue_once() {
-  local STEPCA_CONTAINER="chaoslab-step-ca-1"
-  local OUT_DIR="certs/stepca"
-  local TMP_DIR="${OUT_DIR}/_tmp"
+  local STEPCA_CONTAINER="${PROJECT_NAME}-step-ca-1"
+  OUT_DIR="certs/stepca"  # not local: the EXIT trap reads TMP_DIR
+  TMP_DIR="${OUT_DIR}/_tmp"
+
+  # Remove the named temp files, then the directory itself (no recursive delete).
+  # Runs on every exit so a failed run does not leave the decrypted CA key behind.
+  cleanup_tmp() {
+    rm -f "$TMP_DIR/intermediate_ca.crt" "$TMP_DIR/intermediate_ca_key" "$TMP_DIR/password" \
+      "$TMP_DIR/intermediate_ca_key_plain" "$TMP_DIR/server.key" "$TMP_DIR/server.csr" \
+      "$TMP_DIR/server.ext" "$TMP_DIR/intermediate_ca.srl" "$TMP_DIR/client1.key" \
+      "$TMP_DIR/client1.csr" "$TMP_DIR/client1.ext" || true
+    rmdir "$TMP_DIR" 2>/dev/null || true
+  }
+  trap cleanup_tmp EXIT
 
   mkdir -p "$OUT_DIR" "$TMP_DIR"
   echo "==> Output directory: $OUT_DIR"
@@ -126,16 +137,13 @@ EOT
     "$OUT_DIR/client1.crt" "$OUT_DIR/client1.key" "$OUT_DIR/client1-chain.crt" "$OUT_DIR/ca-bundle.crt"
 
   echo "==> Cleaning temp secrets..."
-  rm -f "$TMP_DIR/intermediate_ca_key" "$TMP_DIR/password" "$TMP_DIR/intermediate_ca_key_plain" \
-    "$TMP_DIR/server.key" "$TMP_DIR/server.csr" "$TMP_DIR/server.ext" "$TMP_DIR/intermediate_ca.srl" \
-    "$TMP_DIR/client1.key" "$TMP_DIR/client1.csr" "$TMP_DIR/client1.ext" "$TMP_DIR/intermediate_ca.srl" || true
-  rmdir "$TMP_DIR" 2>/dev/null || true
+  cleanup_tmp
 }
 
 restart_gateway_and_verify() {
   if [[ "${RECREATE_GATEWAY}" -eq 1 ]]; then
     echo "==> Restarting Phase C gateway (mtls-stepca-gateway) to pick up new certs..."
-    docker compose -p "${PROJECT_NAME}" --profile identity --profile pki up -d --force-recreate mtls-stepca-gateway
+    docker compose -p "${PROJECT_NAME}" --profile pki up -d --force-recreate mtls-stepca-gateway
 
     echo "==> Served cert dates/serial:"
     openssl s_client -connect 127.0.0.1:17443 -servername mtls-stepca.chaos.local </dev/null 2>/dev/null \

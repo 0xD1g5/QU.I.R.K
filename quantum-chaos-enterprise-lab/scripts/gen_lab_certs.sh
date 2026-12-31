@@ -18,8 +18,10 @@
 # An openssl failure prints openssl's own error and exits non-zero.
 #
 # The lab CA is CN=ChaosLab-RootCA (D-21). The step-ca set is a placeholder
-# written only when mtls-stepca.key is absent; scripts/phaseC_stepca_issue.sh
-# replaces it from a live step-ca and is never overwritten here.
+# written when mtls-stepca.key is absent. scripts/phaseC_stepca_issue.sh
+# replaces it from a live step-ca with 24-hour certs; a valid set (issued or
+# placeholder) is kept here, and the whole set is replaced once the served leaf
+# has expired, is missing, or does not match its key (Phase 282 D-07).
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -291,8 +293,21 @@ if ! { [[ -f "$SAML_DIR/server.key" && -f "$SAML_DIR/server.crt" ]] \
   place 644 "$TMP/saml.key" "$SAML_DIR/server.key" "$TMP/saml.crt" "$SAML_DIR/server.crt"
 fi
 
-# --- (8) step-ca placeholder set (only when absent) -----------------------
+# --- (8) step-ca placeholder set (absent, expired or mismatched) ----------
+STEPCA_WHY=""
 if [[ ! -f "$STEPCA/mtls-stepca.key" ]]; then
+  STEPCA_WHY="absent"
+elif [[ ! -f "$STEPCA/mtls-stepca.crt" ]]; then
+  STEPCA_WHY="leaf certificate missing"
+elif ! openssl x509 -in "$STEPCA/mtls-stepca.crt" -noout -checkend 0 >/dev/null 2>&1; then
+  STEPCA_WHY="leaf certificate expired or unreadable"
+elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca.crt"; then
+  STEPCA_WHY="leaf certificate does not match mtls-stepca.key"
+elif ! keymatch "$STEPCA/mtls-stepca.key" "$STEPCA/mtls-stepca-fullchain.crt"; then
+  STEPCA_WHY="mtls-stepca-fullchain.crt missing or does not match mtls-stepca.key"
+fi
+if [[ -n "$STEPCA_WHY" ]]; then
+  echo "🔐 Replacing the step-ca set: $STEPCA_WHY"
   say "step-ca placeholder set (replace with scripts/phaseC_stepca_issue.sh)"
   # Built whole in $TMP/stepca, then moved in with mtls-stepca.key last: that
   # file is the "set exists" marker, so an interrupted run regenerates.
@@ -323,6 +338,9 @@ if [[ ! -f "$STEPCA/mtls-stepca.key" ]]; then
   cat "$SS/client1.crt" "$SS/intermediate_ca.crt" > "$SS/client1-chain.crt"
   cat "$SS/root_ca.crt" "$SS/intermediate_ca.crt" > "$SS/ca-bundle.crt"
   chmod 644 "$SS"/*.key "$SS"/*.crt
+  # The key is the "set exists" marker. Remove the old one just before the new
+  # set lands, so an interrupted replacement cannot leave an old key that hides it.
+  rm -f "$STEPCA/mtls-stepca.key"
   for f in "$SS"/*; do
     [[ "$(basename "$f")" == mtls-stepca.key ]] || mv -f "$f" "$STEPCA/"
   done
