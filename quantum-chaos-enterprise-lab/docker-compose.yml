@@ -994,10 +994,10 @@ services:
 
   # ===========================================================================================
   # PHASE 28 — OBJECT STORAGE PROFILE (profile: storage-s3)
-  # S3-compatible local server (moto since Phase 220 D-01R; MinIO before) for STOR-01 validation. Distinct from "storage" profile
-  # (which already serves vault/localstack-kms/pgcrypto from earlier phases).
+  # S3-compatible local server (moto since Phase 220 D-01R; MinIO before) for STOR-01 validation.
+  # The old "storage" profile no longer exists; vault, localstack-kms and pgcrypto have their own profiles.
   # ===========================================================================================
-  minio:
+  s3:
     # Phase 220 (2026-10-01, D-01R): this service runs moto, NOT MinIO.
     # History: MinIO withdrew its server and mc client images from Docker Hub (404, verified
     # 2026-09-13); the quay.io mirror then started refusing anonymous pulls (401, measured
@@ -1009,10 +1009,9 @@ services:
     # only three S3 behaviours (list_buckets, get_bucket_encryption, and the
     # ServerSideEncryptionConfigurationNotFoundError for an unencrypted bucket, see
     # quirk/scanner/aws_connector.py), all verified live against moto 5.2.3.
-    # The service names (`minio`, `minio-seed`, `mh-storage-archive`, `mh-storage-seed`),
-    # the `minio` hostname and the minioadmin/minioadmin credentials are KEPT as historical
-    # names to bound the blast radius; the rename is a pending todo
-    # (261001-rename-chaos-lab-minio-services-to-s3.md). MinIO's :9001 console is gone.
+    # Phase 282 (2026-12, ORACLE-09): the services were renamed from `minio` and `minio-seed`
+    # to `s3` and `s3-seed`, the hostname is `s3`, and the credentials are labaccess/labsecret.
+    # `mh-storage-archive` and `mh-storage-seed` keep their names. MinIO's :9001 console is gone.
     # moto keeps state in memory, so the seed re-runs on every `up`.
     # If Docker Hub ever refuses this image too, Phase 220 D-04's checkable
     # registry-refusal skip (tests/chaos_registry_probe.py +
@@ -1031,18 +1030,18 @@ services:
       retries: 10
       start_period: 10s
 
-  minio-seed:
-    # moto, not MinIO's mc client -- see the `minio` service's comment above (D-01R).
+  s3-seed:
+    # moto, not MinIO's mc client -- see the `s3` service's comment above (D-01R).
     # The seed runs boto3 from the same moto image.
     image: motoserver/moto:5.2.3
     profiles: ["storage-s3"]
     restart: "no"
     depends_on:
-      minio:
+      s3:
         condition: service_healthy
     volumes:
       - ./storage/s3-seed.py:/s3-seed.py:ro
-    entrypoint: ["python", "/s3-seed.py", "http://minio:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"]
+    entrypoint: ["python", "/s3-seed.py", "http://s3:9000", "encrypted-bucket:sse", "unencrypted-bucket:plain"]
 
   # ===========================================================================================
   # PHASE 32 — EMAIL CHAOS LAB (profile: email)
@@ -1736,8 +1735,8 @@ services:
         ipv4_address: "10.80.0.41"
 
   mh-storage-archive:
-    # moto, NOT MinIO -- see the `minio` service's comment above (Phase 220 D-01R) for the
-    # history and why the MinIO-era names and minioadmin creds are kept. MinIO's :9001
+    # moto, NOT MinIO -- see the `s3` service's comment above (Phase 220 D-01R) for the
+    # history; Phase 282 renamed the storage-s3 services and credentials. MinIO's :9001
     # console no longer exists, so this host has one plaintext-HTTP listener (:9000).
     image: motoserver/moto:5.2.3
     profiles: ["multihost"]
@@ -1756,7 +1755,7 @@ services:
         ipv4_address: "10.80.0.50"
 
   mh-storage-seed:
-    # moto + boto3 seed -- see the `minio` service's comment above (D-01R).
+    # moto + boto3 seed -- see the `s3` service's comment above (D-01R).
     image: motoserver/moto:5.2.3
     profiles: ["multihost"]
     restart: "no"
@@ -2269,12 +2268,12 @@ services:
     cap_add:
       - NET_RAW
     environment:
-      # The S3 lab's credentials (minioadmin: historical MinIO-era names, now served by moto,
-      # Phase 220 D-01R). The S3 connector reads these from the environment; without them
+      # The S3 lab's credentials (labaccess / labsecret, throwaway lab values served by moto;
+      # renamed from the MinIO-era pair in Phase 282). The S3 connector reads these from the environment; without them
       # `aws_endpoint_url` alone cannot enumerate buckets, Data at Rest stays UNASSESSED, and the
       # readiness score is flatteringly high for the wrong reason.
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ACCESS_KEY_ID: labaccess
+      AWS_SECRET_ACCESS_KEY: labsecret
       AWS_DEFAULT_REGION: us-east-1
     volumes:
       # Bind-mounted so the scan's SQLite DB survives on the host and `quirk serve` can read it.

@@ -986,7 +986,7 @@ resolver, and a connector aimed at a host that cannot answer yields silence or a
 
 ## Profile: storage-s3
 
-*S3-compatible server: moto (`motoserver/moto:5.2.3`, Apache-2.0) since Phase 220 D-01R, MinIO before. The `minio`/`minio-seed` service names and `minioadmin` creds are historical. `storage/s3-seed.py` (boto3) creates `encrypted-bucket` (SSE-S3) + `unencrypted-bucket` (no SSE) for STOR-01. MinIO's :9001 console is gone, so the profile publishes 29000 only.*
+*S3-compatible server: moto (`motoserver/moto:5.2.3`, Apache-2.0) since Phase 220 D-01R, MinIO before. Renamed 2026-12 (Phase 282): the services were `minio` and `minio-seed` and the credentials `minioadmin`; they are now `s3`, `s3-seed`, `labaccess` and `labsecret`. `storage/s3-seed.py` (boto3) creates `encrypted-bucket` (SSE-S3) + `unencrypted-bucket` (no SSE) for STOR-01. MinIO's :9001 console is gone, so the profile publishes 29000 only.*
 
 ```bash
 PROFILE_ARGS="--profile storage-s3" ./lab.sh up
@@ -994,8 +994,8 @@ PROFILE_ARGS="--profile storage-s3" ./lab.sh up
 
 | Port | Service | Provider | Expected protocol | Encryption Mode | Public Access | KMS Key | Versioning | Expected condition / tag | Notes |
 |-----:|---------|----------|-------------------|-----------------|---------------|---------|------------|--------------------------|-------|
-| 29000 | minio (encrypted-bucket) | moto (S3 API) | S3 | SSE-S3 (AES256) | private | S3-managed | n/a | (no finding) → `protocol=S3, service_detail=S3/sse-s3` | aws_connector.py L257 |
-| 29000 | minio (unencrypted-bucket) | moto (S3 API) | S3 | none | private | none | n/a | `protocol=S3, service_detail=S3/unencrypted` (HIGH) | aws_connector.py L252,263,268 |
+| 29000 | s3 (encrypted-bucket) | moto (S3 API) | S3 | SSE-S3 (AES256) | private | S3-managed | n/a | (no finding) → `protocol=S3, service_detail=S3/sse-s3` | aws_connector.py L257 |
+| 29000 | s3 (unencrypted-bucket) | moto (S3 API) | S3 | none | private | none | n/a | `protocol=S3, service_detail=S3/unencrypted` (HIGH) | aws_connector.py L252,263,268 |
 
 **Reference:** Scanner: `quirk/scanner/aws_connector.py`. Evidence keys: `dar_storage_unencrypted_count`, `dar_storage_aws_managed_count`, `dar_storage_unencrypted_ratio`. Detail in `labs/storage/expected_results.md`.
 

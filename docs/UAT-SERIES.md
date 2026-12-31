@@ -2432,8 +2432,9 @@ All of these services show status `Up` or `running`:
 > Added Phase 28 (2026-04-25): STOR-01 — validate `_scan_s3_encryption` against the chaos lab's S3 buckets. Tests S3 severity ladder (HIGH unencrypted, no finding SSE-S3) and dar_storage_* evidence counters.
 >
 > Updated Phase 220 (2026-10-01): the lab's S3 server was MinIO until Phase 220 replaced it with `motoserver/moto:5.2.3` (D-01R; the MinIO images were withdrawn from every registry). The endpoint (`:29000`), the `minio` service name and the `minioadmin` credentials are unchanged, and the scanner verdict was re-observed against moto (`220-diag/MOTO-PROOF.md`). The seed script is now `storage/s3-seed.py`; `storage/minio-seed.sh` was deleted. Result line unchanged.
+> Updated Phase 282 (2026-12-30): the `minio` and `minio-seed` services are now `s3` and `s3-seed` and the credentials are `labaccess` / `labsecret` (ORACLE-09). Steps below use the new names. Result line unchanged.
 
-**Prerequisites:** Docker installed; `quantum-chaos-enterprise-lab/storage/s3-seed.py` present (run by the `minio-seed` compose service); Phase 28 complete.
+**Prerequisites:** Docker installed; `quantum-chaos-enterprise-lab/storage/s3-seed.py` present (run by the `s3-seed` compose service); Phase 28 complete.
 
 **Steps:**
 1. Start the storage-s3 profile (moto S3 server + seed):
@@ -2448,10 +2449,10 @@ All of these services show status `Up` or `running`:
      aws_region: us-east-1
      aws_endpoint_url: http://localhost:29000
    ```
-4. Set the lab's S3 test credentials (the lab keeps the `minioadmin` values):
+4. Set the lab's S3 test credentials (the lab uses `labaccess` / `labsecret`):
    ```bash
-   export AWS_ACCESS_KEY_ID=minioadmin
-   export AWS_SECRET_ACCESS_KEY=minioadmin
+   export AWS_ACCESS_KEY_ID=labaccess
+   export AWS_SECRET_ACCESS_KEY=labsecret
    ```
 5. Run `quirk --config test_lab.yaml`
 6. Inspect output for `protocol=S3` rows.

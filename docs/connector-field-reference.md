@@ -153,8 +153,8 @@ Credentials come from the **environment**, not the form. Export before launching
 running the CLI:
 
 ```bash
-export AWS_ACCESS_KEY_ID=minioadmin
-export AWS_SECRET_ACCESS_KEY=minioadmin
+export AWS_ACCESS_KEY_ID=labaccess
+export AWS_SECRET_ACCESS_KEY=labsecret
 ```
 
 Omitting the endpoint URL when scanning the lab's S3 server drops the **entire Data at Rest domain**

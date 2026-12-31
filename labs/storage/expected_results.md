@@ -6,14 +6,14 @@
 
 ## Lab Setup
 
-Boot the S3 chaos profile (the `minio` service name is historical; it runs moto):
+Boot the S3 chaos profile (the service is `s3`; it runs moto):
 
 ```sh
 cd quantum-chaos-enterprise-lab
 docker compose --profile storage-s3 up -d
 ```
 
-The `minio-seed` init container runs `quantum-chaos-enterprise-lab/storage/s3-seed.py` (boto3) and creates two buckets:
+The `s3-seed` init container runs `quantum-chaos-enterprise-lab/storage/s3-seed.py` (boto3) and creates two buckets:
 
 | Bucket               | Encryption  | Expected Finding         |
 |----------------------|-------------|--------------------------|
@@ -31,11 +31,11 @@ connectors:
   aws_endpoint_url: http://localhost:29000
 ```
 
-Set ambient AWS credentials to the lab's test creds (historical MinIO-era values, accepted by moto):
+Set ambient AWS credentials to the lab's test creds (throwaway values; Renamed 2026-12: services `minio` and `minio-seed` are now `s3` and `s3-seed`, and the credentials `minioadmin` / `minioadmin` are now `labaccess` / `labsecret` Phase 282):
 
 ```sh
-export AWS_ACCESS_KEY_ID=minioadmin
-export AWS_SECRET_ACCESS_KEY=minioadmin
+export AWS_ACCESS_KEY_ID=labaccess
+export AWS_SECRET_ACCESS_KEY=labsecret
 ```
 
 These must be in the environment of the process that scans (for the dashboard, the shell that started

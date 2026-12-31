@@ -694,7 +694,7 @@ def _build_storage_lab_endpoints() -> list[CryptoEndpoint]:
 
 
 def _build_storage_s3_lab_endpoints() -> list[CryptoEndpoint]:
-    """storage-s3 profile — MinIO S3 (port 29000), unencrypted bucket.
+    """storage-s3 profile — moto S3 (port 29000), unencrypted bucket.
 
     Sourced from expected_results_v3.md storage-s3 section. S3 is in
     DAR_SKIP_PROTOCOLS — Pass 2/3 skip. Real unencrypted-bucket observation:
