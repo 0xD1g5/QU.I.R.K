@@ -1239,7 +1239,7 @@ docker compose --profile smime up -d && sleep 10
 quirk --config config.yaml
 ```
 
-**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. The titles are derived from the scanner source; the live profile was not re-run for Phase 256 (unverified-live). The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
+**Expected:** SMIME scanner records **2 endpoint rows rated HIGH** (alice, bob) and **no row for carol**. Since Phase 256 each row is one HIGH finding on both surfaces (the report and `findings-*.json`, and the dashboard Findings and Identity pages), from the shared identity evaluator; the finding names the user's distinguished name (sanitised), which appears in client deliverables. Measured live 2026-12-30 (Phase 282, `282-evidence/08-smime.txt`): alice HIGH "S/MIME certificate uses a weak signature hash" (sha1, RSA-1024), bob HIGH "S/MIME certificate uses undersized RSA key" (RSA-1024, sha256 signature), carol no row. A config that also lists 38900 in `ports_tls` gets one extra INFO "Informational protocol observation" from the TLS probe of the plaintext LDAP port. The rows count toward the Identity scoring domain and appear in the CBOM. **No IMAP traffic, no mailbox access** (privacy invariant, enforced by SMIME-08 AST gate in Plan 79-04). Idempotent — re-running `PROFILE_ARGS="--profile smime" ./lab.sh up` must not produce duplicate LDIF entries; the seed sidecar uses `ldapadd -c` and explicitly swallows exit code 68 (`LDAP_ALREADY_EXISTS`) on subsequent runs.
 
 **Ports:** `38900/tcp` (LDAP) — chosen to avoid 636 (`ldaps` profile) and 389 (`kerberos`/samba-DC profile). LDAPS (38901) intentionally **not** exposed in Phase 79; deferred to Phase 82.
 
@@ -1466,6 +1466,7 @@ PROFILE_ARGS="--profile grpc-tls" ./lab.sh up
 | Port | Service | Expected protocol | Expected condition / tag | Notes |
 |-----:|---------|-------------------|--------------------------|-------|
 | 39443 | grpc-tls | TLS direct | `cert_subject=CN=grpc-tls.chaos.local, key_size=2048`; risk: "RSA-2048 certificate (quantum-vulnerable)" (MEDIUM, TLS-02) | sslyze CERTIFICATE_INFO |
+| 39443 | grpc-tls | TLS direct, self-signed | risk: "TLS certificate is self-signed" (HIGH); subject and issuer are both `CN=grpc-tls.chaos.local` | Measured 2026-12-30 (Phase 282, `282-evidence/08-grpc.txt`): the scan gives this HIGH and the MEDIUM RSA row above, and no other finding |
 | 39443 | grpc-tls | TLS 1.2 ciphers | `accepted_ciphers=[TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256]` — Go TLS defaults (ECDHE-RSA, forward secrecy) | Informational — no HIGH weak-cipher finding (Go's TLS 1.2 defaults are modern) |
 | 39443 | grpc-tls | TLS 1.3 ciphers | `accepted_ciphers=[TLS_CHACHA20_POLY1305_SHA256, TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256]` | Informational |
 | 39443 | grpc-tls | TLS 1.3 key-exchange group | `negotiated_group=X25519MLKEM768`; second endpoint row `cipher_suite="X25519MLKEM768"`, `service_detail="pqc-hybrid-detected\|group=X25519MLKEM768"` (host OpenSSL >= 3.5 required; `capability_ok=True`). Evidence counter `pqc_hybrid_endpoint_count = 1`; CBOM gains an `X25519MLKEM768` cryptographic-asset component | Informational — a PQC-hybrid positive, no new finding (finding list unchanged: self-signed HIGH + RSA-2048 MEDIUM) |
@@ -1477,6 +1478,7 @@ The ALPN constraint does NOT prevent sslyze cipher/cert enumeration at the TLS r
 layer. The openssl s_client fallback (D-03) was NOT needed.
 
 **Expected findings summary:**
+- Self-signed certificate — HIGH (measured 2026-12-30, Phase 282)
 - RSA-2048 cert (quantum-vulnerable) — MEDIUM (TLS-02)
 - TLS cipher suites — informational (Go TLS defaults are ECDHE-RSA + PFS; no HIGH finding)
 - PQC-hybrid key exchange detected (`X25519MLKEM768`, `pqc_hybrid_endpoint_count = 1`) — measured with QUIRK against the rebuilt image on 2026-11-04 (before the bump, the pre-bump Go 1.23 build negotiated plain `X25519` and `pqc_hybrid_endpoint_count = 0`)
@@ -1484,7 +1486,7 @@ layer. The openssl s_client fallback (D-03) was NOT needed.
 **Weak TLS profile note:** The grpc-tls service uses Go's default `tls.Config` — TLS 1.2+
 with ECDHE-RSA cipher suites. The hybrid ML-KEM key exchange (`X25519MLKEM768`) is a Go
 default from Go 1.24 on; Go keys that default (GODEBUG `tlsmlkem`) to the `go` directive of the
-main module (`labs/grpc-tls/go.mod`, now `go 1.24.0`), so it is the go.mod directive together
+main module (`labs/grpc-tls/go.mod`, now `go 1.25.0`), so it is the go.mod directive together
 with the Go 1.26 builder that determines it. The intentional weakness is the RSA-2048 key size (D-02
 quantum-vulnerable MEDIUM finding). There is no deliberately weak cipher config (unlike
 redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
@@ -1493,8 +1495,10 @@ redis-tls / kafka-tls which force RSA-KX AES-CBC ciphers).
 ALPN ScanCommand but completes the TLS handshake and produces full cipher/cert findings.
 
 **Reference:** Scanner: sslyze direct TLS on port 39443. Lab image: built from
-`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.79.3, `go 1.24.0`). Config: `labs/grpc-tls/main.go`.
+`labs/grpc-tls/Dockerfile` (FROM golang:1.26-alpine, grpc-go v1.83.2, `go 1.25.0`). Config: `labs/grpc-tls/main.go`.
 Requirement: LAB-05.
+
+**Version and alert record (checked 2026-12-30, Phase 282):** `labs/grpc-tls/go.mod` pins `google.golang.org/grpc v1.83.2` and `go 1.25.0`; `tests/test_lab_text_drift_282.py` compares this text with go.mod. A read-only `gh api` query for Dependabot alerts on `labs/grpc-tls` listed nine alerts (grpc and `golang.org/x/net`), all `fixed` (`282-evidence/08-grpc-alerts.txt`). The service was rebuilt from that go.mod with `lab.sh up --build` and scanned once with the result above. The compiled `labs/grpc-tls/grpc-tls` binary in the source tree is an operator build, not a lab input, and is gitignored.
 
 ---
 

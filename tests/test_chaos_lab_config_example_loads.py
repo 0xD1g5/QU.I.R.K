@@ -11,6 +11,9 @@ instead of an operator discovering it by copy-pasting a broken example.
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 from quirk.config import load_config
 
 CHAOS_LAB_MD = Path(__file__).resolve().parents[1] / "docs" / "chaos-lab.md"
@@ -54,3 +57,93 @@ def test_chaos_lab_core_example_anchor_present():
     above happens to still pass for an unrelated reason)."""
     yaml_text = _extract_config_lab_core_example()
     assert yaml_text.strip(), "extracted example block must not be empty"
+
+
+# ---------------------------------------------------------------------------
+# Phase 282 (ORACLE-08, D-13): every FULL example loads, found by shape.
+#
+# A full example is a yaml fence whose parsed mapping has `assessment`,
+# `targets` and `scan`. Fences with only `connectors:` or only `scan:` are
+# fragments an operator merges into their own file. The first comment line
+# names the example. Fences inside blockquotes carry a `> ` prefix on every
+# line; the prefix is stripped before parsing.
+# ---------------------------------------------------------------------------
+_FENCE_OPEN = re.compile(r"^((?:>\s?)*)```yaml\s*$")
+_FULL_KEYS = {"assessment", "targets", "scan"}
+
+
+def find_full_examples(text):
+    """Return [(example_id, yaml_text)] for every full config example in text."""
+    found = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        opener = _FENCE_OPEN.match(lines[i])
+        if not opener:
+            i += 1
+            continue
+        prefix_len = len(opener.group(1))
+        body = []
+        i += 1
+        while i < len(lines) and not lines[i][prefix_len:].lstrip().startswith("```"):
+            body.append(lines[i][prefix_len:] if prefix_len else lines[i])
+            i += 1
+        i += 1
+        raw = "\n".join(body) + "\n"
+        try:
+            parsed = yaml.safe_load(raw)
+        except yaml.YAMLError:
+            continue
+        if isinstance(parsed, dict) and _FULL_KEYS <= set(parsed):
+            first = body[0].strip() if body else ""
+            ident = first.lstrip("# ").strip() if first.startswith("#") else "unnamed-%d" % (len(found) + 1)
+            found.append((ident, raw))
+    return found
+
+
+def _doc_examples():
+    return find_full_examples(CHAOS_LAB_MD.read_text(encoding="utf-8"))
+
+
+def test_finder_sees_at_least_two_full_examples():
+    names = [n for n, _ in _doc_examples()]
+    assert len(names) >= 2, (
+        "found %r; the guide holds at least the core and the ldaps examples, "
+        "so a finder that sees fewer gates nothing" % names
+    )
+
+
+def test_finder_handles_blockquotes_and_skips_fragments():
+    text = (
+        "> ```yaml\n"
+        "> # quoted.yaml\n"
+        "> assessment: {name: x}\n"
+        "> targets: {cidrs: [127.0.0.1]}\n"
+        "> scan: {ports_tls: [443]}\n"
+        "> ```\n"
+        "\n```yaml\nscan:\n  ports_tls: [443]\n```\n"
+    )
+    assert [n for n, _ in find_full_examples(text)] == ["quoted.yaml"]
+
+
+def test_planted_broken_example_is_reported(tmp_path):
+    text = (
+        "```yaml\n# broken.yaml\nassessment: {name: x}\n"
+        "targets: {cidrs: [127.0.0.1]}\nscan: {ports_tls: [443], bogus_key: 1}\n```\n"
+    )
+    (ident, raw), = find_full_examples(text)
+    path = tmp_path / "broken.yaml"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(Exception):
+        load_config(str(path))
+    assert ident == "broken.yaml"
+
+
+@pytest.mark.parametrize(
+    "ident,yaml_text", _doc_examples(), ids=[n for n, _ in _doc_examples()]
+)
+def test_every_full_guide_example_loads(ident, yaml_text, tmp_path):
+    path = tmp_path / "example.yaml"
+    path.write_text(yaml_text, encoding="utf-8")
+    cfg = load_config(str(path))  # must not raise
+    assert cfg.scan.ports_tls, "%s: ports_tls is empty (vacuous parse)" % ident

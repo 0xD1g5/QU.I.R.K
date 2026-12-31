@@ -431,12 +431,16 @@ assessment:
 targets:
   cidrs: [127.0.0.1]
 scan:
+  concurrency: 50
   ports_tls: [443, 8443, 9443, 10443, 11443, 12443, 8444, 8000, 2222, 5555, 636]
 connectors:
   codesign_targets:
     - "ldaps://localhost:636"
   codesign_search_base: "dc=chaos,dc=local"
   codesign_timeout: 10
+output:
+  directory: "./quirk-output/ldaps-codesign"
+  db_path: "./quirk-output/ldaps-codesign/quirk.db"
 ```
 
 ```bash
@@ -1285,8 +1289,11 @@ HIGH finding on the report and on the dashboard Findings and Identity pages, tit
 alice's SHA-1 signature gives `S/MIME certificate uses a weak signature hash` (her RSA-1024 key is carried in
 the same finding's algorithm field, not raised as a second finding), and bob's RSA-1024 key gives `S/MIME certificate uses
 undersized RSA key`. The finding names the user's distinguished name (sanitised), which appears in client
-deliverables. These titles are derived from the scanner's source; the live profile was not re-run for
-Phase 256 (unverified-live). S/MIME
+deliverables. Measured live 2026-12-30 (Phase 282, `smime` profile, scanning `ldap://localhost:38900`):
+alice is HIGH `S/MIME certificate uses a weak signature hash` (sha1, RSA-1024), bob is HIGH
+`S/MIME certificate uses undersized RSA key` (RSA-1024, sha256 signature), and carol gives no row. If
+you also list 38900 in `scan.ports_tls`, the TLS probe of that plaintext LDAP port adds one INFO
+`Informational protocol observation`. S/MIME
 endpoints count toward the Identity scoring domain, and their key algorithm (RSA) is recorded in the CBOM as
 an algorithm component. No IMAP traffic, no mailbox access (privacy invariant, enforced
 by the SMIME-08 AST gate). Idempotent — the seed sidecar uses `ldapadd -c` and swallows exit code
@@ -1501,12 +1508,13 @@ See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-oqs-nginx`
 
 The `grpc-tls` profile ships a minimal Go gRPC server (`grpc-go`, ALPN `h2`) with a self-signed
 RSA-2048 certificate and Go's default TLS 1.2+ configuration (modern ECDHE-RSA / forward-secret
-cipher suites — no weak-cipher finding expected here, only the RSA-2048 certificate finding).
+cipher suites — no weak-cipher finding expected here; the certificate findings are the HIGH self-signed one and the MEDIUM RSA-2048 one).
 D-03 empirical gate confirmed sslyze negotiates the ALPN `h2` endpoint successfully via a direct
 TLS probe.
 
 | Port  | Service   | Image                                | Expected Finding                                                       | Severity |
 |-------|-----------|----------------------------------------|----------------------------------------------------------------------------|----------|
+| 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | `TLS certificate is self-signed` (subject and issuer both `CN=grpc-tls.chaos.local`) | HIGH |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | `TLS certificate uses quantum-vulnerable RSA key` (RSA-2048, `CN=grpc-tls.chaos.local`) | MEDIUM |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | TLS 1.2/1.3 ciphers — Go defaults (ECDHE-RSA, forward secrecy)          | Informational |
 | 39443 | grpc-tls  | build: labs/grpc-tls (golang:1.26-alpine) | TLS 1.3 key exchange negotiates `X25519MLKEM768` (hybrid ML-KEM, Go >= 1.24 default); QUIRK records `pqc-hybrid-detected` and `pqc_hybrid_endpoint_count = 1` | Informational |
@@ -1520,8 +1528,8 @@ PROFILE_ARGS="--profile grpc-tls" ./lab.sh up
 `labs/grpc-tls/certs/grpc-tls.{key,crt}` are auto-generated on first `up` — no manual
 cert-generation step is required (same gitignored-certs shape as the `email` profile).
 
-**Expected scanner findings:** sslyze's direct TLS probe on 39443 returns 1 MEDIUM RSA-2048
-certificate finding; TLS 1.2/1.3 cipher enumeration is informational only (Go's defaults are
+**Expected scanner findings:** sslyze's direct TLS probe on 39443 returns 1 HIGH self-signed certificate
+finding and 1 MEDIUM RSA-2048 certificate finding (measured 2026-12-30, Phase 282); TLS 1.2/1.3 cipher enumeration is informational only (Go's defaults are
 modern, forward-secret). Port 39443 is not in the default TLS port list, so add it to `scan.ports_tls`.
 
 See: `quantum-chaos-enterprise-lab/expected_results_v4.md#profile-grpc-tls`

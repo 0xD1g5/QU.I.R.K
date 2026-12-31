@@ -13,7 +13,9 @@
 # Paths are container paths. /out is bind-mounted to ./quirk-output at the repo root, so after
 # the scan the DB is readable from the host:
 #
-#   quirk serve --db-path quirk-output/quirk.db
+#   quirk serve
+#
+# `quirk serve` has no --db-path flag; it finds ./quirk-output/quirk.db itself.
 #
 # Derived from the repo-root config.yaml so it inherits every other default; only `targets.cidrs`,
 # `output.directory` and `output.db_path` differ.

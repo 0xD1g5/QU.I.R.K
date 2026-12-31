@@ -1747,7 +1747,7 @@ services:
   # ./multihost-scan-config.yaml and is mounted read-only into the prober.
   #
   # /out is bind-mounted to ./quirk-output at the repo root, so afterwards the DB is readable
-  # from the host:  quirk serve --db-path quirk-output/quirk.db
+  # from the host:  quirk serve   (it finds ./quirk-output/quirk.db itself; `quirk serve` has no --db-path flag)
   # ===========================================================================================
 
   mh-edge-legacy:
